@@ -83,6 +83,7 @@ using osu.Game.Screens.OnlinePlay.Playlists;
 using osu.Game.Screens.Play;
 using osu.Game.Screens.Play.Leaderboards;
 using osu.Game.Screens.Ranking;
+using osu.Game.Screens.RankingV2;
 using osu.Game.Screens.Select;
 using osu.Game.Seasonal;
 using osu.Game.Skinning;
@@ -94,6 +95,8 @@ using osuTK.Graphics;
 using Sentry;
 using IntroScreen = osu.Game.Screens.Menu.IntroScreen;
 using MatchType = osu.Game.Online.Rooms.MatchType;
+using osu.Game.Recording.Live;
+using osu.Game.Recording.Export;
 
 namespace osu.Game
 {
@@ -176,8 +179,6 @@ namespace osu.Game
 
         protected ScalingContainer ScreenContainer { get; private set; }
 
-        public void SetLegacyScreenAspectLock(float? aspectRatio) => ScreenContainer.SetForcedAspectRatio(aspectRatio);
-
         protected Container ScreenOffsetContainer { get; private set; }
 
         private Container overlayOffsetContainer;
@@ -196,6 +197,12 @@ namespace osu.Game
 
         [Cached]
         private readonly ScreenshotManager screenshotManager = new ScreenshotManager();
+
+        [Cached]
+        private readonly LiveCaptureManager liveCaptureManager = new LiveCaptureManager();
+
+        [Cached]
+        private readonly ReplayVideoExporter replayVideoExporter = new ReplayVideoExporter();
 
         private SentryLogger sentryLogger;
 
@@ -234,6 +241,22 @@ namespace osu.Game
 
         private OsuLogo osuLogo;
 
+        private Container logoContainer;
+        private ScreenFrontLayer screenFrontLayer;
+        private bool logoInFront;
+
+        /// <summary>
+        /// The footer holds the logo in front of everything while it tracks it. A screen may keep it just below the
+        /// <see cref="ScreenFrontLayer"/> instead (above the footer, under the layer's content).
+        /// </summary>
+        private void updateLogoDepth()
+        {
+            float depth = !logoInFront ? 0 : screenFrontLayer.HoldLogoBelow.Value ? -1.5f : float.MinValue;
+
+            if (logoContainer.Depth != depth)
+                ScreenContainer.ChangeChildDepth(logoContainer, depth);
+        }
+
         private MainMenu menuScreen;
 
         [CanBeNull]
@@ -249,8 +272,18 @@ namespace osu.Game
         private Bindable<float> uiScale;
 
         private Bindable<UserActivity> configUserActivity;
+        private readonly BindableBool legacySongSelectEnabled = new BindableBool();
+        private readonly BindableBool legacyGameplayScreensEnabled = new BindableBool();
+
+        private readonly BindableBool legacyFpsCounter = new BindableBool();
+        private readonly Bindable<LegacySongSelectAspectRatio> legacySongSelectAspectRatio = new Bindable<LegacySongSelectAspectRatio>();
+        private readonly Bindable<LegacySongSelectAspectRatio> gameplayAspectRatio = new Bindable<LegacySongSelectAspectRatio>();
+        private bool exitingAfterCapture;
 
         private Bindable<string> configSkin;
+        private Bindable<bool> useDefaultModPresets;
+        private Bindable<string> defaultModPresets;
+        private RealmAccess realmAccess;
 
         private RealmDetachedBeatmapStore detachedBeatmapStore;
 
@@ -1068,6 +1101,63 @@ namespace osu.Game
             }
         }
 
+        private void initialiseDefaultModPresets()
+        {
+            realmAccess = Dependencies.Get<RealmAccess>();
+            useDefaultModPresets = LocalConfig.GetBindable<bool>(OsuSetting.UseDefaultModPresets);
+            defaultModPresets = LocalConfig.GetBindable<string>(OsuSetting.DefaultModPresets);
+
+            if (useDefaultModPresets.Value && !SelectedMods.Disabled)
+            {
+                var startupPresetMods = DefaultModPresetHelper.GetDefaultMods(LocalConfig, realmAccess, Ruleset.Value);
+                if (startupPresetMods != null && startupPresetMods.Count > 0)
+                    SelectedMods.Value = startupPresetMods;
+            }
+
+            Ruleset.BindValueChanged(r =>
+            {
+                if (SelectedMods.Disabled || !useDefaultModPresets.Value)
+                    return;
+
+                var presetMods = DefaultModPresetHelper.GetDefaultMods(LocalConfig, realmAccess, r.NewValue);
+                if (presetMods != null)
+                    SelectedMods.Value = presetMods;
+            });
+
+            useDefaultModPresets.BindValueChanged(e =>
+            {
+                if (!e.NewValue || SelectedMods.Disabled || ScreenStack.CurrentScreen is Player or PlayerLoader)
+                    return;
+
+                var presetMods = DefaultModPresetHelper.GetDefaultMods(LocalConfig, realmAccess, Ruleset.Value);
+                if (presetMods != null)
+                    SelectedMods.Value = presetMods;
+            });
+
+            defaultModPresets.BindValueChanged(e =>
+            {
+                if (!useDefaultModPresets.Value || SelectedMods.Disabled || ScreenStack.CurrentScreen is Player or PlayerLoader)
+                    return;
+
+                string shortName = Ruleset.Value?.ShortName;
+                if (string.IsNullOrEmpty(shortName))
+                    return;
+
+                var oldMap = DefaultModPresetHelper.ParseMap(e.OldValue);
+                var newMap = DefaultModPresetHelper.ParseMap(e.NewValue);
+
+                Guid? oldId = oldMap.TryGetValue(shortName, out Guid o) ? o : null;
+                Guid? newId = newMap.TryGetValue(shortName, out Guid n) ? n : null;
+
+                if (oldId == newId)
+                    return;
+
+                var presetMods = DefaultModPresetHelper.GetDefaultMods(LocalConfig, realmAccess, Ruleset.Value);
+                if (presetMods != null)
+                    SelectedMods.Value = presetMods;
+            });
+        }
+
         #endregion
 
         private PerformFromMenuRunner performFromMainMenuTask;
@@ -1174,7 +1264,7 @@ namespace osu.Game
 
             Add(sessionIdleTracker);
 
-            Container logoContainer;
+            logoContainer = new Container { RelativeSizeAxes = Axes.Both };
 
             AddRange(new Drawable[]
             {
@@ -1192,7 +1282,7 @@ namespace osu.Game
                             {
                                 backReceptor = new ScreenFooter.BackReceptor(),
                                 ScreenStack = new OsuScreenStack { RelativeSizeAxes = Axes.Both },
-                                logoContainer = new Container { RelativeSizeAxes = Axes.Both },
+                                logoContainer,
                                 // TODO: what is this? why is this?
                                 // TODO: this is being screen scaled even though it's probably AN OVERLAY.
                                 footerBasedOverlayContent = new Container
@@ -1208,10 +1298,16 @@ namespace osu.Game
                                     Child = screenStackFooter = new ScreenStackFooter(ScreenStack, backReceptor)
                                     {
                                         // TODO: this is really really weird and should not exist.
-                                        RequestLogoInFront = inFront => ScreenContainer.ChangeChildDepth(logoContainer, inFront ? float.MinValue : 0),
+                                        RequestLogoInFront = inFront =>
+                                        {
+                                            logoInFront = inFront;
+                                            updateLogoDepth();
+                                        },
                                         BackButtonPressed = handleBackButton
                                     },
                                 },
+                                // screen content drawn above the footer (legacy song select's HUD).
+                                screenFrontLayer = new ScreenFrontLayer { Depth = -2 },
                             }
                         },
                     }
@@ -1236,16 +1332,39 @@ namespace osu.Game
             Add(new ScrollAdjustsVolume(requireAltPressed: true));
 
             Dependencies.Cache(ScreenFooter);
+            Dependencies.Cache(screenFrontLayer);
+            screenFrontLayer.HoldLogoBelow.BindValueChanged(_ => updateLogoDepth());
+
+            // the skin decides whether the results screen is stable's.
+            SkinManager.SourceChanged += () => Scheduler.AddOnce(updateLegacySongSelectAspectRatio);
+            LocalConfig.BindWith(OsuSetting.LegacyGameplayScreens, legacyGameplayScreensEnabled);
+            legacyGameplayScreensEnabled.BindValueChanged(_ => updateLegacySongSelectAspectRatio());
+            LocalConfig.BindWith(OsuSetting.LegacyFooterUseSkin, legacySongSelectEnabled);
+            LocalConfig.BindWith(OsuSetting.LegacySongSelectAspectRatio, legacySongSelectAspectRatio);
+            LocalConfig.BindWith(OsuSetting.GameplayAspectRatio, gameplayAspectRatio);
+            legacySongSelectEnabled.BindValueChanged(_ => updateLegacySongSelectAspectRatio());
+            legacySongSelectAspectRatio.BindValueChanged(_ => updateLegacySongSelectAspectRatio());
+            gameplayAspectRatio.BindValueChanged(_ => updateLegacySongSelectAspectRatio());
 
             ScreenStack.ScreenPushed += screenPushed;
             ScreenStack.ScreenExited += screenExited;
+
+            // GooGuTeam: lazer's counter steps aside while stable's is chosen; both follow the same show/hide setting.
+            var modernFpsCounterHolder = new Container { RelativeSizeAxes = Axes.Both };
+            topMostOverlayContent.Add(modernFpsCounterHolder);
 
             loadComponentSingleFile(fpsCounter = new FPSCounter
             {
                 Anchor = Anchor.BottomRight,
                 Origin = Anchor.BottomRight,
                 Margin = new MarginPadding(5),
-            }, topMostOverlayContent.Add);
+            }, modernFpsCounterHolder.Add);
+
+            loadComponentSingleFile(new LegacyFpsDisplay(), topMostOverlayContent.Add);
+
+            // kept in a field: config bindings are weak, and a bound copy nothing holds stops reacting once it is collected.
+            LocalConfig.BindWith(OsuSetting.LegacyFpsCounter, legacyFpsCounter);
+            legacyFpsCounter.BindValueChanged(legacy => modernFpsCounterHolder.Alpha = legacy.NewValue ? 0 : 1, true);
 
             if (!IsDeployedBuild)
                 loadComponentSingleFile(devBuildBanner = new DevBuildBanner(), ScreenContainer.Add);
@@ -1274,6 +1393,8 @@ namespace osu.Game
                 },
             }, toolbar =>
             {
+                Toolbar.TrackScreenVisibility(ScreenStack, LocalConfig, SkinManager);
+
                 // the toolbar's icon buttons need both a full-screen context menu container and a full-screen popover
                 // container to be present as ancestors, as both need to know the available space around their target.
                 topMostOverlayContent.Add(new PopoverContainer
@@ -1305,6 +1426,9 @@ namespace osu.Game
 
             loadComponentSingleFile(onScreenDisplay, Add, true);
 
+            // stable's notification toasts, cached before the notification overlay so it can hand its toasts over.
+            loadComponentSingleFile(new LegacyNotificationToasts(), topMostOverlayContent.Add, true);
+
             loadComponentSingleFile<INotificationOverlay>(Notifications.With(d =>
             {
                 d.Anchor = Anchor.TopRight;
@@ -1314,6 +1438,8 @@ namespace osu.Game
             loadComponentSingleFile(legacyImportManager, Add);
 
             loadComponentSingleFile(screenshotManager, Add);
+            loadComponentSingleFile(liveCaptureManager, Add, true);
+            loadComponentSingleFile(replayVideoExporter, Add, true);
 
             // dependency on notification overlay, dependent by settings overlay
             loadComponentSingleFile(CreateUpdateManager(), Add, true);
@@ -1445,6 +1571,8 @@ namespace osu.Game
             // this MUST happen after `applyConfigMigrations()` call, as it relies on comparing the previous version.
             // debug / local compilations will reset to a non-release string.
             LocalConfig.SetValue(OsuSetting.Version, version);
+
+            initialiseDefaultModPresets();
 
             var webSocketProvider = Dependencies.Get<IWebSocketProvider>();
 
@@ -1781,8 +1909,19 @@ namespace osu.Game
                 case GlobalAction.PreviousVolumeMeter:
                     return volume.Adjust(e.Action);
 
+                case GlobalAction.ToggleVideoRecording:
+                    if (!liveCaptureManager.IsLoaded) return false;
+                    _ = liveCaptureManager.ToggleAsync();
+                    return true;
+
+                case GlobalAction.ToggleLiveStreaming:
+                    if (!liveCaptureManager.IsLoaded) return false;
+                    liveCaptureManager.ToggleStreaming();
+                    return true;
+
                 case GlobalAction.ToggleFPSDisplay:
-                    fpsCounter.ToggleVisibility();
+                    var showFpsDisplay = LocalConfig.GetBindable<bool>(OsuSetting.ShowFpsDisplay);
+                    showFpsDisplay.Value = !showFpsDisplay.Value;
                     return true;
 
                 case GlobalAction.ToggleSkinEditor:
@@ -1876,6 +2015,18 @@ namespace osu.Game
 
         protected override bool OnExiting()
         {
+            if (replayVideoExporter.IsRunning)
+            {
+                replayVideoExporter.Cancel();
+                return true;
+            }
+
+            if (exitingAfterCapture || liveCaptureManager.IsCapturing)
+            {
+                stopCaptureAndExit();
+                return true;
+            }
+
             if (ScreenStack.CurrentScreen is Loader)
                 return false;
 
@@ -1888,11 +2039,36 @@ namespace osu.Game
             return base.OnExiting();
         }
 
+        private void stopCaptureAndExit()
+        {
+            if (exitingAfterCapture)
+                return;
+
+            exitingAfterCapture = true;
+            _ = stopAndExitAsync();
+
+            async Task stopAndExitAsync()
+            {
+                try
+                {
+                    await liveCaptureManager.StopAsync().ConfigureAwait(false);
+                }
+                finally
+                {
+                    Schedule(() =>
+                    {
+                        exitingAfterCapture = false;
+                        Exit();
+                    });
+                }
+            }
+        }
+
         protected override void UpdateAfterChildren()
         {
             base.UpdateAfterChildren();
 
-            Toolbar?.UseV2ResultsStyle.Value = ScreenStack.CurrentScreen is ResultsScreen { IsV2Overview: true };
+            Toolbar?.UseV2ResultsStyle.Value = ScreenStack.CurrentScreen is ResultsScreen v2Results && v2Results.Presentation.Value == ResultsPresentation.V2;
 
             ScreenOffsetContainer.Padding = new MarginPadding { Top = toolbarOffset };
             overlayOffsetContainer.Padding = new MarginPadding { Top = toolbarOffset };
@@ -1900,6 +2076,14 @@ namespace osu.Game
             adjustGlobalScreenOffset();
 
             GlobalCursorDisplay.ShowCursor = (ScreenStack.CurrentScreen as IOsuScreen)?.CursorVisible ?? false;
+            GlobalCursorDisplay.UseGameplayCursor = ScreenStack.CurrentScreen switch
+            {
+                MainMenu => LocalConfig.Get<bool>(OsuSetting.LegacyMainMenu),
+                SongSelect => legacySongSelectEnabled.Value,
+                ResultsScreen resultsScreen => resultsScreen.Presentation.Value == ResultsPresentation.Legacy,
+                PlayerLoader or Player => legacyGameplayScreensEnabled.Value,
+                _ => false,
+            };
         }
 
         private float horizontalOffsetAdjust;
@@ -1927,6 +2111,8 @@ namespace osu.Game
 
         protected virtual void ScreenChanged([CanBeNull] IOsuScreen current, [CanBeNull] IOsuScreen newScreen)
         {
+            updateLegacySongSelectAspectRatio();
+
             SentrySdk.ConfigureScope(scope =>
             {
                 scope.Contexts[@"screen stack"] = new
@@ -1985,12 +2171,38 @@ namespace osu.Game
                 GlobalCursorDisplay.MenuCursor.HideCursorOnNonMouseInput = newScreen.HideMenuCursorOnNonMouseInput;
 
                 if (newScreen.HideOverlaysOnEnter)
-                    CloseAllOverlays();
-                else
-                    Toolbar.Show();
+                    CloseAllOverlays(hideToolbar: false);
 
                 skinEditor.SetTarget(newOsuScreen);
             }
+        }
+
+        private void updateLegacySongSelectAspectRatio()
+        {
+            LegacySongSelectAspectRatio setting = LegacySongSelectAspectRatio.FollowWindow;
+
+            // One skin canvas across selection, loading, gameplay and legacy results.
+            switch (ScreenStack.CurrentScreen)
+            {
+                case SongSelect when legacySongSelectEnabled.Value:
+                case ResultsScreen { UsesSkinLayout: true } when SkinManager.GetResultsPresentation() == ResultsPresentation.Legacy:
+                    setting = legacySongSelectAspectRatio.Value;
+                    break;
+
+                case PlayerLoader or Player:
+                    if (gameplayAspectRatio.Value != LegacySongSelectAspectRatio.FollowWindow)
+                        setting = gameplayAspectRatio.Value;
+                    else if (legacySongSelectEnabled.Value || legacyGameplayScreensEnabled.Value)
+                        setting = legacySongSelectAspectRatio.Value;
+                    break;
+            }
+
+            ScreenContainer.SetFixedAspectRatio(setting switch
+            {
+                LegacySongSelectAspectRatio.Widescreen => 16f / 9,
+                LegacySongSelectAspectRatio.WidescreenTall => 16f / 10,
+                _ => null,
+            });
         }
 
         private void screenPushed(IScreen lastScreen, IScreen newScreen) => ScreenChanged((OsuScreen)lastScreen, (OsuScreen)newScreen);
@@ -2000,7 +2212,12 @@ namespace osu.Game
             ScreenChanged((OsuScreen)lastScreen, (OsuScreen)newScreen);
 
             if (newScreen == null)
-                Exit();
+            {
+                if (liveCaptureManager.IsCapturing)
+                    stopCaptureAndExit();
+                else
+                    Exit();
+            }
         }
     }
 }

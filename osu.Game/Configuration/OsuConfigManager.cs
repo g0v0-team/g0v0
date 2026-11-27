@@ -25,6 +25,7 @@ using osu.Game.Screens.Select;
 using osu.Game.Screens.Select.Filter;
 using osu.Game.Skinning;
 using osu.Game.Users;
+using osu.Game.Recording;
 
 namespace osu.Game.Configuration
 {
@@ -33,6 +34,16 @@ namespace osu.Game.Configuration
         public OsuConfigManager(Storage storage)
             : base(storage)
         {
+            // Merge the short-lived gameplay-only preference into the shared skin ratio.
+            // Preserve an explicit selection ratio when both were configured, and consume the old value once.
+            var previousGameplayRatio = Get<LegacySongSelectAspectRatio>(OsuSetting.GameplayAspectRatio);
+            if (previousGameplayRatio != LegacySongSelectAspectRatio.FollowWindow)
+            {
+                if (Get<LegacySongSelectAspectRatio>(OsuSetting.LegacySongSelectAspectRatio) == LegacySongSelectAspectRatio.FollowWindow)
+                    SetValue(OsuSetting.LegacySongSelectAspectRatio, previousGameplayRatio);
+
+                SetValue(OsuSetting.GameplayAspectRatio, LegacySongSelectAspectRatio.FollowWindow);
+            }
         }
 
         protected override void InitialiseDefaults()
@@ -71,11 +82,19 @@ namespace osu.Game.Configuration
             SetDefault(OsuSetting.ToolbarAutoHideButtons, false);
 
             SetDefault(OsuSetting.SongSelectBackgroundBlur, false);
-            SetDefault(OsuSetting.UseV2ResultsScreen, false);
-            SetDefault(OsuSetting.ToriiLegacyFooterUseSkin, false);
-            SetDefault(OsuSetting.ToriiLegacySongSelectFooter, false);
-            SetDefault(OsuSetting.ToriiStableResults, false);
-            SetDefault(OsuSetting.ToriiLegacyFont, false);
+            SetDefault(OsuSetting.LegacyMainMenu, false);
+
+            SetDefault(OsuSetting.LegacyModSelect, false);
+
+            SetDefault(OsuSetting.LegacyOptions, false);
+            SetDefault(OsuSetting.LegacyFpsCounter, false);
+            SetDefault(OsuSetting.LegacyNotifications, false);
+            SetDefault(OsuSetting.LegacyGameplayScreens, false);
+            SetDefault(OsuSetting.GameplayAspectRatio, LegacySongSelectAspectRatio.FollowWindow);
+            SetDefault(OsuSetting.LegacyFooterUseSkin, false);
+            SetDefault(OsuSetting.LegacySongSelectAspectRatio, LegacySongSelectAspectRatio.FollowWindow);
+            SetDefault(OsuSetting.LegacySongSelectFooter, false);
+            SetDefault(OsuSetting.LegacyFont, false);
 
             // Online settings
             SetDefault(OsuSetting.Username, string.Empty);
@@ -104,6 +123,11 @@ namespace osu.Game.Configuration
 
             SetDefault(OsuSetting.ExternalLinkWarning, true);
             SetDefault(OsuSetting.PreferNoVideo, false);
+            SetDefault(OsuSetting.RecordingBitrate, 12, 1, 100);
+            SetDefault(OsuSetting.RecordingFrameRate, RecordingFrameRate.Fps60);
+            SetDefault(OsuSetting.RecordingEncoderProfile, RecordingEncoderProfile.Automatic);
+            SetDefault(OsuSetting.RecordingBackend, RecordingBackend.Automatic);
+            SetDefault(OsuSetting.RecordingFfmpegPath, @"ffmpeg");
 
             SetDefault(OsuSetting.ShowOnlineExplicitContent, false);
 
@@ -123,6 +147,9 @@ namespace osu.Game.Configuration
             SetDefault(OsuSetting.UseCustomThemeMusic, false);
             SetDefault(OsuSetting.ThemeMusicStartFromPreview, false);
             SetDefault(OsuSetting.ThemeMusicBeatmapSetId, string.Empty);
+
+            SetDefault(OsuSetting.UseDefaultModPresets, false);
+            SetDefault(OsuSetting.DefaultModPresets, string.Empty);
 
             SetDefault(OsuSetting.AudioOffset, 0, -500.0, 500.0, 1);
 
@@ -253,8 +280,6 @@ namespace osu.Game.Configuration
 
             // GU specific settings
             SetDefault(OsuSetting.DisableAutomaticUpdates, false);
-
-            SetDefault(OsuSetting.WasSupporter, false);
 
             // intentionally uses `DateTime?` and not `DateTimeOffset?` because the latter fails due to `DateTimeOffset` not implementing `IConvertible`
             SetDefault(OsuSetting.LastOnlineTagsPopulation, (DateTime?)null);
@@ -432,6 +457,11 @@ namespace osu.Game.Configuration
         ScoreDisplayMode,
         ExternalLinkWarning,
         PreferNoVideo,
+        RecordingBitrate,
+        RecordingFrameRate,
+        RecordingEncoderProfile,
+        RecordingBackend,
+        RecordingFfmpegPath,
         Scaling,
         ScalingPositionX,
         ScalingPositionY,
@@ -491,12 +521,6 @@ namespace osu.Game.Configuration
         EditorSubmissionNotifyOnDiscussionReplies,
         EditorSubmissionLoadInBrowserAfterSubmission,
 
-        /// <summary>
-        /// Cached state of whether local user is a supporter.
-        /// Used to allow early checks (ie for startup samples) to be in the correct state, even if the API authentication process has not completed.
-        /// </summary>
-        WasSupporter,
-
         LastOnlineTagsPopulation,
 
         AutomaticallyAdjustBeatmapOffset,
@@ -524,14 +548,18 @@ namespace osu.Game.Configuration
         /// </summary>
         HitsoundVolume,
 
-        /// <summary>
-        /// Uses the full-width results layout for solo scores.
-        /// </summary>
-        UseV2ResultsScreen,
-        ToriiLegacyFooterUseSkin,
-        ToriiLegacySongSelectFooter,
-        ToriiStableResults,
-        ToriiLegacyFont,
+        LegacyMainMenu,
+        LegacyModSelect,
+
+        LegacyOptions,
+        LegacyFpsCounter,
+        LegacyNotifications,
+        LegacyGameplayScreens,
+        GameplayAspectRatio,
+        LegacyFooterUseSkin,
+        LegacySongSelectAspectRatio,
+        LegacySongSelectFooter,
+        LegacyFont,
 
         /// <summary>
         /// Uses the mod-specific difficulty and performance algorithms of rulesets which provide them (for example Relax in osu!).
@@ -546,5 +574,15 @@ namespace osu.Game.Configuration
         /// The <see cref="osu.Game.Beatmaps.BeatmapSetInfo.ID"/> of the beatmap set used as custom theme music, stored as a string.
         /// </summary>
         ThemeMusicBeatmapSetId,
+
+        /// <summary>
+        /// Automatically applies the configured per-ruleset <see cref="osu.Game.Rulesets.Mods.ModPreset"/> on startup and ruleset change.
+        /// </summary>
+        UseDefaultModPresets,
+
+        /// <summary>
+        /// JSON map of ruleset short name to default <see cref="osu.Game.Rulesets.Mods.ModPreset"/> GUID.
+        /// </summary>
+        DefaultModPresets,
     }
 }

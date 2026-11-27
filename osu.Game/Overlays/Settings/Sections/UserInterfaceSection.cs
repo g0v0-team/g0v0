@@ -27,9 +27,8 @@ namespace osu.Game.Overlays.Settings.Sections
                 new ToolbarSettings(),
                 new MainMenuSettings(),
                 new ThemeMusicSettings(),
-                new Torii.ToriiSongSelectSettings(),
+                new LegacySongSelectSettings(),
                 new SongSelectSettings(),
-                new ResultsSettings()
             };
         }
     }

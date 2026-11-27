@@ -1,5 +1,5 @@
-// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
-// See the LICENCE-OSU file in the repository root for full licence text.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh> & GooGuTeam. Licensed under the MIT Licence.
+// See the LICENCE & LICENCE-OSU file in the repository root for full licence text.
 
 using System;
 using System.Collections.Specialized;
@@ -28,7 +28,7 @@ namespace osu.Game.Screens.Play.HUD
     {
         private const int max_spectators_displayed = 10;
 
-        public Bindable<Typeface> HeaderFont { get; } = new Bindable<Typeface>(Typeface.MapleMono);
+        public Bindable<Typeface> HeaderFont { get; } = new Bindable<Typeface>(Typeface.Figtree);
         public BindableColour4 HeaderColour { get; } = new BindableColour4(Colour4.White);
 
         private IBindableList<SpectatorUser> watchingUsers { get; } = new BindableList<SpectatorUser>();

@@ -1,5 +1,5 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
-// See the LICENCE-OSU file in the repository root for full licence text.
+﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh> & GooGuTeam. Licensed under the MIT Licence.
+// See the LICENCE & LICENCE-OSU file in the repository root for full licence text.
 
 using osu.Framework.Allocation;
 using osu.Framework.Graphics;
@@ -48,6 +48,15 @@ namespace osu.Game.Overlays.Settings.Sections.Gameplay
                 })
                 {
                     Keywords = new[] { "mod", "pp", "performance", "difficulty", "star", "relax", "algorithm" },
+                },
+                new SettingsItemV2(new FormCheckBox
+                {
+                    Caption = UserInterfaceStrings.LegacyGameplayScreens,
+                    Current = config.GetBindable<bool>(OsuSetting.LegacyGameplayScreens),
+                    HintText = UserInterfaceStrings.LegacyGameplayScreensDescription,
+                })
+                {
+                    Keywords = new[] { @"pause", @"fail", @"failed", @"loading", @"loader", @"gameplay", @"legacy", @"stable" },
                 },
             };
         }

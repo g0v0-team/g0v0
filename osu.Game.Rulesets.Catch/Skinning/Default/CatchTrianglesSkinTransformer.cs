@@ -1,5 +1,5 @@
-// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
-// See the LICENCE-OSU file in the repository root for full licence text.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh> & GooGuTeam. Licensed under the MIT Licence.
+// See the LICENCE & LICENCE-OSU file in the repository root for full licence text.
 
 using System.Linq;
 using osu.Framework.Graphics;
@@ -46,7 +46,7 @@ namespace osu.Game.Rulesets.Catch.Skinning.Default
 
                                 if (spectatorList != null)
                                 {
-                                    spectatorList.HeaderFont.Value = Typeface.MapleMono;
+                                    spectatorList.HeaderFont.Value = Typeface.Figtree;
                                     spectatorList.HeaderColour.Value = new OsuColour().BlueLighter;
                                     spectatorList.Anchor = Anchor.BottomLeft;
                                     spectatorList.Origin = Anchor.BottomLeft;

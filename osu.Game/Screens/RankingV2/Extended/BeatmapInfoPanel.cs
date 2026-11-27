@@ -192,13 +192,19 @@ namespace osu.Game.Screens.RankingV2.Extended
 
             cancellationTokenSource?.Cancel();
             cancellationTokenSource = new CancellationTokenSource();
+            var token = cancellationTokenSource.Token;
 
             var rulesetInstance = score.Value.Ruleset.CreateInstance();
+            var detachedRuleset = rulesetInstance.RulesetInfo;
             var mods = score.Value.Mods.Select(m => m.ToMod(rulesetInstance)).ToArray();
 
-            difficultyCache.GetDifficultyAsync(score.Value.Beatmap, score.Value.Ruleset, mods, cancellationTokenSource.Token)
+            difficultyCache.GetDifficultyAsync(score.Value.Beatmap, detachedRuleset, mods, token)
                            .ContinueWith(t =>
                            {
+                               // Superseded by a newer score, or the panel went away.
+                               if (t.IsCanceled || token.IsCancellationRequested)
+                                   return;
+
                                var difficulty = t.GetResultSafely() ?? new StarDifficulty(score.Value.Beatmap.StarRating, 0);
                                Schedule(() =>
                                {
@@ -209,9 +215,7 @@ namespace osu.Game.Screens.RankingV2.Extended
 
             Task.Run(() =>
             {
-                var token = cancellationTokenSource.Token;
-
-                var playableBeatmap = beatmap.Value.GetPlayableBeatmap(score.Value.Ruleset, mods, token);
+                var playableBeatmap = beatmap.Value.GetPlayableBeatmap(detachedRuleset, mods, token);
                 var hitObjectCounts = playableBeatmap.GetStatistics()
                                                      .Select(s => new BeatmapTitleWedge.StatisticDifficulty
                                                      {
@@ -224,7 +228,8 @@ namespace osu.Game.Screens.RankingV2.Extended
                                                          Value = new BeatmapTitleWedge.StatisticDifficulty.Data(s),
                                                      })
                                                      .ToArray();
-                difficultyStats.First().Margin = new MarginPadding { Left = 30, };
+                if (difficultyStats.Length > 0)
+                    difficultyStats[0].Margin = new MarginPadding { Left = 30, };
 
                 Schedule(() =>
                 {
@@ -246,7 +251,7 @@ namespace osu.Game.Screens.RankingV2.Extended
 
                     ScheduleAfterChildren(() =>
                     {
-                        float statisticWidth = Math.Max(65, statisticsFlow.Max(s => s.LabelWidth));
+                        float statisticWidth = Math.Max(65, statisticsFlow.Select(s => s.LabelWidth).DefaultIfEmpty(0).Max());
 
                         foreach (var statistic in statisticsFlow)
                             statistic.Width = statisticWidth;
@@ -255,7 +260,13 @@ namespace osu.Game.Screens.RankingV2.Extended
                         statsContainer.FadeIn(100, Easing.OutQuint);
                     });
                 });
-            }, cancellationTokenSource.Token);
+            }, token);
+        }
+
+        protected override void Dispose(bool isDisposing)
+        {
+            cancellationTokenSource?.Cancel();
+            base.Dispose(isDisposing);
         }
 
         private void applyStarRatingColour()

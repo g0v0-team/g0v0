@@ -6,24 +6,32 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using osu.Framework.Allocation;
+using osu.Framework.Bindables;
 using osu.Framework.Extensions.Color4Extensions;
 using osu.Framework.Graphics;
 using osu.Framework.Graphics.Colour;
 using osu.Framework.Graphics.Containers;
 using osu.Framework.Graphics.Shapes;
 using osu.Framework.Graphics.UserInterface;
+using osu.Framework.Input.Bindings;
+using osu.Framework.Input.Events;
+using osu.Framework.Screens;
 using osu.Game.Configuration;
 using osu.Game.Graphics;
-using osu.Game.Graphics.UserInterface;
-using osu.Game.Localisation;
-using osuTK;
-using osu.Framework.Allocation;
-using osu.Framework.Bindables;
-using osu.Framework.Input.Events;
-using osu.Game.Rulesets;
-using osu.Framework.Input.Bindings;
 using osu.Game.Graphics.Containers;
+using osu.Game.Graphics.UserInterface;
 using osu.Game.Input.Bindings;
+using osu.Game.Localisation;
+using osu.Game.Rulesets;
+using osu.Game.Screens;
+using osu.Game.Screens.Menu;
+using osu.Game.Screens.Play;
+using osu.Game.Screens.Ranking;
+using osu.Game.Screens.RankingV2;
+using osu.Game.Screens.Select;
+using osu.Game.Skinning;
+using osuTK;
 using osuTK.Input;
 
 namespace osu.Game.Overlays.Toolbar
@@ -38,6 +46,8 @@ namespace osu.Game.Overlays.Toolbar
         /// In this state, automatic toggles should not occur, respecting the user's preference to have no toolbar.
         /// </summary>
         private bool hiddenByUser;
+        private bool suppressedByScreen;
+        private readonly BindableBool legacySongSelectEnabled = new BindableBool();
 
         public Action OnHome;
 
@@ -621,9 +631,74 @@ namespace osu.Game.Overlays.Toolbar
             }
         }
 
+        private readonly Bindable<bool> legacyMainMenuEnabled = new Bindable<bool>();
+        private readonly Bindable<bool> legacyGameplayScreensEnabled = new Bindable<bool>();
+        private SkinManager skinManager;
+
+        internal void TrackScreenVisibility(OsuScreenStack stack, OsuConfigManager config, SkinManager skins)
+        {
+            skinManager = skins;
+
+            config.BindWith(OsuSetting.LegacyGameplayScreens, legacyGameplayScreensEnabled);
+            legacyGameplayScreensEnabled.BindValueChanged(_ =>
+            {
+                if (stack.CurrentScreen is PlayerLoader)
+                    updateScreenVisibility(stack.CurrentScreen);
+            });
+            // the skin decides whether the results screen is stable's. (not scheduled: a hidden toolbar runs no scheduled work, and
+            // skin changes arrive on the update thread.)
+            skins.SourceChanged += () =>
+            {
+                if (stack.CurrentScreen is ResultsScreen)
+                    updateScreenVisibility(stack.CurrentScreen);
+            };
+            config.BindWith(OsuSetting.LegacyFooterUseSkin, legacySongSelectEnabled);
+            config.BindWith(OsuSetting.LegacyMainMenu, legacyMainMenuEnabled);
+            legacyMainMenuEnabled.BindValueChanged(_ =>
+            {
+                if (stack.CurrentScreen is MainMenu)
+                    updateScreenVisibility(stack.CurrentScreen);
+            });
+            legacySongSelectEnabled.BindValueChanged(_ =>
+            {
+                if (stack.CurrentScreen is SongSelect songSelect)
+                    updateScreenVisibility(songSelect);
+            });
+
+            stack.ScreenPushed += (_, screen) => updateScreenVisibility(screen);
+            stack.ScreenExited += (_, screen) => updateScreenVisibility(screen);
+            updateScreenVisibility(stack.CurrentScreen);
+        }
+
+        private void updateScreenVisibility(IScreen screen)
+        {
+            // ScreenPushed may precede dependency loading. Do not infer presentation from child drawables
+            // which do not exist yet: doing so briefly shows the toolbar while the loader is loading.
+            bool legacyLoader = screen is PlayerLoader
+                                && legacyGameplayScreensEnabled.Value;
+            bool legacyResults = screen is ResultsScreen { UsesSkinLayout: true }
+                                 && skinManager?.GetResultsPresentation() == ResultsPresentation.Legacy;
+            bool legacyMenu = screen is MainMenu && legacyMainMenuEnabled.Value;
+            suppressedByScreen = screen is SongSelect && legacySongSelectEnabled.Value || legacyLoader || legacyResults || legacyMenu;
+
+            if (screen is not IOsuScreen osuScreen)
+                return;
+
+            if (suppressedByScreen || osuScreen.HideOverlaysOnEnter)
+                Hide();
+            else
+                Show();
+
+            if (legacyLoader || legacyResults || legacyMenu)
+            {
+                this.FinishTransforms(true);
+                Alpha = 0;
+            }
+        }
+
         protected override void UpdateState(ValueChangedEvent<Visibility> state)
         {
-            bool blockShow = hiddenByUser || OverlayActivationMode.Value == OverlayActivation.Disabled;
+            bool blockShow = hiddenByUser || suppressedByScreen || OverlayActivationMode.Value == OverlayActivation.Disabled;
 
             if (state.NewValue == Visibility.Visible && blockShow)
             {
@@ -655,7 +730,7 @@ namespace osu.Game.Overlays.Toolbar
 
             switch (e.Action)
             {
-                case GlobalAction.ToggleToolbar:
+                case GlobalAction.ToggleToolbar when !suppressedByScreen:
                     hiddenByUser = State.Value == Visibility.Visible; // set before toggling to allow the operation to always succeed.
                     ToggleVisibility();
                     return true;

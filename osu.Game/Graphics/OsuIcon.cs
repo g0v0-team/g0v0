@@ -1,5 +1,5 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
-// See the LICENCE-OSU file in the repository root for full licence text.
+﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh> & GooGuTeam. Licensed under the MIT Licence.
+// See the LICENCE & LICENCE-OSU file in the repository root for full licence text.
 
 using System;
 using System.Collections.Generic;
@@ -189,6 +189,7 @@ namespace osu.Game.Graphics
         public static IconUsage ModRandom => get(OsuIconMapping.ModRandom);
         public static IconUsage ModRelax => get(OsuIconMapping.ModRelax);
         public static IconUsage ModRepel => get(OsuIconMapping.ModRepel);
+        public static IconUsage ModScoreV1 => get(OsuIconMapping.ModScoreV1);
         public static IconUsage ModScoreV2 => get(OsuIconMapping.ModScoreV2);
         public static IconUsage ModSevenKeys => get(OsuIconMapping.ModSevenKeys);
         public static IconUsage ModSimplifiedRhythm => get(OsuIconMapping.ModSimplifiedRhythm);
@@ -753,6 +754,11 @@ namespace osu.Game.Graphics
 
             [Description(@"Mods/mod-wind-up")]
             ModWindUp,
+
+            // g0v0 additions are appended after the upstream entries to keep upstream merges conflict-free.
+
+            [Description(@"Mods/mod-score-v1")]
+            ModScoreV1,
         }
 
         public class OsuIconStore : ITextureStore, ITexturedGlyphLookupStore
@@ -766,10 +772,12 @@ namespace osu.Game.Graphics
 
             public ITexturedCharacterGlyph? Get(string? fontName, char character)
             {
-                if (fontName == FONT_NAME)
-                    return new Glyph(textures.Get($@"{fontName}/{((OsuIconMapping)character).GetDescription()}"));
+                if (fontName != FONT_NAME)
+                    return null;
 
-                return null;
+                // An icon whose texture is missing yields no glyph instead of a glyph without a texture.
+                var texture = textures.Get($@"{fontName}/{((OsuIconMapping)character).GetDescription()}");
+                return texture == null ? null : new Glyph(texture);
             }
 
             public Task<ITexturedCharacterGlyph?> GetAsync(string fontName, char character) => Task.Run(() => Get(fontName, character));

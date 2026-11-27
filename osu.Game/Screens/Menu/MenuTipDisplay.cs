@@ -1,5 +1,5 @@
-// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
-// See the LICENCE-OSU file in the repository root for full licence text.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh> & GooGuTeam. Licensed under the MIT Licence.
+// See the LICENCE & LICENCE-OSU file in the repository root for full licence text.
 
 using System.Linq;
 using osu.Framework.Allocation;
@@ -81,6 +81,10 @@ namespace osu.Game.Screens.Menu
 
         public void ShowNextTip()
         {
+            // A hidden parent can defer LoadComplete until the tip is first shown.
+            if (!IsLoaded)
+                return;
+
             if (!showMenuTips.Value)
             {
                 this.FadeOut(100, Easing.OutQuint);
@@ -91,7 +95,7 @@ namespace osu.Game.Screens.Menu
 
             void formatSemiBold(SpriteText t)
             {
-                t.Font = OsuFont.GetFont(Typeface.MapleMono, 16, weight: FontWeight.SemiBold);
+                t.Font = OsuFont.GetFont(Typeface.Figtree, 16, weight: FontWeight.SemiBold);
                 t.Colour = colours.Pink0;
             }
 
@@ -119,6 +123,8 @@ namespace osu.Game.Screens.Menu
         }
 
         private const int available_tips = 29;
+
+        internal LocalisableString GetNextTipText() => getRandomTip();
 
         private LocalisableString getRandomTip()
         {

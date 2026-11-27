@@ -39,7 +39,7 @@ namespace osu.Game.Graphics.Backgrounds
         [BackgroundDependencyLoader]
         private void load()
         {
-            // Torii: try the caller's preferred lookup name first (e.g. layout-background),
+            // try the caller's preferred lookup name first (e.g. layout-background),
             // then the legacy menu-background. If neither is shipped by the skin we leave the
             // sprite's texture at whatever the Background base loaded from the fallback path.
             // This makes the "different image for the dim layer" Mash asked for opt-in by
@@ -70,7 +70,7 @@ namespace osu.Game.Graphics.Backgrounds
 
             return other.GetType() == GetType()
                    && ((SkinBackground)other).skin.SkinInfo.Equals(skin.SkinInfo)
-                   // Torii: include the primary lookup name in equality so a layout-background
+                   // include the primary lookup name in equality so a layout-background
                    // SkinBackground and a menu-background SkinBackground for the same skin
                    // aren't treated as equivalent — otherwise the background-stack reuse
                    // optimisation in BackgroundScreenDefault.createBackground would render

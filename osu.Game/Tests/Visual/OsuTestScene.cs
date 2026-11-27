@@ -71,9 +71,20 @@ namespace osu.Game.Tests.Visual
         /// <summary>
         /// Makes solo score submission token requests succeed, allowing gameplay to be entered through a <see cref="Screens.Play.PlayerLoader"/>.
         /// </summary>
+        /// <remarks>
+        /// Other requests are passed on to the handler set before, so a test's own handler set in an earlier step keeps working.
+        /// </remarks>
         protected void StubScoreSubmissionTokenRetrieval()
         {
-            ((DummyAPIAccess)API).HandleRequest = req =>
+            var api = (DummyAPIAccess)API;
+            var previous = api.HandleRequest;
+
+            // the stub of an earlier run is replaced, not wrapped again.
+            if (previous == scoreTokenStub)
+                previous = previousHandler;
+
+            previousHandler = previous;
+            api.HandleRequest = scoreTokenStub = req =>
             {
                 if (req is CreateSoloScoreRequest soloScoreRequest)
                 {
@@ -81,9 +92,12 @@ namespace osu.Game.Tests.Visual
                     return true;
                 }
 
-                return false;
+                return previousHandler?.Invoke(req) ?? false;
             };
         }
+
+        private Func<APIRequest, bool> scoreTokenStub;
+        private Func<APIRequest, bool> previousHandler;
 
         /// <summary>
         /// Whether this test scene requires real-world API access.

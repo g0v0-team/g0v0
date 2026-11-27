@@ -21,12 +21,12 @@ using osu.Game.Rulesets.Mods;
 using osu.Game.Rulesets.Objects;
 using osu.Game.Rulesets.Scoring;
 using osu.Game.Scoring;
+using osu.Game.Skinning;
 using osu.Game.Screens.Play.HUD;
 using osu.Game.Screens.Play.Leaderboards;
 using osu.Game.Screens.Play.PlayerSettings;
 using osu.Game.Screens.Ranking;
 using osu.Game.Screens.Ranking.Expanded;
-using osu.Game.Skinning;
 using osu.Game.Users;
 
 namespace osu.Game.Screens.Play
@@ -125,7 +125,7 @@ namespace osu.Game.Screens.Play
 
             ReplayOverlay.Settings.AddAtStart(playbackSettings);
 
-            OsuTextFlowContainer message = new OsuTextFlowContainer(cp => cp.Font = OsuFont.Style.Body) { AutoSizeAxes = Axes.Both };
+            OsuTextFlowContainer message = new OsuTextFlowContainer(cp => cp.Font = OsuFont.Inter) { AutoSizeAxes = Axes.Both };
             message.AddText("Watching ");
             message.AddText(Score.ScoreInfo.User.Username, s => s.Font = s.Font.With(weight: FontWeight.SemiBold));
             message.AddText(" play ");
@@ -133,7 +133,7 @@ namespace osu.Game.Screens.Play
             message.AddText(" on ");
             message.AddArbitraryDrawable(new PlayedOnText(Score.ScoreInfo.Date, false)
             {
-                Font = OsuFont.Style.Body.With(weight: FontWeight.SemiBold),
+                Font = OsuFont.Inter.With(weight: FontWeight.SemiBold),
             });
 
             ReplayOverlay.SetMessage(new ScrollingMessage(message)
@@ -143,21 +143,19 @@ namespace osu.Game.Screens.Play
                 Origin = Anchor.TopCentre,
             });
 
-            RulesetSkinProvidingContainer rulesetSkinProvider;
-            AddInternal(rulesetSkinProvider = new RulesetSkinProvidingContainer(GameplayState.Ruleset, GameplayState.Beatmap, Beatmap.Value.Skin)
+            var rulesetSkinProvider = new RulesetSkinProvidingContainer(GameplayState.Ruleset, GameplayState.Beatmap, Beatmap.Value.Skin);
+            rulesetSkinProvider.Child = failIndicator = new ReplayFailIndicator(GameplayClockContainer)
             {
-                Child = failIndicator = new ReplayFailIndicator(GameplayClockContainer)
+                GoToResults = () =>
                 {
-                    GoToResults = () =>
-                    {
-                        if (!this.IsCurrentScreen())
-                            return;
+                    if (!this.IsCurrentScreen())
+                        return;
 
-                        ValidForResume = false;
-                        this.Push(new SoloResultsScreen(Score.ScoreInfo));
-                    }
+                    ValidForResume = false;
+                    this.Push(new SoloResultsScreen(Score.ScoreInfo));
                 }
-            });
+            };
+            AddInternal(rulesetSkinProvider);
             config.BindWith(OsuSetting.BeatmapSkins, rulesetSkinProvider.BeatmapSkins);
             config.BindWith(OsuSetting.BeatmapColours, rulesetSkinProvider.BeatmapColours);
             config.BindWith(OsuSetting.BeatmapHitsounds, rulesetSkinProvider.BeatmapHitsounds);
@@ -242,7 +240,8 @@ namespace osu.Game.Screens.Play
 
         public void SeekInDirection(float amount)
         {
-            double target = Math.Clamp(GameplayClockContainer.CurrentTime + amount * BASE_SEEK_AMOUNT, 0, GameplayState.Beatmap.GetLastObjectTime());
+            double target = Math.Clamp(GameplayClockContainer.CurrentTime + amount * BASE_SEEK_AMOUNT,
+                GameplayClockContainer.StartTime, Math.Max(GameplayClockContainer.StartTime, GameplayState.Beatmap.GetLastObjectTime()));
 
             Seek(target);
         }

@@ -1,4 +1,4 @@
-// Copyright (c) ppy Pty Ltd <contact@ppy.sh> & GooGuTeam. Licensed under the MIT Licence.
+﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh> & GooGuTeam. Licensed under the MIT Licence.
 // See the LICENCE & LICENCE-OSU file in the repository root for full licence text.
 
 #nullable disable
@@ -10,6 +10,7 @@ using System.Linq;
 using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
+using g0v0.Game.Resources;
 using JetBrains.Annotations;
 using osu.Framework.Allocation;
 using osu.Framework.Audio;
@@ -60,7 +61,6 @@ using osu.Game.Overlays;
 using osu.Game.Overlays.Settings;
 using osu.Game.Overlays.Settings.Sections;
 using osu.Game.Overlays.Settings.Sections.Input;
-using osu.Game.Resources;
 using osu.Game.Rulesets;
 using osu.Game.Rulesets.Mods;
 using osu.Game.Scoring;
@@ -174,6 +174,7 @@ namespace osu.Game
         protected OsuConfigManager LocalConfig { get; private set; }
 
         private readonly Bindable<bool> legacyFontSetting = new Bindable<bool>();
+        private readonly Bindable<bool> legacyGameplayLeaderboard = new Bindable<bool>();
         private readonly Bindable<bool> useModSpecificCalculation = new Bindable<bool>();
 
         protected SessionStatics SessionStatics { get; private set; }
@@ -311,7 +312,7 @@ namespace osu.Game
                 VersionHash = $"{Version}-{RuntimeInfo.OS}".ComputeMD5Hash();
             }
 
-            Resources.AddStore(new DllResourceStore(OsuResources.ResourceAssembly));
+            Resources.AddStore(new DllResourceStore(G0v0Resources.ResourceAssembly));
             Resources.AddStore(new NamespacedResourceStore<byte[]>(new DllResourceStore(typeof(OsuGameBase).Assembly), "Resources"));
 
             dependencies.Cache(realm = new RealmAccess(Storage, CLIENT_DATABASE_FILENAME, Host.UpdateThread));
@@ -332,7 +333,7 @@ namespace osu.Game
             dependencies.Cache(onlineAssetStore = new OnlineAssetCachingStore(Host, realm));
 
             dependencies.CacheAs(LocalConfig);
-            LocalConfig.BindWith(OsuSetting.ToriiLegacyFont, legacyFontSetting);
+            LocalConfig.BindWith(OsuSetting.LegacyFont, legacyFontSetting);
             legacyFontSetting.BindValueChanged(e => Screens.Select.LegacyFonts.UseInterFont = e.NewValue, true);
             LocalConfig.BindWith(OsuSetting.UseModSpecificCalculation, useModSpecificCalculation);
             useModSpecificCalculation.BindValueChanged(e => Rulesets.Difficulty.ModSpecificCalculation.Enabled = e.NewValue, true);
@@ -343,6 +344,7 @@ namespace osu.Game
             addFilesWarning();
 
             Audio.Samples.PlaybackConcurrency = SAMPLE_CONCURRENCY;
+            Audio.Samples.AddExtension(@"ogg");
 
             dependencies.Cache(SkinManager = new SkinManager(Storage, realm, Host, Resources, Audio, Scheduler));
             dependencies.CacheAs<ISkinSource>(SkinManager);
@@ -514,34 +516,49 @@ namespace osu.Game
 
         protected virtual void InitialiseFonts()
         {
-            AddFont(Resources, @"Fonts/Inter/Inter-Regular");
-            AddFont(Resources, @"Fonts/Inter/Inter-RegularItalic");
-            AddFont(Resources, @"Fonts/Inter/Inter-Light");
-            AddFont(Resources, @"Fonts/Inter/Inter-LightItalic");
-            AddFont(Resources, @"Fonts/Inter/Inter-SemiBold");
-            AddFont(Resources, @"Fonts/Inter/Inter-SemiBoldItalic");
-            AddFont(Resources, @"Fonts/Inter/Inter-Bold");
-            AddFont(Resources, @"Fonts/Inter/Inter-BoldItalic");
-
-            AddFont(Resources, @"Fonts/MapleMono/MapleMono-Light");
-            AddFont(Resources, @"Fonts/MapleMono/MapleMono-Regular");
-            AddFont(Resources, @"Fonts/MapleMono/MapleMono-Medium");
-            AddFont(Resources, @"Fonts/MapleMono/MapleMono-SemiBold");
-            AddFont(Resources, @"Fonts/MapleMono/MapleMono-Bold");
-            AddFont(Resources, @"Fonts/MapleMono/MapleMono-Black");
-
-            AddFont(Resources, @"Fonts/KTXPYingRound/KTXPYingRound");
-            AddFont(Resources, @"Fonts/MgenPlus/MgenPlus");
-
-            AddFont(Resources, @"Fonts/Noto/Noto-Basic");
-            AddFont(Resources, @"Fonts/Noto/Noto-Bopomofo");
-            AddFont(Resources, @"Fonts/Noto/Noto-CJK-Basic");
-            AddFont(Resources, @"Fonts/Noto/Noto-CJK-Compatibility");
-            AddFont(Resources, @"Fonts/Noto/Noto-Hangul");
-            AddFont(Resources, @"Fonts/Noto/Noto-Thai");
+            foreach (string font in GAME_FONTS)
+                AddFont(Resources, font);
 
             Fonts.AddStore(new OsuIcon.OsuIconStore(Textures));
         }
+
+        /// <summary>
+        /// The fonts the game adds to the framework's font store, in lookup order. Offline replay export loads the same list.
+        /// </summary>
+        /// <remarks>
+        /// Each is a TrueType / OpenType file rendered at runtime, or a pre-rendered bitmap font where no font file is shipped
+        /// (see <see cref="Framework.Game.CreateGlyphStore"/>). Characters missing from the requested font fall back through this list in order.
+        /// </remarks>
+        internal static readonly string[] GAME_FONTS =
+        {
+            @"Fonts/Figtree/Figtree-Light",
+            @"Fonts/Figtree/Figtree-Regular",
+            @"Fonts/Figtree/Figtree-Medium",
+            @"Fonts/Figtree/Figtree-SemiBold",
+            @"Fonts/Figtree/Figtree-Bold",
+            @"Fonts/Figtree/Figtree-Black",
+
+            // Greek and Cyrillic, which Figtree does not cover.
+            @"Fonts/Inter/Inter-Light",
+            @"Fonts/Inter/Inter-Regular",
+            @"Fonts/Inter/Inter-Medium",
+            @"Fonts/Inter/Inter-SemiBold",
+            @"Fonts/Inter/Inter-Bold",
+            @"Fonts/Inter/Inter-Black",
+
+            @"Fonts/MapleMono/MapleMono-Light",
+            @"Fonts/MapleMono/MapleMono-Regular",
+            @"Fonts/MapleMono/MapleMono-Medium",
+            @"Fonts/MapleMono/MapleMono-SemiBold",
+            @"Fonts/MapleMono/MapleMono-Bold",
+            @"Fonts/MapleMono/MapleMono-Black",
+
+            @"Fonts/KTXPYingRound/KTXPYingRound",
+            @"Fonts/MgenPlus/MgenPlus",
+
+            @"Fonts/Noto/Noto-CJK",
+            @"Fonts/Noto/Noto-Thai",
+        };
 
         protected override void LoadComplete()
         {

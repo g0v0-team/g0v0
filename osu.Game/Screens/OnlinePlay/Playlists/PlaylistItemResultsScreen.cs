@@ -1,5 +1,5 @@
-// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
-// See the LICENCE-OSU file in the repository root for full licence text.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh> & GooGuTeam. Licensed under the MIT Licence.
+// See the LICENCE & LICENCE-OSU file in the repository root for full licence text.
 
 using System;
 using System.Collections.Generic;
@@ -114,7 +114,7 @@ namespace osu.Game.Screens.OnlinePlay.Playlists
                 if (Score != null)
                 {
                     Score.Position = userScore.Position;
-                    ScorePanelList.GetPanelForScore(Score).ScorePosition.Value = userScore.Position;
+                    NotifyScorePositionChanged(Score);
                 }
 
                 if (userScore.ScoresAround?.Higher != null)

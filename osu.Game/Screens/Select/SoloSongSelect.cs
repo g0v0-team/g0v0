@@ -16,6 +16,7 @@ using osu.Game.Localisation;
 using osu.Game.Online.API;
 using osu.Game.Overlays;
 using osu.Game.Overlays.Notifications;
+using osu.Game.Recording.Export;
 using osu.Game.Rulesets.Mods;
 using osu.Game.Screens.Edit;
 using osu.Game.Screens.Footer;
@@ -37,6 +38,9 @@ namespace osu.Game.Screens.Select
 
         [Resolved]
         private BeatmapSetOverlay? beatmapOverlay { get; set; }
+
+        [Resolved]
+        private ReplayVideoExporter? videoExporter { get; set; }
 
         [Resolved]
         private BeatmapManager beatmaps { get; set; } = null!;
@@ -68,6 +72,9 @@ namespace osu.Game.Screens.Select
             yield return new OsuMenuItem(ButtonSystemStrings.Play.ToSentence(), MenuItemType.Highlighted, () => SelectAndRun(beatmap, OnStart)) { Icon = FontAwesome.Solid.Check };
             yield return new OsuMenuItem(ButtonSystemStrings.Edit.ToSentence(), MenuItemType.Standard, () => Edit(beatmap)) { Icon = FontAwesome.Solid.PencilAlt };
 
+            if (videoExporter != null)
+                yield return new OsuMenuItem(VideoRecordingStrings.ExportAutoplay, MenuItemType.Standard, () => videoExporter.ExportAutoplay(beatmap, Ruleset.Value, Mods.Value)) { Icon = FontAwesome.Solid.Video };
+
             yield return new OsuMenuItemSpacer();
 
             if (beatmap.OnlineID > 0)
@@ -91,7 +98,7 @@ namespace osu.Game.Screens.Select
             else
                 yield return new OsuMenuItem(SongSelectStrings.RemoveFromPlayed, MenuItemType.Standard, () => beatmaps.MarkNotPlayed(beatmap)) { Icon = FontAwesome.Solid.TimesCircle };
 
-            yield return new OsuMenuItem(SongSelectStrings.ClearAllLocalScores, MenuItemType.Destructive, () => dialogOverlay?.Push(new BeatmapClearScoresDialog(beatmap)))
+            yield return new OsuMenuItem(SongSelectStrings.ClearAllLocalScores, MenuItemType.Destructive, () => ClearLocalScores(beatmap))
             {
                 Icon = FontAwesome.Solid.Eraser
             };
@@ -150,6 +157,16 @@ namespace osu.Game.Screens.Select
                 return player;
             }
         }
+
+        internal void RemoveFromUnplayed(BeatmapInfo beatmap)
+        {
+            if (beatmap.LastPlayed == null)
+                beatmaps.MarkPlayed(beatmap);
+        }
+
+        internal void ClearLocalScores(BeatmapInfo beatmap) => dialogOverlay?.Push(new BeatmapClearScoresDialog(beatmap));
+
+        internal void ExportAutoplayVideo(BeatmapInfo beatmap) => videoExporter?.ExportAutoplay(beatmap, Ruleset.Value, Mods.Value);
 
         public void Edit(BeatmapInfo beatmap)
         {

@@ -1,5 +1,5 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
-// See the LICENCE-OSU file in the repository root for full licence text.
+﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh> & GooGuTeam. Licensed under the MIT Licence.
+// See the LICENCE & LICENCE-OSU file in the repository root for full licence text.
 
 using System;
 using System.Collections.Generic;
@@ -82,7 +82,7 @@ namespace osu.Game.Tests.Visual.UserInterface
 
             childContainers[0].Add(osuSpriteText);
             childContainers[1].Add(sizePreservingSpriteText);
-            osuSpriteText.Font = sizePreservingSpriteText.Font = OsuFont.GetFont(Typeface.MapleMono, weight: FontWeight.Bold, size: 20);
+            osuSpriteText.Font = sizePreservingSpriteText.Font = OsuFont.GetFont(Typeface.Figtree, weight: FontWeight.Bold, size: 20);
         }
 
         protected override void Update()

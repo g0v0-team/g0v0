@@ -9,7 +9,7 @@
 
 - `g0v0.osu.Game` 是 [ppy/osu](https://github.com/ppy/osu)（osu!lazer）的 fork，由 **GooGuTeam** 维护，客户端对外名称是 **g0v0!**，对接 [g0v0-server](https://github.com/GooGuTeam/g0v0-server)。
 - 相比上游的主要改动：自定义 API 服务器、Relax / Autopilot 特殊规则集、规则集哈希校验、服务器信息通知、更新源与错误上报切换到 GooGuTeam。逐条说明见 `README.md`，代码位置见第 6 节。
-- 许可：代码 MIT（上游部分见 `LICENCE-OSU`，本 fork 新增部分见 `LICENCE`）；游戏资源 CC-BY-NC 4.0，仅限非商业使用。
+- 许可：代码 MIT（上游部分见 `LICENCE-OSU`，本 fork 新增部分见 `LICENCE`）；游戏资源由私有仓库 `GooGuTeam/g0v0-resources-2`（包 `g0v0.Game.Resources`）提供，不再使用上游 CC-BY-NC 4.0 资源（见 `g0v0-resources-2/LICENCE.md`）。
 
 ### Git 布局（重要）
 
@@ -20,7 +20,7 @@
 | **`v2`** | **默认开发分支**，日常改动都落在这里；与上游的差距用 `git rev-list --left-right --count upstream/master...v2` 自查 |
 | ~~`master`~~ | 已删除：GitHub 上该分支早已不存在，本地分支也已清理；仅剩失效的 `origin/master` 跟踪引用，**不要基于它开发** |
 | 标签 | 发布标签形如 `v2026.910.2-g0v0`；同步前自行打基线标签（历史遗留的 `backup/*` 系列已于 2026-09 清理） |
-| 资源仓库 | 资源已拆到独立仓库 `GooGuTeam/g0v0-resources`，以 NuGet 包 `g0v0.osu.Game.Resources` 被本仓库引用；主仓库用 `G0V0ResourcesVersion` 锁定版本 |
+| 依赖仓库 | `GooGuTeam/g0v0-framework`（包 `g0v0.Framework`，它再引用 `GooGuTeam/g0v0-veldrid`）与私有资源仓库 `GooGuTeam/g0v0-resources-2`（包 `g0v0.Game.Resources`）。引用与编译方式见第 2 节「依赖仓库与编译」 |
 
 ---
 
@@ -29,7 +29,6 @@
 需要 .NET SDK **10.0.100+**（`global.json` 固定 10.0.100，`rollForward: latestFeature`）；C# 12、`Nullable` 已开启。
 
 ```bash
-dotnet restore osu.Desktop.slnf      # 自动从 nuget.org 还原 g0v0.osu.Game.Resources
 dotnet build -c Debug -warnaserror osu.Desktop.slnf                                   # 与 CI 一致
 dotnet build -c Debug -warnaserror osu.Desktop.slnf -p:EnforceCodeStyleInBuild=true   # 额外开启代码风格分析器
 
@@ -47,6 +46,43 @@ OSU_EXECUTION_MODE=SingleThread dotnet test osu.Game.Tests/bin/Debug/**/osu.Game
 - 完整测试项目清单与矩阵见 `.github/workflows/ci.yml`：`osu.Game.Tests`、`osu.Game.Rulesets.{Osu,Taiko,Catch,Mania}.Tests`、`osu.Game.Tournament.Tests`、`Templates/**/*.Tests`，跑 Windows + Linux × `SingleThread`/`MultiThreaded` 两种线程模型。
 - `bin/`、`obj/` 已在 `.gitignore` 中，不要提交。
 
+### 依赖仓库与编译
+
+g0v0-framework、g0v0-veldrid、g0v0-resources-2 三个依赖用**同一套规则**：检出在本仓库旁边就按源码引用，否则还原已发布的包。所有开关、路径和版本只在一个地方定义：客户端的 `Directory.Build.props`（`g0v0 dependencies` 一节），framework 自己的 `Directory.Build.targets` 管 veldrid。
+
+```
+<父目录>/
+├── g0v0/                 # 本仓库（worktree 也放在这一层，如 g0v0-wt-xxx/，同样能找到兄弟目录）
+├── g0v0-framework/       # → osu.Framework/osu.Framework.csproj
+├── g0v0-veldrid/         # 由 framework 引用：src/Veldrid、src/Veldrid.SPIRV
+└── g0v0-resources-2/     # → g0v0.Game.Resources/g0v0.Game.Resources.csproj（私有）
+```
+
+| 依赖 | 兄弟目录存在（默认） | 不存在 / 强制用包 | 单项开关 |
+|---|---|---|---|
+| g0v0-framework | `ProjectReference`，并给每个项目补 `ppy.osu.Framework.SourceGeneration` | `g0v0.Framework` `$(G0V0FrameworkVersion)`（移动端为 `g0v0.Framework.Android` / `.iOS`，同一版本） | `G0V0SourceFramework` |
+| g0v0-veldrid | framework 引用其源码 | framework 自带的 `g0v0.Veldrid` 包版本 | `G0V0SourceVeldrid`（framework 侧） |
+| g0v0-resources-2 | `ProjectReference` | `g0v0.Game.Resources` `$(G0V0ResourcesVersion)`（私有源；必需，缺少无法构建或启动游戏） | `G0V0SourceResources` |
+
+```bash
+dotnet build -c Debug osu.Desktop.slnf                            # 默认：有兄弟目录就用源码
+dotnet build -c Debug osu.Desktop.slnf -p:G0V0SourceBuild=false   # 三者全部用包
+dotnet build -c Debug osu.Desktop.slnf -p:G0V0SourceBuild=true    # 三者必须是源码，缺目录直接报错
+dotnet build -c Debug osu.Desktop.slnf -p:G0V0SourceResources=false   # 只让某一项改用包
+dotnet build ... -p:G0V0FrameworkRoot=D:/src/g0v0-framework/      # 检出不在默认位置时改路径（G0V0ResourcesRoot 同理，末尾带 /）
+```
+
+- **版本只改一处**：`Directory.Build.props` 里的 `G0V0FrameworkVersion`（`osu.Game`、`osu.Android.props`、`osu.iOS.props`、ui-design 的 Previewer 都读它）与 `G0V0ResourcesVersion`（`osu.Game` 读它）。不要在 csproj 里写死版本号。
+- **打包永远用包**：`dotnet pack` 时自动关掉源码引用；显式开着源码开关去打包会被 `G0V0RejectSourcePack` 拒绝。CI 与发布没有兄弟目录，天然走包。
+- **改了 framework / veldrid / res2 的源码，客户端要能用包编译，就得先发布对应的包**，再更新 `G0V0FrameworkVersion` / `G0V0ResourcesVersion`（res2 走私有源）。在那之前 `-p:G0V0SourceBuild=false` 会编译失败（例如客户端用到的 `SampleChannel.Seek`、`TrueTypeGlyphStore` 从 `2026.1126.0` 起才在包里）。
+- **移动端**（`osu.Android.slnf` / `osu.iOS.slnf`）只走 `g0v0.Framework.Android` / `.iOS` 包；本机有 g0v0-framework 检出时要加 `-p:G0V0SourceFramework=false`，否则 `osu.Game` 会引用源码 framework，与移动端包冲突。
+- 源码引用的项目不在 `osu.sln` 里，`ShouldUnsetParentConfigurationAndPlatform=false` 让它们跟随当前配置（VS 里 Release 构建不会去找 Debug 产物）。
+- 想看某次构建实际选了哪条路：
+  ```bash
+  dotnet msbuild osu.Game/osu.Game.csproj -getProperty:G0V0SourceFramework -getProperty:G0V0SourceResources -getProperty:G0V0FrameworkVersion -getProperty:G0V0ResourcesVersion
+  ```
+- 资源与译文改动落在 `g0v0-resources-2`，它是单独提交、单独发布的私有仓库（本地化流程见第 3 节）。
+
 ---
 
 ## 3. 代码规范（CI 会拦）
@@ -62,7 +98,7 @@ OSU_EXECUTION_MODE=SingleThread dotnet test osu.Game.Tests/bin/Debug/**/osu.Game
 3. 不允许行尾空格（`///` 文档注释行豁免）；
 4. **文件名必须与文件内定义的类型名一致**（`Foo.cs` 中需有 `class/struct/record/interface/enum Foo`）。
 
-`*.designer.cs` 与 `AssemblyInfo.cs` 跳过；扫描忽略 `.git`、`bin`、`obj`、`Migrations`、`packages`、`osu.Game.Resources`（本地独立资源仓库 clone，可选）。
+`*.designer.cs` 与 `AssemblyInfo.cs` 跳过；扫描忽略 `.git`、`bin`、`obj`、`Migrations`、`packages`。
 
 ### 版权头（按文件来源三种）
 
@@ -104,57 +140,39 @@ bash InspectCode.sh               # ReSharper 静态检查；Windows: ./InspectC
 
 ### 用户可见字符串（本地化）
 
-**改到用户看得见的文案（标签、提示、tooltip、报错信息……）时，一次改动要同时落到两个仓库**：本仓库里的
-`*Strings.cs` 类，和资源仓库 `g0v0-resources` 里的 `.resx`。只改前者，用户要么继续看到旧译文、要么看到
-英文 fallback；只改后者，那个 key 立刻变成孤儿。
+本地化由私有资源仓库 `g0v0-resources-2` 里的 **k=v 表**驱动，resx 在构建时生成，不再手写：
 
-资源仓库是**独立 clone**，不在本仓库里（`osu.Game.Resources.Custom/` 只是遗留的构建产物目录，不是它）。
-动手前先定位：
+| 文件 | 内容 | 谁来改 |
+|---|---|---|
+| 本仓库 `*Strings.cs`（`osu.Game/Localisation/` 及规则集子目录） | key、英文原文（也是运行时 fallback）、`prefix` 命名空间 | 手写 |
+| `g0v0-resources-2/g0v0.Game.Resources/Localisation/en.lang` | 从代码扫描出的全部英文，`[prefix]` 分节 | **只由扫描器生成** |
+| 同目录 `zh.lang`、`zh-Hant.lang` | 译文 | 手写 |
+| `obj/.../GeneratedLocalisation/**/*.resx` | `Localisation.targets` 在构建时从 `.lang` 生成 | 不入库 |
 
-```bash
-ls -d ../g0v0-resources ../../g0v0-resources ../osu-resources ./osu.Game.Resources 2>/dev/null
-```
+格式见 `g0v0-resources-2/tools/localisation/langfile.py`：`[完整 prefix]` 一节，`key=value`，值里用 `
+` `	` `\` 转义。
 
-**找不到就问用户**——不要在本仓库里自己 clone 一份，也不要凭印象编 resx 路径。请用户执行：
+流程：
 
-```bash
-git clone https://github.com/GooGuTeam/g0v0-resources.git ../g0v0-resources
-```
-
-找到之后的顺序：
-
-1. **改类**。所有 `*Strings.cs` 都在 `osu.Game/Localisation/` 下（规则集的在
-   `Catch` / `HUD` / `Mania` / `Osu` / `SkinComponents` / `Taiko` 子目录），按现有模式加
-   `getKey(@"snake_case_key")` + 英文原文。类里的 `private const string prefix` 是**唯一权威**的
-   命名空间来源，它最后一段就是目标 resx 的文件名：
-   `osu.Game.Resources.Localisation.Catch.Action` → `Localisation/Catch/Action.resx`。
-2. **补英文条目**。base resx（**文件名里只有一个点**的那个：`Common.resx` 是，`Common.zh.resx` 不是）
-   由 `ppy.localisationanalyser.tools` 生成，不要手抄一遍：
+1. **改类**。按现有模式加 `getKey(@"snake_case_key")` + 英文原文（key 必须 snake_case，CI 规则 L10N007）。
+   **新的 GooGuTeam 文案放进 `prefix` 为 `g0v0.Game.Resources.Localisation.*` 的类**。`en.lang` 的所有节都会被构建进
+   `g0v0.Game.Resources`，`ResourceManagerLocalisationStore` 对任何 prefix 都先查它：上游 `osu.Game.Resources.*`
+   节一旦在 res2 有译文就用它，没译到的 key 回退到代码里的英文原文（游戏已不再引用 CC-BY-NC 的 `g0v0-resources`）。
+2. **重新扫描**（在 `g0v0-resources-2` 下）：
    ```bash
-   dotnet tool restore
-   DOTNET_ROLL_FORWARD=LatestMajor dotnet localisation to-resx osu.Game/osu.Game.csproj --output /tmp/resx
+   python -I tools/localisation/scan_strings.py ../g0v0 g0v0.Game.Resources/Localisation/en.lang
    ```
-   `DOTNET_ROLL_FORWARD` 是因为这个工具标的是 net8、开发机上只有 net10 运行时。
-   先输出到临时目录再比着改，别直接 `--output` 到资源仓库：那会重写全部 167 个 base resx，而且这个工具在
-   `2026.611.0` 上**跑不完**——读到 `ChatStrings.cs`（里面有 C# 原始字符串字面量 `"""`）会
-   `NullReferenceException` 崩掉，之前已经写出的十几个文件留在原地。碰到 `ChatStrings.cs` /
-   `GeneralSettingsStrings.cs` 这两处，那一条 `<data>` 手工照格式补。
-3. **补中文**。在 `<X>.zh.resx` 和 `<X>.zh-Hant.resx` 里加同名 `<data name="...">` 并写译文 ——
-   **双语是硬要求**：新 key 至少同时进 base 与 `zh`（fork 现状 base:zh = 167:167 全齐，`zh-Hant`
-   161:167，有把握就一并补）。上游那 40 多种语言由 Crowdin 维护（`l10n_master` 分支），**不要手写**；
-   `zh` / `zh-Hant` 是本 fork 自己维护的，就是要手写。
-   - resx 一律 **UTF-8 带 BOM**；保留 `<data>` 上的 `xml:space="preserve"`，条目顺序与 base 对齐。
-   - 行尾不要操心：两个仓库都没有 `.gitattributes`，本机 `core.autocrlf=true` 会在 checkout 时写出
-     CRLF、提交时收回 LF。**不要**在资源仓库里「顺手修正」行尾，也不要为它新增 `.gitattributes`。
-4. **自查**。`.agents/skills/localisation-sync/` 里有 SKILL.md 和只读脚本
-   `scripts/check-strings.sh`：它从 diff 里取出本次新增/改动的 key，逐个核对两个仓库是否都有。
-   交叉校验器也能在本地跑：
+3. **补译文**。在 `zh.lang`（必须）和 `zh-Hant.lang`（有把握就补）对应 `[prefix]` 节里加同名 key。
+   双语是硬要求；上游 Crowdin 维护的其他语言是 NC 内容，**不要**导入。
+   其他语言可以用 `tools/localisation/translate.py` 机翻：先 `estimate` 看费用，`run` 写进
+   `Localisation/.pending/`，`review`（或 `review --list` + `set`）人工抽检，最后 `apply` 合入 `<culture>.lang`。
+   机翻结果不经 `apply` 不会进入构建。
+4. **自查**：
    ```bash
-   dotnet run --project ../g0v0-l10n-checker/src/g0v0.LocalisationChecker -- \
-     --osu . --resources ../g0v0-resources --format human
+   python -I tools/localisation/check_lang.py g0v0.Game.Resources/Localisation --code ../g0v0
    ```
-5. **发版**。资源改动在 `g0v0-resources` 仓库提交、打 `v<version>-g0v0` 标签、发布新的
-   `g0v0.osu.Game.Resources` 包；主仓库再把 `G0V0ResourcesVersion` 更新到该版本（第 7 节）。
+   报告缺译、过期 key、`{0}` 占位符不一致，以及 `en.lang` 是否落后于代码。
+5. **构建**即生成 resx（`dotnet build` 资源项目或游戏都会触发）；私有资源随 `g0v0.Game.Resources` 包发布。
 
 ### 测试
 
@@ -165,9 +183,9 @@ NUnit 4 + `osu.Framework` 的 `TestScene`：可视化测试放 `osu.Game.Tests/V
 ## 4. 同步上游（例行操作，最容易踩坑）
 
 1. `git fetch upstream`，把 `upstream/master` 合并进 `v2`；解冲突时**顺手丢弃品牌字符串**比事后清理省事。
-2. 资源仓库单独同步：进入独立的 `g0v0-resources` clone，确认其 `upstream` 远端为 `https://github.com/ppy/osu-resources`，同样合并 `upstream/master`；如有资源变更，发新包并同步更新主仓库 `G0V0ResourcesVersion`。
+2. framework 单独同步：在 `g0v0-framework` 合并其上游；客户端需要新的 framework API 时，先发布 `g0v0.Framework` 新包，再更新 `Directory.Build.props` 的 `G0V0FrameworkVersion`（见第 2 节「依赖仓库与编译」）。
 3. 合并后检查 `.github/workflows/*.yml` 与 `.github/actions/*.sh` 中的 `dotnet-version` / `--framework`（例如 `net8.0-*` → `net10.0-*`）是否与 `global.json`、csproj 对齐 —— 不对齐会直接让 CI 构建失败（历史上发生过）。
-4. 确认主仓库 `G0V0ResourcesVersion` 指向的 `g0v0.osu.Game.Resources` 固定版本包已经在 nuget.org 上存在；它不必与本次发布 tag 的版本号相同。
+4. 确认 `G0V0FrameworkVersion` 指向的 `g0v0.Framework` 已在 nuget.org 上发布，并且 `-p:G0V0SourceBuild=false` 能编译通过（CI 与发布都只用包）。
 5. 同步**前**先打一个基线标签（如 `sync-baseline-YYYYMMDD`）再动手，方便 diff 与商标扫描；历史遗留的 `backup/*` 标签已在 2026-09 清理，`trademark-check` 会退回到 `git merge-base HEAD upstream/master`。
 
 ---
@@ -183,7 +201,7 @@ NUnit 4 + `osu.Framework` 的 `TestScene`：可视化测试放 `osu.Game.Tests/V
   - `scripts/detect.sh` —— 只读检测，支持 `--base <ref>`、`--incoming`；
   - `references/known-outstanding.md` —— 已分类的既有项，避免重复上报。
 - 触发时机：从上游同步后、更新并发布资源包后、打 `v*-g0v0` 发布标签前、新增用户可见字符串或图片素材时。
-- 口径速记 —— **要清理**：用户可见的 `osu!` 字样、吉祥物 / logo / 宣传素材、商业字体、上游推广与联系链接；**要保留**：MIT 版权头、NuGet 包名 `ppy.osu.Framework` / 本 fork 自己的 `g0v0.osu.Game.Resources`（上游对应包 `ppy.osu.Game.Resources` 仅作来源说明）、`osu.Game.*` 命名空间与类型名、`.osu` 格式以及 `osu!stable` / `osu!direct` 这类 nominative 用法。
+- 口径速记 —— **要清理**：用户可见的 `osu!` 字样、吉祥物 / logo / 宣传素材、商业字体、上游推广与联系链接；**要保留**：MIT 版权头、NuGet 包名 `ppy.osu.Framework.*` / 本 fork 自己的 `g0v0.Framework`、`g0v0.Game.Resources`、`osu.Game.*` 命名空间与类型名、`.osu` 格式以及 `osu!stable` / `osu!direct` 这类 nominative 用法。
 - 产出永远是「清单 + 建议 + 提问」，拿到明确范围后才动文件。
 
 ---
@@ -201,18 +219,16 @@ NUnit 4 + `osu.Framework` 的 `TestScene`：可视化测试放 `osu.Game.Tests/V
 | 程序名 / 图标 | `osu.Desktop/osu.Desktop.csproj`（`AssemblyName` = `g0v0!`） |
 | 奖章素材与新增奖章 | `osu.Game/Users/Medal.cs`（`lazer-data.g0v0.top`）、`osu.Game/Medals/Awarders/` |
 
-改到 `g0v0-resources` 仓库里的素材或 `.resx` 时，记住它是要单独提交推送、单独打 tag 发布 NuGet 的另一个仓库；主仓库只通过 `G0V0ResourcesVersion` 引用发布后的包。
+改到 `g0v0-framework` / `g0v0-veldrid` / `g0v0-resources-2` 时，记住它们是要单独提交推送、单独发布的另一个仓库；本地默认按源码引用，但 CI 与发布只用已发布的包（第 2 节「依赖仓库与编译」）。
 
 ---
 
 ## 7. CI 与发布
 
 - `.github/workflows/ci.yml`：`inspect-code`（构建 + CheckSanity + InspectCode）、`test`（Windows/Linux × 两种线程模型，120 分钟超时）、`build-only-android` 等。
-- `.github/workflows/localisation.yml`：把本仓库的 `*Strings.cs` 与资源仓库的 `.resx` 交叉校验（实现放在 `GooGuTeam/g0v0-l10n-checker`，本文件只说谁在什么时机调用它）。结果同时给出行内注解、job summary 和 code scanning 告警；资源仓库侧有一份镜像调用，两边各自上传自己那一半。历史上已知的差异记在 `.localisation-baseline.json`，只挡新增问题。
 - 主仓库 `.github/workflows/release.yml`：
-  - **完整发布**：`v*-g0v0` 标签（如 `v2026.913.1-g0v0`，稳定通道）或 `v*-robin` 标签（如 `v2026.1013.0-robin`，不稳定通道，GitHub Release 会标记为 prerelease）触发全平台构建 + NuGet + GitHub Release。双通道的实现与上游 lazer/tachyon 同构：通道编码进版本后缀，Velopack nupkg 版本带 `-g0v0`/`-robin` 后缀。NuGet 任务会先校验 `g0v0.osu.Game.Resources` 的 `G0V0ResourcesVersion` 固定版本包已发布，再发 `g0v0.osu.Game` 和全部 ruleset（`Osu` / `Catch` / `Mania` / `Taiko`）。
-  - **仅 NuGet / 不重跑平台构建**：`v*-g0v0-nuget-only` 标签（如 `v2026.913.2-g0v0-nuget-only`）只跑 `version` 和 `nuget` 两个 job，**不跑平台构建、不创建 GitHub Release**。版本号同样取 tag 中的数字（仍要取下一个可用版本号；`g0v0.osu.Game.Resources` 的 `G0V0ResourcesVersion` 固定版本必须已发布，可与本 tag 版本不同）。
-- 资源仓库 `GooGuTeam/g0v0-resources` 的 `.github/workflows/release.yml`：同样由 **`v*-g0v0`** 标签触发（发布资源包时也手动 dispatch 版本），使用 NuGet trusted publisher 发布 `g0v0.osu.Game.Resources`。**固定版本资源包首次使用时先发资源包；之后的规则集/主包发布无需每次重新发资源包。**
+  - **完整发布**：`v*-g0v0` 标签（如 `v2026.913.1-g0v0`，稳定通道）或 `v*-robin` 标签（如 `v2026.1013.0-robin`，不稳定通道，GitHub Release 会标记为 prerelease）触发全平台构建 + NuGet + GitHub Release。双通道的实现与上游 lazer/tachyon 同构：通道编码进版本后缀，Velopack nupkg 版本带 `-g0v0`/`-robin` 后缀。NuGet 任务发布 `g0v0.osu.Game` 和全部 ruleset（`Osu` / `Catch` / `Mania` / `Taiko`），依赖按 `G0V0FrameworkVersion` 引用已发布的 `g0v0.Framework`。
+  - **仅 NuGet / 不重跑平台构建**：`v*-g0v0-nuget-only` 标签（如 `v2026.913.2-g0v0-nuget-only`）只跑 `version` 和 `nuget` 两个 job，**不跑平台构建、不创建 GitHub Release**。版本号同样取 tag 中的数字（仍要取下一个可用版本号）。
 - **推送标签时只推 `-g0v0` 的发布标签。** 绝不要用 `git push --tags`：本地约 930 个标签里绝大多数是随 `upstream` 一起 fetch 下来的上游历史标签，一条命令就会把它们全部推到 `origin`。始终用显式标签名：
   ```bash
   git tag -l 'v*-g0v0*'                 # 本仓库自己的发布标签（含 -nuget-only）
@@ -235,7 +251,8 @@ NUnit 4 + `osu.Framework` 的 `TestScene`：可视化测试放 `osu.Game.Tests/V
 
 ## 9. 代理工作方式
 
+- **用户要改动或设计 UI 时（外观、布局、配色、间距、动效、对齐与 stable 一致等），必须先加载 `.agents/skills/ui-design/` 技能并按其流程做**：用离屏预览器截「改前 / 改后」图对比，不凭读布局代码下结论，也不打开可见的游戏窗口。
 - 改完先跑 `bash CheckSanity.sh <改动目录>`，涉及公共 API 或分析器规则时再加 `bash InspectCode.sh`（Windows 用 `./InspectCode.ps1`），然后跑与改动相关的测试项目，不要动辄全量。
 - 判断某处差异是不是「fork 有意为之」时，查 `git log`、同步基线标签、`.agents/skills/trademark-check/references/known-outstanding.md`，别凭感觉改回去。
-- 碰到用户可见文案，先按第 3 节「用户可见字符串」把类、base resx、`zh` 三处一起改；资源仓库没 clone 就直接问用户要路径，别跳过、也别自己往本仓库里 clone。核对时用 `.agents/skills/localisation-sync/`。
+- 碰到用户可见文案，按第 3 节「用户可见字符串」改类、重新扫描 `en.lang`、补 `zh.lang`，再跑 `check_lang.py`；`g0v0-resources-2` 没 clone 就直接问用户要路径，别跳过、也别自己往本仓库里 clone。
 - 上游大版本升级后，优先核对 `global.json`、csproj 的 `TargetFramework` 与 CI 里的 SDK / framework 版本三者一致。

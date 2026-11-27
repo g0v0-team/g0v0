@@ -4,6 +4,7 @@
 using System;
 using osu.Framework.Graphics.Sprites;
 using osu.Framework.Localisation;
+using osu.Game.Graphics;
 using osu.Game.Localisation;
 
 namespace osu.Game.Rulesets.Mods
@@ -12,7 +13,7 @@ namespace osu.Game.Rulesets.Mods
     {
         public override string Name => "Score V1";
         public override string Acronym => @"SV1";
-        public override IconUsage? Icon => null;
+        public override IconUsage? Icon => OsuIcon.ModScoreV1;
         public override ModType Type => ModType.System;
         public override LocalisableString Description => CommonModsStrings.ScoreV1Description;
         public override bool UserPlayable => false;

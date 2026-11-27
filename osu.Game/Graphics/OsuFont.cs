@@ -1,8 +1,9 @@
-// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
-// See the LICENCE-OSU file in the repository root for full licence text.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh> & GooGuTeam. Licensed under the MIT Licence.
+// See the LICENCE & LICENCE-OSU file in the repository root for full licence text.
 
 #nullable disable
 
+using System;
 using System.ComponentModel;
 using osu.Framework.Graphics.Sprites;
 
@@ -23,7 +24,7 @@ namespace osu.Game.Graphics
             /// <summary>
             /// Equivalent to Torus with 32px size and semi-bold weight.
             /// </summary>
-            public static FontUsage Title => GetFont(Typeface.MapleMono, size: 32, weight: FontWeight.Regular);
+            public static FontUsage Title => GetFont(Typeface.Figtree, size: 32, weight: FontWeight.Regular);
 
             /// <summary>
             /// Torus with 28px size and semi-bold weight.
@@ -64,7 +65,7 @@ namespace osu.Game.Graphics
         /// <summary>
         /// Font face for numeric display.
         /// </summary>
-        public static FontUsage Numeric => GetFont(Typeface.MapleMono, weight: FontWeight.Bold);
+        public static FontUsage Numeric => GetFont(Typeface.Figtree, weight: FontWeight.Bold);
 
         /// <summary>
         /// Default font face for UI and game elements. (Compatibility with rulesets)
@@ -79,6 +80,9 @@ namespace osu.Game.Graphics
         /// <summary>
         /// Default font face for UI and game elements.
         /// </summary>
+        public static FontUsage UI => GetFont(Typeface.Figtree, weight: FontWeight.Regular);
+
+        [Obsolete("Use OsuFont.UI instead.")]
         public static FontUsage MapleMono => GetFont(Typeface.MapleMono, weight: FontWeight.Regular);
 
         public static FontUsage Inter => GetFont(Typeface.Inter, weight: FontWeight.Regular);
@@ -92,7 +96,7 @@ namespace osu.Game.Graphics
         /// <param name="italics">Whether the font is italic.</param>
         /// <param name="fixedWidth">Whether all characters should be spaced the same distance apart.</param>
         /// <returns>The <see cref="FontUsage"/>.</returns>
-        public static FontUsage GetFont(Typeface typeface = Typeface.MapleMono, float size = DEFAULT_FONT_SIZE, FontWeight weight = FontWeight.Medium, bool italics = false,
+        public static FontUsage GetFont(Typeface typeface = Typeface.Figtree, float size = DEFAULT_FONT_SIZE, FontWeight weight = FontWeight.Medium, bool italics = false,
                                         bool fixedWidth = false)
         {
             string familyString = GetFamilyString(typeface);
@@ -115,11 +119,15 @@ namespace osu.Game.Graphics
         {
             switch (typeface)
             {
+                // Venera and Torus are commercial fonts that g0v0! does not ship; Figtree (SIL OFL) takes their place.
                 case Typeface.Venera:
                 case Typeface.Torus:
                 case Typeface.TorusAlternate:
+                case Typeface.Figtree:
+                    return @"Figtree";
+
                 case Typeface.MapleMono:
-                    return "MapleMono";
+                    return @"MapleMono";
 
                 case Typeface.Inter:
                     return @"Inter";
@@ -174,6 +182,7 @@ namespace osu.Game.Graphics
 
         MapleMono,
         Inter,
+        Figtree,
     }
 
     public enum FontWeight

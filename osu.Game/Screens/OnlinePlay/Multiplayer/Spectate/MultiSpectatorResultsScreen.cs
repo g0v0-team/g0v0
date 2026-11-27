@@ -1,5 +1,5 @@
-// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
-// See the LICENCE-OSU file in the repository root for full licence text.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh> & GooGuTeam. Licensed under the MIT Licence.
+// See the LICENCE & LICENCE-OSU file in the repository root for full licence text.
 
 using System.Threading.Tasks;
 using osu.Game.Scoring;
@@ -13,6 +13,9 @@ namespace osu.Game.Screens.OnlinePlay.Multiplayer.Spectate
             : base(score)
         {
         }
+
+        // the statistics of the spectated play open on their own, which the default layout provides.
+        public override bool UsesSkinLayout => false;
 
         protected override void LoadComplete()
         {

@@ -10,7 +10,7 @@
 #   detect.sh --base <ref>        explicit pre-change base
 #   detect.sh --incoming          also scan upstream/master that is not merged yet
 #   detect.sh --base <ref> --incoming
-#   G0V0_RESOURCES_DIR=<path> detect.sh   # asset inventory for a separate g0v0-resources clone
+#   G0V0_RESOURCES_DIR=<path> detect.sh   # asset inventory for a separate g0v0-resources-2 clone
 #
 set -uo pipefail
 
@@ -122,11 +122,11 @@ if [ "$INCOMING" -eq 1 ]; then
   fi
 fi
 
-hr "3. g0v0-resources asset brand inventory (separate repository)"
+hr "3. g0v0-resources-2 asset brand inventory (separate repository)"
 
 RES_DIR="${G0V0_RESOURCES_DIR:-}"
 if [ -z "$RES_DIR" ]; then
-  for candidate in "$ROOT/../g0v0-resources" "$ROOT/osu.Game.Resources"; do
+  for candidate in "$ROOT/../g0v0-resources-2"; do
     if [ -d "$candidate/.git" ] || [ -f "$candidate/.git" ]; then
       RES_DIR="$candidate"
       break
@@ -137,47 +137,17 @@ fi
 if [ -n "$RES_DIR" ] && git -C "$RES_DIR" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   RES_HEAD="$(git -C "$RES_DIR" rev-parse --short HEAD 2>/dev/null || echo '?')"
   echo "resources repo:              $RES_DIR @ $RES_HEAD"
-  echo "main-repo resources version: $(grep -o '<G0V0ResourcesVersion[^>]*>[^<]*' "$ROOT/osu.Game/osu.Game.csproj" 2>/dev/null | sed 's/.*>//')"
+  echo "main-repo resources version: $(grep -o '<G0V0ResourcesVersion[^>]*>[^<]*' "$ROOT/Directory.Build.props" 2>/dev/null | sed 's/.*>//')"
 
-  if git -C "$RES_DIR" rev-parse --verify -q upstream/master >/dev/null; then
-    printf '%-30s %-6s %-9s %-8s %-8s %s\n' "path group" "same" "modified" "deleted" "renamed" "fork-added"
-    # NB: git pathspecs match literally unless they contain a glob, so a group that is
-    # a filename prefix needs an explicit '*'.
-    for g in "Skins/Legacy/pippi*" "Skins/Retro" "Textures/Online" "Textures/Menu" "Textures/Icons" \
-             "Textures/Intro" "Textures/Backgrounds" "Tracks" "Fonts" "Samples/Intro"; do
-      out="$(git -C "$RES_DIR" diff --name-status -M --no-color upstream/master HEAD -- "osu.Game.Resources/$g" 2>/dev/null)"
-      a="$(printf '%s\n' "$out" | grep -c '^A' || true)"
-      m="$(printf '%s\n' "$out" | grep -c '^M' || true)"
-      d="$(printf '%s\n' "$out" | grep -c '^D' || true)"
-      r="$(printf '%s\n' "$out" | grep -c '^R' || true)"
-      # Files whose content is byte-identical on both sides: upstream art the fork
-      # has not touched at all, i.e. the real candidate list for review.
-      same="$(comm -12 \
-        <(git -C "$RES_DIR" ls-tree -r upstream/master -- "osu.Game.Resources/$g" 2>/dev/null | sort) \
-        <(git -C "$RES_DIR" ls-tree -r HEAD -- "osu.Game.Resources/$g" 2>/dev/null | sort) | wc -l)"
-      printf '%-30s %-6s %-9s %-8s %-8s %s\n' "$g" "$same" "$m" "$d" "$r" "$a"
-    done
-    echo
-    echo "how to read this (diff is upstream/master -> fork HEAD):"
-    echo "  same       = identical to upstream: upstream art still shipped untouched -> REVIEW THIS"
-    echo "  modified   = the fork replaced it (already handled)"
-    echo "  deleted    = the fork removed it (already handled)"
-    echo "  renamed    = the fork renamed/consolidated it (already handled)"
-    echo "  fork-added = the fork's own replacement art (not upstream leakage)"
-    echo "Cross-check anything in 'same' against references/known-outstanding.md."
-    echo "Also confirm the published g0v0.osu.Game.Resources version matches" \
-         "G0V0ResourcesVersion in the main repo."
-  else
-    echo "skipped: g0v0-resources clone has no upstream/master ref"
-    echo "  git -C \"$RES_DIR\" remote add upstream https://github.com/ppy/osu-resources.git && git -C \"$RES_DIR\" fetch upstream"
-  fi
+  echo "Also confirm the published g0v0.Game.Resources version matches" \
+       "G0V0ResourcesVersion in Directory.Build.props."
 
   echo
   echo "-- pippi-branded files still in the tree:"
   git -C "$RES_DIR" ls-files | grep -i pippi | sed 's/^/   /' || echo "   (none)"
 else
-  echo "skipped: no g0v0-resources checkout found"
-  echo "  clone it next to this repo (../g0v0-resources), keep a local osu.Game.Resources clone,"
+  echo "skipped: no g0v0-resources-2 checkout found"
+  echo "  clone it next to this repo (../g0v0-resources-2)"
   echo "  or set G0V0_RESOURCES_DIR=<path>; asset branding lives in the separate resources repository."
 fi
 

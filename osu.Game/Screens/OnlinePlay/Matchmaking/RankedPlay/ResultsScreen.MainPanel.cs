@@ -1,5 +1,5 @@
-// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
-// See the LICENCE-OSU file in the repository root for full licence text.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh> & GooGuTeam. Licensed under the MIT Licence.
+// See the LICENCE & LICENCE-OSU file in the repository root for full licence text.
 
 using System;
 using System.Collections.Generic;
@@ -166,7 +166,7 @@ namespace osu.Game.Screens.OnlinePlay.Matchmaking.RankedPlay
                                 Text = $"Round {matchInfo.CurrentRound}",
                                 Anchor = Anchor.Centre,
                                 Origin = Anchor.Centre,
-                                Font = OsuFont.GetFont(size: 36, weight: FontWeight.Bold, typeface: Typeface.MapleMono),
+                                Font = OsuFont.GetFont(size: 36, weight: FontWeight.Bold, typeface: Typeface.Figtree),
                                 Alpha = 0,
                             },
                         },

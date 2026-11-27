@@ -1,5 +1,5 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
-// See the LICENCE-OSU file in the repository root for full licence text.
+﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh> & GooGuTeam. Licensed under the MIT Licence.
+// See the LICENCE & LICENCE-OSU file in the repository root for full licence text.
 
 using osu.Framework.Testing;
 using osu.Game.Graphics;
@@ -15,7 +15,7 @@ namespace osu.Game.Tournament.Tests
 
             BracketLoadTask.ContinueWith(_ => Schedule(() =>
             {
-                LoadComponentAsync(new Background("Menu/menu-background-0")
+                LoadComponentAsync(new Background
                 {
                     Colour = OsuColour.Gray(0.5f),
                     Depth = 10

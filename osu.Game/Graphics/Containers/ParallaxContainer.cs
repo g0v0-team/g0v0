@@ -1,5 +1,5 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
-// See the LICENCE-OSU file in the repository root for full licence text.
+﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh> & GooGuTeam. Licensed under the MIT Licence.
+// See the LICENCE & LICENCE-OSU file in the repository root for full licence text.
 
 #nullable disable
 
@@ -68,7 +68,7 @@ namespace osu.Game.Graphics.Containers
             Vector2 offset = Vector2.Zero;
             Vector2 scale = new Vector2(1 + Math.Abs(amount));
 
-            if (input.CurrentState.Mouse != null)
+            if (input != null && input.CurrentState.Mouse != null)
             {
                 Vector2 sizeDiv2 = DrawSize / 2;
                 Vector2 relativeAmount = ToLocalSpace(input.CurrentState.Mouse.Position) - sizeDiv2;

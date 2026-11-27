@@ -1,5 +1,5 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
-// See the LICENCE-OSU file in the repository root for full licence text.
+﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh> & GooGuTeam. Licensed under the MIT Licence.
+// See the LICENCE & LICENCE-OSU file in the repository root for full licence text.
 
 using System;
 using System.Diagnostics;
@@ -1145,8 +1145,9 @@ namespace osu.Game.Tests.Beatmaps.Formats
             {
                 var controlPoints = (LegacyControlPointInfo)decoder.Decode(stream).ControlPointInfo;
 
-                Assert.That(controlPoints.TimingPoints.Count, Is.EqualTo(1));
-                Assert.That(controlPoints.DifficultyPoints.Count, Is.EqualTo(2));
+                Assert.That(controlPoints.TimingPoints.Count, Is.EqualTo(2));
+                Assert.That(controlPoints.TimingPointAt(0).LegacyBeatLength, Is.NaN);
+                Assert.That(controlPoints.DifficultyPoints.Count, Is.EqualTo(4));
 
                 Assert.That(controlPoints.TimingPointAt(1000).BeatLength, Is.EqualTo(500));
 

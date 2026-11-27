@@ -38,11 +38,6 @@ namespace osu.Game.Localisation
         public static LocalisableString PerformancePointsHeader => new TranslatableString(getKey(@"performance_points_header"), "Performance");
 
         /// <summary>
-        /// "Leaderboard / More info"
-        /// </summary>
-        public static LocalisableString LeaderboardAndDetails => new TranslatableString(getKey(@"leaderboard_and_details"), @"Leaderboard / More info");
-
-        /// <summary>
         /// "Score overview"
         /// </summary>
         public static LocalisableString ScoreOverview => new TranslatableString(getKey(@"score_overview"), @"Score overview");
@@ -137,34 +132,9 @@ Unstable Rate: {2:0.00}", earlyAverage, lateAverage, unstableRate);
         public static LocalisableString IfFullCombo(double pp) => new TranslatableString(getKey(@"if_full_combo"), @"if FC {0}pp", pp);
 
         /// <summary>
-        /// "if SS {0}pp"
+        /// "PP you can gain if you achieve FC."
         /// </summary>
-        public static LocalisableString IfPerfect(double pp) => new TranslatableString(getKey(@"if_ss"), @"if SS {0}pp", pp);
-
-        /// <summary>
-        /// "if SSH {0}pp"
-        /// </summary>
-        public static LocalisableString IfPerfectHidden(double pp) => new TranslatableString(getKey(@"if_ssh"), @"if SSH {0}pp", pp);
-
-        /// <summary>
-        /// "PP you can gain if you achieve FC. Click to switch SS case."
-        /// </summary>
-        public static LocalisableString IfFullComboTooltip => new TranslatableString(getKey(@"if_full_combo_tooltip"), @"PP you can gain if you achieve FC. Click to switch SS case.");
-
-        /// <summary>
-        /// "PP you can gain if you achieve SS."
-        /// </summary>
-        public static LocalisableString IfPerfectTooltip => new TranslatableString(getKey(@"if_ss_tooltip"), @"PP you can gain if you achieve SS.");
-
-        /// <summary>
-        /// "PP you can gain if you achieve SSH."
-        /// </summary>
-        public static LocalisableString IfPerfectHiddenTooltip => new TranslatableString(getKey(@"if_ssh_tooltip"), @"PP you can gain if you achieve SSH.");
-
-        /// <summary>
-        /// "Click to switch to FC case."
-        /// </summary>
-        public static LocalisableString ClickToFullComboTooltip => new TranslatableString(getKey(@"click_to_full_combo_tooltip"), @"Click to switch to FC case.");
+        public static LocalisableString IfFullComboTooltip => new TranslatableString(getKey(@"if_full_combo_tooltip"), @"PP you can gain if you achieve FC.");
 
         /// <summary>
         /// "Ranking"

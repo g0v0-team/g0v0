@@ -2,8 +2,8 @@ param([string]$Root = ".")
 
 # Validates C# source files for code-sanity issues.
 
-# Directories skipped during recursion. osu.Game.Resources is the optional local checkout of the separate g0v0-resources repository.
-$ignorePaths = @(".git", "bin", "obj", "Migrations", "packages", "osu.Game.Resources")
+# Directories skipped during recursion.
+$ignorePaths = @(".git", "bin", "obj", "Migrations", "packages")
 $script:hasErrors = $false
 
 $cfsIgnore = Join-Path $Root ".cfsignore"

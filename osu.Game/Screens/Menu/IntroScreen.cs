@@ -9,7 +9,6 @@ using System.Linq;
 using JetBrains.Annotations;
 using osu.Framework.Allocation;
 using osu.Framework.Audio;
-using osu.Framework.Audio.Sample;
 using osu.Framework.Audio.Track;
 using osu.Framework.Bindables;
 using osu.Framework.Graphics;
@@ -21,7 +20,6 @@ using osu.Game.Configuration;
 using osu.Game.Database;
 using osu.Game.Extensions;
 using osu.Game.Localisation;
-using osu.Game.Online.API;
 using osu.Game.Overlays;
 using osu.Game.Overlays.Notifications;
 using osu.Game.Overlays.Volume;
@@ -51,7 +49,8 @@ namespace osu.Game.Screens.Menu
         private const int exit_delay = 3000;
 
         private SkinnableSound skinnableSeeya;
-        private ISample seeya;
+
+        private Bindable<bool> legacyMainMenu;
 
         protected virtual string SeeyaSampleName => "Intro/seeya";
 
@@ -89,18 +88,16 @@ namespace osu.Game.Screens.Menu
         private BeatmapManager beatmaps { get; set; }
 
         [BackgroundDependencyLoader]
-        private void load(RealmAccess realm, IAPIProvider api)
+        private void load(RealmAccess realm)
         {
             // prevent user from changing beatmap while the intro is still running.
             beatmap = Beatmap.BeginLease(false);
 
             MenuVoice = config.GetBindable<bool>(OsuSetting.MenuVoice);
+            legacyMainMenu = config.GetBindable<bool>(OsuSetting.LegacyMainMenu);
             MenuMusic = config.GetBindable<bool>(OsuSetting.MenuMusic);
 
-            if (api.LocalUser.Value.IsSupporter)
-                AddInternal(skinnableSeeya = new SkinnableSound(new SampleInfo(SeeyaSampleName)));
-            else
-                seeya = audio.Samples.Get(SeeyaSampleName);
+            AddInternal(skinnableSeeya = new SkinnableSound(new SampleInfo(SeeyaSampleName)));
 
             if (config.Get<bool>(OsuSetting.UseCustomThemeMusic))
             {
@@ -215,15 +212,10 @@ namespace osu.Game.Screens.Menu
             // we also handle the exit transition.
             if (MenuVoice.Value)
             {
-                if (skinnableSeeya != null)
-                {
-                    // resuming a screen (i.e. calling OnResume) happens before the screen itself becomes alive,
-                    // therefore skinnable samples may not be updated yet with the recently selected skin.
-                    // schedule after children to ensure skinnable samples have processed skin changes before playing.
-                    ScheduleAfterChildren(() => skinnableSeeya.Play());
-                }
-                else
-                    seeya.Play();
+                // resuming a screen (i.e. calling OnResume) happens before the screen itself becomes alive,
+                // therefore skinnable samples may not be updated yet with the recently selected skin.
+                // schedule after children to ensure skinnable samples have processed skin changes before playing.
+                ScheduleAfterChildren(() => skinnableSeeya.Play());
 
                 // if playing the outro voice, we have more time to have fun with the background track.
                 // initially fade to almost silent then ramp out over the remaining time.
@@ -308,6 +300,12 @@ namespace osu.Game.Screens.Menu
 
                 logo.MoveTo(new Vector2(0.5f));
                 logo.ScaleTo(Vector2.One);
+                logo.Hide();
+            }
+            else if (legacyMainMenu.Value)
+            {
+                // the legacy main menu fades out with its own cookie, as stable does; the lazer logo stays hidden.
+                logo.ClearTransforms();
                 logo.Hide();
             }
             else

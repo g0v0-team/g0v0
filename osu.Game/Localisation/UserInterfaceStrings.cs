@@ -1,4 +1,4 @@
-// Copyright (c) ppy Pty Ltd <contact@ppy.sh> & GooGuTeam. Licensed under the MIT Licence.
+﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh> & GooGuTeam. Licensed under the MIT Licence.
 // See the LICENCE & LICENCE-OSU file in the repository root for full licence text.
 
 using osu.Framework.Localisation;
@@ -73,11 +73,6 @@ namespace osu.Game.Localisation
         /// "Seasonal backgrounds"
         /// </summary>
         public static LocalisableString SeasonalBackgrounds => new TranslatableString(getKey(@"seasonal_backgrounds"), @"Seasonal backgrounds");
-
-        /// <summary>
-        /// "Changes to this setting only apply with active supporter status."
-        /// </summary>
-        public static LocalisableString NotSupporterNote => new TranslatableString(getKey(@"not_supporter_note"), @"Changes to this setting only apply with active supporter status.");
 
         /// <summary>
         /// "Song Select"
@@ -205,16 +200,6 @@ namespace osu.Game.Localisation
         public static LocalisableString UserSearch => new TranslatableString(getKey(@"user_search"), @"User search");
 
         /// <summary>
-        /// "Use V2 results screen"
-        /// </summary>
-        public static LocalisableString UseV2ResultsScreen => new TranslatableString(getKey(@"use_v2_results_screen"), @"Use V2 results screen");
-
-        /// <summary>
-        /// "Show solo results with a large score and rank ring. Disable to use the original layout."
-        /// </summary>
-        public static LocalisableString UseV2ResultsScreenDescription => new TranslatableString(getKey(@"use_v2_results_screen_description"), @"Show solo results with a large score and rank ring. Disable to use the original layout.");
-
-        /// <summary>
         /// "Song Select Appearance"
         /// </summary>
         public static LocalisableString SongSelectAppearanceHeader => new TranslatableString(getKey(@"song_select_appearance_header"), @"Song Select Appearance");
@@ -228,6 +213,21 @@ namespace osu.Game.Localisation
         /// "Use a stable-style song select with a skinnable footer and rank panel, without the modern filter bar or information wedges. Includes the legacy footer. Reopen song select to apply."
         /// </summary>
         public static LocalisableString LegacySongSelectDescription => new TranslatableString(getKey(@"legacy_song_select_description"), @"Use a stable-style song select with a skinnable footer and rank panel, without the modern filter bar or information wedges. Includes the legacy footer. Reopen song select to apply.");
+
+        /// <summary>
+        /// "Skin aspect ratio"
+        /// </summary>
+        public static LocalisableString LegacySongSelectAspectRatio => new TranslatableString(getKey(@"legacy_song_select_aspect_ratio"), @"Skin aspect ratio");
+
+        /// <summary>
+        /// "Use the same aspect ratio for legacy song select, loading, gameplay and legacy results to match your skin."
+        /// </summary>
+        public static LocalisableString LegacySongSelectAspectRatioDescription => new TranslatableString(getKey(@"legacy_song_select_aspect_ratio_description"), @"Use the same aspect ratio for legacy song select, loading, gameplay and legacy results to match your skin.");
+
+        /// <summary>
+        /// "Follow window"
+        /// </summary>
+        public static LocalisableString LegacySongSelectFollowWindow => new TranslatableString(getKey(@"legacy_song_select_follow_window"), @"Follow window");
 
         /// <summary>
         /// "Use Inter font in legacy song select"
@@ -250,34 +250,282 @@ namespace osu.Game.Localisation
         public static LocalisableString LegacySongSelectFooterDescription => new TranslatableString(getKey(@"legacy_song_select_footer_description"), @"Show the stable-style footer and rank panel over the standard song select interface. Always enabled when legacy song select is on; your separate footer preference is preserved. Reopen song select to apply.");
 
         /// <summary>
-        /// "Results"
+        /// "What do you want to do with this beatmap?"
         /// </summary>
-        public static LocalisableString ResultsHeader => new TranslatableString(getKey(@"results_header"), @"Results");
+        public static LocalisableString LegacyBeatmapOptionsPrompt => new TranslatableString(getKey(@"legacy_beatmap_options_prompt"), @"What do you want to do with this beatmap?");
 
         /// <summary>
-        /// "Results screen style"
+        /// "Remove from Unplayed"
         /// </summary>
-        public static LocalisableString ResultsScreenStyle => new TranslatableString(getKey(@"results_screen_style"), @"Results screen style");
+        public static LocalisableString LegacyBeatmapOptionsRemoveFromUnplayed => new TranslatableString(getKey(@"legacy_beatmap_options_remove_from_unplayed"), @"Remove from Unplayed");
 
         /// <summary>
-        /// "Choose the default layout, the modern score and rank ring, or the skinnable stable-style ranking panel. Applies to newly opened results screens."
+        /// "Clear local scores"
         /// </summary>
-        public static LocalisableString ResultsScreenStyleDescription => new TranslatableString(getKey(@"results_screen_style_description"), @"Choose the default layout, the modern score and rank ring, or the skinnable stable-style ranking panel. Applies to newly opened results screens.");
+        public static LocalisableString LegacyBeatmapOptionsClearLocalScores => new TranslatableString(getKey(@"legacy_beatmap_options_clear_local_scores"), @"Clear local scores");
 
         /// <summary>
-        /// "Default"
+        /// "Legacy main menu"
         /// </summary>
-        public static LocalisableString DefaultResultsStyle => new TranslatableString(getKey(@"default_results_style"), @"Default");
+        public static LocalisableString LegacyMainMenu => new TranslatableString(getKey(@"legacy_main_menu"), @"Legacy main menu");
 
         /// <summary>
-        /// "g0v0 V2"
+        /// "Use the stable classic main menu with circular logo button, two-tier submenu, and top-right music controls."
         /// </summary>
-        public static LocalisableString V2ResultsStyle => new TranslatableString(getKey(@"v2_results_style"), @"g0v0 V2");
+        public static LocalisableString LegacyMainMenuDescription => new TranslatableString(getKey(@"legacy_main_menu_description"), @"Use the stable classic main menu with circular logo button, two-tier submenu, and top-right music controls.");
 
         /// <summary>
-        /// "Torii (Legacy)"
+        /// "Legacy mod select"
         /// </summary>
-        public static LocalisableString LegacyResultsStyle => new TranslatableString(getKey(@"legacy_results_style"), @"Torii (Legacy)");
+        public static LocalisableString LegacyModSelect => new TranslatableString(getKey(@"legacy_mod_select"), @"Legacy mod select");
+
+        /// <summary>
+        /// "Use the stable classic 3-category mod selection dialog with score multiplier display and hotkeys."
+        /// </summary>
+        public static LocalisableString LegacyModSelectDescription => new TranslatableString(getKey(@"legacy_mod_select_description"), @"Use the stable classic 3-category mod selection dialog with score multiplier display and hotkeys.");
+
+        /// <summary>
+        /// "Mod Customization"
+        /// </summary>
+        public static LocalisableString ModCustomizationTitle => new TranslatableString(getKey(@"mod_customization_title"), @"Mod Customization");
+
+        /// <summary>
+        /// "Difficulty Reduction"
+        /// </summary>
+        public static LocalisableString DifficultyReduction => new TranslatableString(getKey(@"difficulty_reduction"), @"Difficulty Reduction");
+
+        /// <summary>
+        /// "Difficulty Increase"
+        /// </summary>
+        public static LocalisableString DifficultyIncrease => new TranslatableString(getKey(@"difficulty_increase"), @"Difficulty Increase");
+
+        /// <summary>
+        /// "Special"
+        /// </summary>
+        public static LocalisableString SpecialMods => new TranslatableString(getKey(@"special_mods"), @"Special");
+
+        /// <summary>
+        /// "1. Reset all mods"
+        /// </summary>
+        public static LocalisableString ResetAllMods => new TranslatableString(getKey(@"reset_all_mods"), @"1. Reset all mods");
+
+        /// <summary>
+        /// "2. Close"
+        /// </summary>
+        public static LocalisableString CloseDialog => new TranslatableString(getKey(@"close_dialog"), @"2. Close");
+
+        /// <summary>
+        /// "Legacy options menu"
+        /// </summary>
+        public static LocalisableString LegacyOptions => new TranslatableString(getKey(@"legacy_options"), @"Legacy options menu");
+
+        /// <summary>
+        /// "Restore stable's classic sliding options sidebar appearance and styling."
+        /// </summary>
+        public static LocalisableString LegacyOptionsDescription => new TranslatableString(getKey(@"legacy_options_description"), @"Restore stable's classic sliding options sidebar appearance and styling.");
+
+        /// <summary>
+        /// "Restart the game to apply this change."
+        /// </summary>
+        public static LocalisableString LegacyOptionsRestartRequired => new TranslatableString(getKey(@"legacy_options_restart_required"), @"Restart the game to apply this change.");
+
+        /// <summary>
+        /// "Legacy FPS counter"
+        /// </summary>
+        public static LocalisableString LegacyFpsCounter => new TranslatableString(getKey(@"legacy_fps_counter"), @"Legacy FPS counter");
+
+        /// <summary>
+        /// "Show the frame rate counter as stable draws it."
+        /// </summary>
+        public static LocalisableString LegacyFpsCounterDescription => new TranslatableString(getKey(@"legacy_fps_counter_description"), @"Show the frame rate counter as stable draws it.");
+
+        /// <summary>
+        /// "Legacy notifications"
+        /// </summary>
+        public static LocalisableString LegacyNotifications => new TranslatableString(getKey(@"legacy_notifications"), @"Legacy notifications");
+
+        /// <summary>
+        /// "Show notifications as stable's toasts in the bottom right corner. They are still kept in the notification panel."
+        /// </summary>
+        public static LocalisableString LegacyNotificationsDescription => new TranslatableString(getKey(@"legacy_notifications_description"), @"Show notifications as stable's toasts in the bottom right corner. They are still kept in the notification panel.");
+
+        /// <summary>
+        /// "Online users"
+        /// </summary>
+        public static LocalisableString LegacyOnlineUsersHeader => new TranslatableString(getKey(@"legacy_online_users_header"), @"Online users");
+
+        /// <summary>
+        /// "{0} users connected"
+        /// </summary>
+        public static LocalisableString LegacyOnlineUsersConnected(string count) => new TranslatableString(getKey(@"legacy_online_users_connected"), @"{0} users connected", count);
+
+        /// <summary>
+        /// "Name"
+        /// </summary>
+        public static LocalisableString LegacyOnlineUsersSortName => new TranslatableString(getKey(@"legacy_online_users_sort_name"), @"Name");
+
+        /// <summary>
+        /// "Rank"
+        /// </summary>
+        public static LocalisableString LegacyOnlineUsersSortRank => new TranslatableString(getKey(@"legacy_online_users_sort_rank"), @"Rank");
+
+        /// <summary>
+        /// "Location"
+        /// </summary>
+        public static LocalisableString LegacyOnlineUsersSortLocation => new TranslatableString(getKey(@"legacy_online_users_sort_location"), @"Location");
+
+        /// <summary>
+        /// "Filter:"
+        /// </summary>
+        public static LocalisableString LegacyOnlineUsersFilter => new TranslatableString(getKey(@"legacy_online_users_filter"), @"Filter:");
+
+        /// <summary>
+        /// "Search:"
+        /// </summary>
+        public static LocalisableString LegacyOnlineUsersSearch => new TranslatableString(getKey(@"legacy_online_users_search"), @"Search:");
+
+        /// <summary>
+        /// "All"
+        /// </summary>
+        public static LocalisableString LegacyOnlineUsersFilterAll => new TranslatableString(getKey(@"legacy_online_users_filter_all"), @"All");
+
+        /// <summary>
+        /// "Friends"
+        /// </summary>
+        public static LocalisableString LegacyOnlineUsersFilterFriends => new TranslatableString(getKey(@"legacy_online_users_filter_friends"), @"Friends");
+
+        /// <summary>
+        /// "Country"
+        /// </summary>
+        public static LocalisableString LegacyOnlineUsersFilterCountry => new TranslatableString(getKey(@"legacy_online_users_filter_country"), @"Country");
+
+        /// <summary>
+        /// "Has never played."
+        /// </summary>
+        public static LocalisableString LegacyOnlineUsersNeverPlayed => new TranslatableString(getKey(@"legacy_online_users_never_played"), @"Has never played.");
+
+        /// <summary>
+        /// "Legacy gameplay screens"
+        /// </summary>
+        public static LocalisableString LegacyGameplayScreens => new TranslatableString(getKey(@"legacy_gameplay_screens"), @"Legacy gameplay screens");
+
+        /// <summary>
+        /// "Show the loading, pause and fail screens as stable draws them, using the skin's pause and fail textures. Applies from the next play."
+        /// </summary>
+        public static LocalisableString LegacyGameplayScreensDescription => new TranslatableString(getKey(@"legacy_gameplay_screens_description"),
+            @"Show the loading, pause and fail screens as stable draws them, using the skin's pause and fail textures. Applies from the next play.");
+
+        /// <summary>
+        /// "Background dim:"
+        /// </summary>
+        public static LocalisableString LegacyVisualSettingsBackgroundDim => new TranslatableString(getKey(@"legacy_visual_settings_background_dim"), @"Background dim:");
+
+        /// <summary>
+        /// "{0}% dimmed"
+        /// </summary>
+        public static LocalisableString LegacyVisualSettingsDimTooltip(int percent) => new TranslatableString(getKey(@"legacy_visual_settings_dim_tooltip"), @"{0}% dimmed", percent);
+
+        /// <summary>
+        /// "Toggles"
+        /// </summary>
+        public static LocalisableString LegacyVisualSettingsToggles => new TranslatableString(getKey(@"legacy_visual_settings_toggles"), @"Toggles");
+
+        /// <summary>
+        /// "Disable storyboard"
+        /// </summary>
+        public static LocalisableString LegacyVisualSettingsDisableStoryboard => new TranslatableString(getKey(@"legacy_visual_settings_disable_storyboard"), @"Disable storyboard");
+
+        /// <summary>
+        /// "Ignore beatmap skin"
+        /// </summary>
+        public static LocalisableString LegacyVisualSettingsIgnoreBeatmapSkin => new TranslatableString(getKey(@"legacy_visual_settings_ignore_beatmap_skin"), @"Ignore beatmap skin");
+
+        /// <summary>
+        /// "Ignore beatmap hitsounds"
+        /// </summary>
+        public static LocalisableString LegacyVisualSettingsIgnoreBeatmapHitsounds => new TranslatableString(getKey(@"legacy_visual_settings_ignore_beatmap_hitsounds"), @"Ignore beatmap hitsounds");
+
+        /// <summary>
+        /// "Legacy gameplay leaderboard"
+        /// </summary>
+        public static LocalisableString LegacyGameplayLeaderboard => new TranslatableString(getKey(@"legacy_gameplay_leaderboard"), @"Legacy gameplay leaderboard");
+
+        /// <summary>
+        /// "Use stable's scoreboard in legacy skins' default HUD. It shows during breaks, or throughout while the leaderboard is toggled on. Applies from the next play."
+        /// </summary>
+        public static LocalisableString LegacyGameplayLeaderboardDescription => new TranslatableString(getKey(@"legacy_gameplay_leaderboard_description"),
+            @"Use stable's scoreboard in legacy skins' default HUD. It shows during breaks, or throughout while the leaderboard is toggled on. Applies from the next play.");
+
+        /// <summary>
+        /// "Press F1 to view replay"
+        /// </summary>
+        public static LocalisableString LegacyFailViewReplay => new TranslatableString(getKey(@"legacy_fail_view_replay"), @"Press F1 to view replay");
+
+        /// <summary>
+        /// "Gameplay aspect ratio"
+        /// </summary>
+        public static LocalisableString GameplayAspectRatio => new TranslatableString(getKey(@"gameplay_aspect_ratio"), @"Gameplay aspect ratio");
+
+        /// <summary>
+        /// "Letterbox the loading screen and gameplay to a fixed aspect ratio, for skins designed for that size."
+        /// </summary>
+        public static LocalisableString GameplayAspectRatioDescription => new TranslatableString(getKey(@"gameplay_aspect_ratio_description"), @"Letterbox the loading screen and gameplay to a fixed aspect ratio, for skins designed for that size.");
+
+        /// <summary>
+        /// "Skip"
+        /// </summary>
+        public static LocalisableString LegacySkip => new TranslatableString(getKey(@"legacy_skip"), @"Skip");
+
+        /// <summary>
+        /// "Mods provide different ways to enjoy gameplay. Some have an effect on the score you can achieve during ranked play. Others are just for fun."
+        /// </summary>
+        public static LocalisableString LegacyModsDescription => new TranslatableString(getKey(@"legacy_mods_description"), @"Mods provide different ways to enjoy gameplay. Some have an effect on the score you can achieve during ranked play. Others are just for fun.");
+
+        /// <summary>
+        /// "Guest"
+        /// </summary>
+        public static LocalisableString LegacyGuest => new TranslatableString(getKey(@"legacy_guest"), @"Guest");
+
+        /// <summary>
+        /// "Click to sign in!"
+        /// </summary>
+        public static LocalisableString LegacySignIn => new TranslatableString(getKey(@"legacy_sign_in"), @"Click to sign in!");
+
+        /// <summary>
+        /// "Please sign in to enable online facilities."
+        /// </summary>
+        public static LocalisableString LegacyOnlinePrompt => new TranslatableString(getKey(@"legacy_online_prompt"), @"Please sign in to enable online facilities.");
+
+        /// <summary>
+        /// "You have {0} beatmaps available!"
+        /// </summary>
+        public static LocalisableString LegacyBeatmapCount(int count) => new TranslatableString(getKey(@"legacy_beatmap_count"), @"You have {0} beatmaps available!", count);
+
+        /// <summary>
+        /// "Score Multiplier: {0}"
+        /// </summary>
+        public static LocalisableString LegacyScoreMultiplier(string multiplier) => new TranslatableString(getKey(@"legacy_score_multiplier"), @"Score Multiplier: {0}", multiplier);
+
+        /// <summary>
+        /// "3. More mods"
+        /// </summary>
+        public static LocalisableString MoreMods => new TranslatableString(getKey(@"more_mods"), @"3. More mods");
+
+        /// <summary>
+        /// "Select any channel you wish to join!"
+        /// </summary>
+        public static LocalisableString LegacyChannelListTitle => new TranslatableString(getKey(@"legacy_channel_list_title"), @"Select any channel you wish to join!");
+
+        /// <summary>
+        /// "No description available"
+        /// </summary>
+        public static LocalisableString LegacyChannelListNoDescription => new TranslatableString(getKey(@"legacy_channel_list_no_description"), @"No description available");
+
+        /// <summary>
+        /// "{0} ({1} users)"
+        /// </summary>
+        public static LocalisableString LegacyChannelListTopicAndUsers(LocalisableString topic, int users) =>
+            new TranslatableString(getKey(@"legacy_channel_list_topic_and_users"), @"{0} ({1} users)", topic, users);
 
         private static string getKey(string key) => $@"{prefix}:{key}";
     }

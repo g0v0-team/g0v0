@@ -8,14 +8,14 @@ was reviewed once already; the human decided what to do (or to leave it).
 | Item | Why it stays |
 |---|---|
 | MIT headers: `Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.` on unmodified upstream files, `Copyright (c) GooGuTeam.` on fork-created files, `Copyright (c) ppy Pty Ltd <contact@ppy.sh> & GooGuTeam.` on fork-modified files | Required attribution; British-spelled (`Licence`). Upstream files' second line points at `LICENCE-OSU`, the ppy licence in this fork. |
-| `PackageReference Include="ppy.osu.Framework"` / NuGet package id `g0v0.osu.Game.Resources` | 上游 framework 身份保留；资源包是 fork 自己发布的 NuGet 身份（上游对应包 `ppy.osu.Game.Resources` 仅作来源说明）。 |
+| `PackageReference Include="ppy.osu.Framework"` / `g0v0.Framework` / NuGet package id `g0v0.Game.Resources` | 上游 framework 身份保留；资源包是 fork 自己发布的 NuGet 身份（已全面迁移至 `g0v0-resources-2`）。 |
 | NuGet `PackageId` such as `g0v0.osu.Game`, `PackageProjectUrl` → GooGuTeam | Already rebranded; the `osu` inside is the codebase identity. |
 | Namespaces, type and file names `osu.Game.*`, `OsuMod*`, `osu.iOS`, `osu.Android` | Code identity, not branding. Renaming them is a breaking change nobody asked for. |
 | `.osu` file format, `osu!stable`, `osu!direct`, `osu!supporter`, `osu! wiki`, game mode names in comments and docs | Nominative references to the original game, explicitly allowed by `README.md`. |
 | Medal asset ids `assets/medals/**/osu-*.svg`, `all-intro-*.svg` | Internal file ids, not displayed branding. |
 | `LICENCE.md`, `LICENCE-OSU`, `README.md` attribution and the "not affiliated with / endorsed by ppy Pty Ltd" notice | Deliberate legal notices. |
 | `Copyright`/`Authors`/`Company` fields crediting ppy Pty Ltd alongside GooGuTeam | Attribution in package metadata. |
-| Translated strings in `g0v0-resources/osu.Game.Resources/Localisation/*.resx` mentioning osu! (hundreds, e.g. `BeatmapOverlayStrings.*.resx` "Featured Artists … osu!") | Community translations of upstream text; the game *is* about osu! beatmaps. Low priority, never bulk-rewrite. |
+| Translated strings in `g0v0-resources-2/g0v0.Game.Resources/Localisation/*.lang` mentioning osu! | Community translations of upstream text; the game *is* about osu! beatmaps. Low priority, never bulk-rewrite. |
 
 ## Pre-existing leakage, reviewed and deliberately left (as of 2026-09-10)
 
