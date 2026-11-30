@@ -1,0 +1,5 @@
+# These string tables mirror the resource repository's namespace (`osu.Game.Resources.Localisation.Web`)
+# rather than this directory, because their lookup keys and the `using` directives across the game are
+# written against that namespace.
+[*.cs]
+dotnet_style_namespace_match_folder = false

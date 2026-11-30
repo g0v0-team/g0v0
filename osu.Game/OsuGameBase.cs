@@ -61,7 +61,7 @@ using osu.Game.Overlays;
 using osu.Game.Overlays.Settings;
 using osu.Game.Overlays.Settings.Sections;
 using osu.Game.Overlays.Settings.Sections.Input;
-using osu.Game.Resources;
+using g0v0.Game.Resources;
 using osu.Game.Rulesets;
 using osu.Game.Rulesets.Mods;
 using osu.Game.Scoring;
@@ -314,7 +314,7 @@ namespace osu.Game
                 VersionHash = $"{Version}-{RuntimeInfo.OS}".ComputeMD5Hash();
             }
 
-            Resources.AddStore(new DllResourceStore(OsuResources.ResourceAssembly));
+            Resources.AddStore(new DllResourceStore(G0v0Resources.ResourceAssembly));
             Resources.AddStore(new NamespacedResourceStore<byte[]>(new DllResourceStore(typeof(OsuGameBase).Assembly), "Resources"));
 
             dependencies.Cache(realm = new RealmAccess(Storage, CLIENT_DATABASE_FILENAME, Host.UpdateThread));
@@ -346,6 +346,7 @@ namespace osu.Game
             addFilesWarning();
 
             Audio.Samples.PlaybackConcurrency = SAMPLE_CONCURRENCY;
+            Audio.Samples.AddExtension(@"ogg");
 
             dependencies.Cache(SkinManager = new SkinManager(Storage, realm, Host, Resources, Audio, Scheduler));
             dependencies.CacheAs<ISkinSource>(SkinManager);
@@ -531,7 +532,7 @@ namespace osu.Game
         /// The fonts the game adds to the framework's font store, in lookup order. Offline replay export loads the same list.
         /// </summary>
         /// <remarks>
-        /// Each entry is a TrueType file rendered at runtime, or a pre-rendered bitmap font where no font file is shipped
+        /// Each is a TrueType / OpenType file rendered at runtime, or a pre-rendered bitmap font where no font file is shipped
         /// (see <see cref="Framework.Game.CreateGlyphStore"/>). Characters missing from the requested font fall back through
         /// this list in order, so the UI face comes first.
         /// </remarks>
@@ -544,15 +545,13 @@ namespace osu.Game
             @"Fonts/Figtree/Figtree-Bold",
             @"Fonts/Figtree/Figtree-Black",
 
-            // Fallbacks for glyphs the UI face does not carry.
-            @"Fonts/Inter/Inter-Regular",
-            @"Fonts/Inter/Inter-RegularItalic",
+            // Greek and Cyrillic, which Figtree does not cover.
             @"Fonts/Inter/Inter-Light",
-            @"Fonts/Inter/Inter-LightItalic",
+            @"Fonts/Inter/Inter-Regular",
+            @"Fonts/Inter/Inter-Medium",
             @"Fonts/Inter/Inter-SemiBold",
-            @"Fonts/Inter/Inter-SemiBoldItalic",
             @"Fonts/Inter/Inter-Bold",
-            @"Fonts/Inter/Inter-BoldItalic",
+            @"Fonts/Inter/Inter-Black",
 
             @"Fonts/MapleMono/MapleMono-Light",
             @"Fonts/MapleMono/MapleMono-Regular",
@@ -564,11 +563,7 @@ namespace osu.Game
             @"Fonts/KTXPYingRound/KTXPYingRound",
             @"Fonts/MgenPlus/MgenPlus",
 
-            @"Fonts/Noto/Noto-Basic",
-            @"Fonts/Noto/Noto-Bopomofo",
-            @"Fonts/Noto/Noto-CJK-Basic",
-            @"Fonts/Noto/Noto-CJK-Compatibility",
-            @"Fonts/Noto/Noto-Hangul",
+            @"Fonts/Noto/Noto-CJK",
             @"Fonts/Noto/Noto-Thai",
         };
 

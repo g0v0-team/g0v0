@@ -16,6 +16,26 @@
   <PropertyGroup>
     <ApplicationManifest>$(MSBuildThisFileDirectory)app.manifest</ApplicationManifest>
   </PropertyGroup>
+  <!--
+    g0v0 dependencies: g0v0-framework (which in turn picks up g0v0-veldrid) and the private g0v0-resources-2.
+
+    Each one is built from source when its checkout sits beside this repository, and restored as a package otherwise.
+    -p:G0V0SourceBuild=false forces packages for all of them, -p:G0V0SourceBuild=true requires the checkouts;
+    -p:G0V0SourceFramework / G0V0SourceResources override one component on its own.
+    Packing always uses packages. See AGENTS.md, section 2.
+  -->
+  <PropertyGroup Label="g0v0 dependencies">
+    <G0V0FrameworkVersion Condition="'$(G0V0FrameworkVersion)' == ''">2026.1205.0</G0V0FrameworkVersion>
+    <G0V0ResourcesVersion Condition="'$(G0V0ResourcesVersion)' == ''">2026.1124.0</G0V0ResourcesVersion>
+    <G0V0FrameworkRoot Condition="'$(G0V0FrameworkRoot)' == ''">$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../g0v0-framework/'))</G0V0FrameworkRoot>
+    <G0V0ResourcesRoot Condition="'$(G0V0ResourcesRoot)' == ''">$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../g0v0-resources-2/'))</G0V0ResourcesRoot>
+    <G0V0FrameworkProject>$(G0V0FrameworkRoot)osu.Framework/osu.Framework.csproj</G0V0FrameworkProject>
+    <G0V0ResourcesProject>$(G0V0ResourcesRoot)g0v0.Game.Resources/g0v0.Game.Resources.csproj</G0V0ResourcesProject>
+    <G0V0SourceFramework Condition="'$(G0V0SourceFramework)' == '' and '$(_IsPacking)' != 'true' and ('$(G0V0SourceBuild)' == 'true' or ('$(G0V0SourceBuild)' != 'false' and Exists('$(G0V0FrameworkProject)')))">true</G0V0SourceFramework>
+    <G0V0SourceResources Condition="'$(G0V0SourceResources)' == '' and '$(_IsPacking)' != 'true' and ('$(G0V0SourceBuild)' == 'true' or ('$(G0V0SourceBuild)' != 'false' and Exists('$(G0V0ResourcesProject)')))">true</G0V0SourceResources>
+    <!-- Source references live outside osu.slnx. Keep the selected configuration instead of resolving their Debug outputs in Release builds. -->
+    <ShouldUnsetParentConfigurationAndPlatform>false</ShouldUnsetParentConfigurationAndPlatform>
+  </PropertyGroup>
   <ItemGroup Label="Resources">
     <EmbeddedResource Include="Resources\**\*.*" />
   </ItemGroup>
@@ -53,4 +73,15 @@
     <Copyright>Copyright (c) 2025 ppy Pty Ltd</Copyright>
     <PackageTags>osu game</PackageTags>
   </PropertyGroup>
+  <!-- The framework's source generator reaches only direct references of the package, so every project needs it when the framework is a project reference. -->
+  <ItemGroup Condition="'$(G0V0SourceFramework)' == 'true'">
+    <PackageReference Include="ppy.osu.Framework.SourceGeneration" Version="2025.1121.1" PrivateAssets="all" />
+  </ItemGroup>
+  <Target Name="G0V0ValidateSourceDependencies" BeforeTargets="CollectPackageReferences;PrepareForBuild">
+    <Error Condition="'$(G0V0SourceFramework)' == 'true' and !Exists('$(G0V0FrameworkProject)')" Text="G0V0SourceFramework requires a g0v0-framework checkout at $(G0V0FrameworkRoot)." />
+    <Error Condition="'$(G0V0SourceResources)' == 'true' and !Exists('$(G0V0ResourcesProject)')" Text="G0V0SourceResources requires a g0v0-resources-2 checkout at $(G0V0ResourcesRoot)." />
+  </Target>
+  <Target Name="G0V0RejectSourcePack" BeforeTargets="GenerateNuspec" Condition="'$(G0V0SourceFramework)' == 'true' or '$(G0V0SourceResources)' == 'true'">
+    <Error Text="Packages must reference g0v0 packages rather than source checkouts. Pack with -p:G0V0SourceBuild=false and the g0v0.Game.Resources package available (see AGENTS.md, section 7)." />
+  </Target>
 </Project>

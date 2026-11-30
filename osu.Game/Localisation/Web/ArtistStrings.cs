@@ -1,0 +1,19 @@
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// See the LICENCE-OSU file in the repository root for full licence text.
+
+using osu.Framework.Localisation;
+
+namespace osu.Game.Resources.Localisation.Web
+{
+    public static class ArtistStrings
+    {
+        private const string prefix = @"osu.Game.Resources.Localisation.Web.Artist";
+
+        /// <summary>
+        /// "length"
+        /// </summary>
+        public static LocalisableString TracklistLength => new TranslatableString(getKey(@"tracklist.length"), @"length");
+
+        private static string getKey(string key) => $@"{prefix}:{key}";
+    }
+}

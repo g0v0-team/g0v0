@@ -6,8 +6,8 @@ set -uo pipefail
 root="${1:-.}"
 has_errors=0
 
-# Directories skipped during recursion. osu.Game.Resources is the optional local checkout of the separate g0v0-resources repository.
-ignore_paths=(".git" "bin" "obj" "Migrations" "packages" "osu.Game.Resources")
+# Directories skipped during recursion.
+ignore_paths=(".git" "bin" "obj" "Migrations" "packages")
 
 if [[ -f "$root/.cfsignore" ]]; then
     while IFS= read -r line || [[ -n "$line" ]]; do

@@ -58,5 +58,5 @@ see [Connect from the Client](https://docs.g0v0.top/en/lazer/deploy/login-from-c
 The code is licensed under the MIT Licence: the upstream portions under [LICENCE-OSU](./LICENCE-OSU), and GooGuTeam's
 additions under [LICENCE](./LICENCE).
 
-Game resources are derived from the [upstream resource repository](https://github.com/ppy/osu-resources) and are licensed under CC-BY-NC 4.0 for non-commercial use only.
-See [LICENCE in g0v0-resources](https://github.com/GooGuTeam/g0v0-resources/blob/master/LICENCE.md) for details.
+Game resources are provided separately via `g0v0.Game.Resources` ([`GooGuTeam/g0v0-resources-2`](https://github.com/GooGuTeam/g0v0-resources-2)), which carries GooGuTeam-authored or redrawn assets and third-party assets licensed for g0v0!. It does not include the CC-BY-NC 4.0 assets from [ppy/osu-resources](https://github.com/ppy/osu-resources).
+The repository is private, so building from source requires read access to it; CI checks it out with a token, and `Directory.Build.props` picks the checkout up when it sits beside this repository.

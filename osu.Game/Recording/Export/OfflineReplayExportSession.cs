@@ -7,7 +7,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using osu.Game.Resources;
+using g0v0.Game.Resources;
 using osu.Framework.Allocation;
 using osu.Framework.Audio;
 using osu.Framework.Audio.Mixing;
@@ -105,7 +105,7 @@ namespace osu.Game.Recording.Export
                 mixer = own(new OfflineAudioMixer());
                 // Same stores as OsuGameBase.Resources, plus the framework's.
                 var bytes = new ResourceStore<byte[]>();
-                bytes.AddStore(new DllResourceStore(OsuResources.ResourceAssembly));
+                bytes.AddStore(new DllResourceStore(G0v0Resources.ResourceAssembly));
                 bytes.AddStore(new NamespacedResourceStore<byte[]>(new DllResourceStore(typeof(OsuGameBase).Assembly), @"Resources"));
                 bytes.AddStore(new NamespacedResourceStore<byte[]>(new DllResourceStore(typeof(osu.Framework.Game).Assembly), @"Resources"));
                 audio = own(mixer.CreateAudioManager(bytes));
