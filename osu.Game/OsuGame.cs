@@ -68,6 +68,8 @@ using osu.Game.Overlays.OSD;
 using osu.Game.Overlays.SkinEditor;
 using osu.Game.Overlays.Toolbar;
 using osu.Game.Overlays.Volume;
+using osu.Game.Recording.Export;
+using osu.Game.Recording.Live;
 using osu.Game.Rulesets;
 using osu.Game.Rulesets.Mods;
 using osu.Game.Scoring;
@@ -196,6 +198,12 @@ namespace osu.Game
         [Cached]
         private readonly ScreenshotManager screenshotManager = new ScreenshotManager();
 
+        [Cached]
+        private readonly LiveCaptureManager liveCaptureManager = new LiveCaptureManager();
+
+        [Cached]
+        private readonly ReplayVideoExporter replayVideoExporter = new ReplayVideoExporter();
+
         private SentryLogger sentryLogger;
 
         public virtual StableStorage GetStorageForStableInstall() => null;
@@ -269,6 +277,8 @@ namespace osu.Game
         private Bindable<bool> applySafeAreaConsiderations;
 
         private Bindable<float> uiScale;
+
+        private bool exitingAfterCapture;
 
         private Bindable<UserActivity> configUserActivity;
 
@@ -1429,6 +1439,8 @@ namespace osu.Game
             loadComponentSingleFile(legacyImportManager, Add);
 
             loadComponentSingleFile(screenshotManager, Add);
+            loadComponentSingleFile(liveCaptureManager, Add, true);
+            loadComponentSingleFile(replayVideoExporter, Add, true);
 
             // dependency on notification overlay, dependent by settings overlay
             loadComponentSingleFile(CreateUpdateManager(), Add, true);
@@ -1900,6 +1912,16 @@ namespace osu.Game
                 case GlobalAction.PreviousVolumeMeter:
                     return volume.Adjust(e.Action);
 
+                case GlobalAction.ToggleVideoRecording:
+                    if (!liveCaptureManager.IsLoaded) return false;
+                    _ = liveCaptureManager.ToggleAsync();
+                    return true;
+
+                case GlobalAction.ToggleLiveStreaming:
+                    if (!liveCaptureManager.IsLoaded) return false;
+                    liveCaptureManager.ToggleStreaming();
+                    return true;
+
                 case GlobalAction.ToggleFPSDisplay:
                     fpsCounter.ToggleVisibility();
                     return true;
@@ -1995,6 +2017,18 @@ namespace osu.Game
 
         protected override bool OnExiting()
         {
+            if (replayVideoExporter.IsRunning)
+            {
+                replayVideoExporter.Cancel();
+                return true;
+            }
+
+            if (exitingAfterCapture || liveCaptureManager.IsCapturing)
+            {
+                stopCaptureAndExit();
+                return true;
+            }
+
             if (ScreenStack.CurrentScreen is Loader)
                 return false;
 
@@ -2005,6 +2039,31 @@ namespace osu.Game
             }
 
             return base.OnExiting();
+        }
+
+        private void stopCaptureAndExit()
+        {
+            if (exitingAfterCapture)
+                return;
+
+            exitingAfterCapture = true;
+            _ = stopAndExitAsync();
+
+            async Task stopAndExitAsync()
+            {
+                try
+                {
+                    await liveCaptureManager.StopAsync().ConfigureAwait(false);
+                }
+                finally
+                {
+                    Schedule(() =>
+                    {
+                        exitingAfterCapture = false;
+                        Exit();
+                    });
+                }
+            }
         }
 
         protected override void UpdateAfterChildren()
