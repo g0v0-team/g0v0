@@ -21,6 +21,11 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
+      - name: Checkout g0v0 resources
+        uses: ./.github/actions/g0v0-resources
+        with:
+          token: ${{ secrets.G0V0_RESOURCES_TOKEN }}
+
       - name: Install .NET 10.0.x
         uses: actions/setup-dotnet@v6
         with:
@@ -85,6 +90,11 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
+      - name: Checkout g0v0 resources
+        uses: ./.github/actions/g0v0-resources
+        with:
+          token: ${{ secrets.G0V0_RESOURCES_TOKEN }}
+
       - name: Install .NET 10.0.x
         uses: actions/setup-dotnet@v6
         with:
@@ -141,6 +151,11 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
+      - name: Checkout g0v0 resources
+        uses: ./.github/actions/g0v0-resources
+        with:
+          token: ${{ secrets.G0V0_RESOURCES_TOKEN }}
+
       - name: Setup JDK 11
         uses: actions/setup-java@v5
         with:
@@ -165,6 +180,11 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+
+      - name: Checkout g0v0 resources
+        uses: ./.github/actions/g0v0-resources
+        with:
+          token: ${{ secrets.G0V0_RESOURCES_TOKEN }}
 
       - name: Install .NET 10.0.x
         uses: actions/setup-dotnet@v6

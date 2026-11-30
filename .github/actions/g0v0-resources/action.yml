@@ -1,0 +1,42 @@
+name: Check out g0v0 resources
+description: |
+  Clones the private g0v0-resources-2 repository beside the workspace.
+
+  Directory.Build.props builds the resources from source whenever a checkout exists next to
+  the repository, and the resources package has no public feed, so every job that restores the
+  solution needs this checkout. Assets live in Git LFS and are fetched with the same token.
+
+inputs:
+  token:
+    description: Token with read access to GooGuTeam/g0v0-resources-2 (repository contents and LFS objects).
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Clone g0v0-resources-2
+      shell: bash
+      env:
+        RESOURCES_TOKEN: ${{ inputs.token }}
+        # Directory.Build.props looks for ../g0v0-resources-2 relative to the repository root.
+        RESOURCES_PATH: ${{ github.workspace }}/../g0v0-resources-2
+      run: |
+        set -euo pipefail
+
+        if [ -z "${RESOURCES_TOKEN}" ]; then
+          echo "::error::No token supplied. Set the G0V0_RESOURCES_TOKEN secret to a token with read access to GooGuTeam/g0v0-resources-2."
+          exit 1
+        fi
+
+        echo "::add-mask::${RESOURCES_TOKEN}"
+
+        rm -rf "${RESOURCES_PATH}"
+        git clone --depth 1 --branch master \
+          "https://x-access-token:${RESOURCES_TOKEN}@github.com/g0v0-team/g0v0-resources-2.git" \
+          "${RESOURCES_PATH}"
+
+        # Texture, sample and track assets are stored in LFS; a shallow clone alone leaves pointers behind.
+        git -C "${RESOURCES_PATH}" lfs pull
+
+        echo "Resources checkout: ${RESOURCES_PATH} ($(git -C "${RESOURCES_PATH}" rev-parse --short HEAD))"
+        echo "G0V0_RESOURCES_CHECKOUT=${RESOURCES_PATH}" >> "$GITHUB_ENV"
