@@ -31,6 +31,7 @@ using osu.Game.Graphics.UserInterface;
 using osu.Game.Online.API;
 using osu.Game.Rulesets;
 using osu.Game.Scoring;
+using osuTK;
 using Realms;
 
 namespace osu.Game.Screens.Select
@@ -53,18 +54,19 @@ namespace osu.Game.Screens.Select
         public const float SPACING = 3f;
 
         /// <summary>
-        /// Legacy: scroll the carousel by a raw drag delta. Used by the legacy song-select's left-side
+        /// scroll the carousel by a raw drag delta. Used by the legacy song-select's left-side
         /// interaction container to forward drags that begin in the empty area beside the carousel
         /// (where the hidden song-info wedges would be) into the carousel, like dragging the carousel
         /// itself. Sign matches the carousel's own drag (drag down -> see earlier items).
         /// </summary>
-        public void ScrollFromDelta(float delta) => Scroll.OffsetScrollPosition(-delta);
+        public void ScrollFromDelta(float delta) => Scroll.ScrollFromUserDrag(delta);
 
         private IBindableList<BeatmapSetInfo> detachedBeatmaps = null!;
 
         private readonly LoadingLayer loading;
 
         private readonly BeatmapCarouselFilterGrouping grouping;
+        private IBindable<bool> legacySongSelect = null!;
 
         /// <summary>
         /// Total number of beatmap difficulties displayed with the filter.
@@ -73,6 +75,21 @@ namespace osu.Game.Screens.Select
 
         protected override float GetSpacingBetweenPanels(CarouselItem top, CarouselItem bottom)
         {
+            if (legacySongSelect?.Value == true
+                && (top.Model is GroupedBeatmap or GroupDefinition)
+                && (bottom.Model is GroupedBeatmap or GroupDefinition))
+            {
+                // The legacy client (BeatmapTreeManager.ComputeItemYDestinations) spaces items 48 units apart, and 10 more next to an expanded item
+                // or when transitioning from a beatmap item to a group header.
+                bool extraSpace = bottom.Model is GroupDefinition
+                    ? top.Model is not GroupDefinition
+                    : top.IsExpanded || bottom.IsExpanded || top == CurrentSelectionItem || bottom == CurrentSelectionItem;
+
+                float baseOverlap = (extraSpace ? 58 : 48) * legacy_unit - PanelBeatmapStandalone.LEGACY_HEIGHT;
+                float topHeight = top.Model is GroupDefinition ? PanelGroup.HEIGHT : PanelBeatmapStandalone.LEGACY_HEIGHT;
+                return baseOverlap * (topHeight / PanelBeatmapStandalone.LEGACY_HEIGHT);
+            }
+
             // Group panels do not overlap with any other panel but should overlap with themselves.
             if ((top.Model is GroupDefinition) ^ (bottom.Model is GroupDefinition))
                 return SPACING * 2;
@@ -118,6 +135,7 @@ namespace osu.Game.Screens.Select
                     GetCollections = GetAllCollections,
                     GetLocalUserTopRanks = GetBeatmapInfoGuidToTopRankMapping,
                     GetFavouriteBeatmapSets = GetFavouriteBeatmapSets,
+                    IsLegacySongSelect = () => legacySongSelect?.Value == true,
                 }
             };
 
@@ -132,6 +150,15 @@ namespace osu.Game.Screens.Select
             loadSamples(audio);
 
             config.BindWith(OsuSetting.RandomSelectAlgorithm, randomAlgorithm);
+
+            legacySongSelect = config.GetBindable<bool>(OsuSetting.LegacyFooterUseSkin);
+            legacySongSelect.BindValueChanged(legacy =>
+            {
+                Scroll.DisallowPanelRightClickScroll = legacy.NewValue;
+
+                if (Criteria != null)
+                    FilterAsync(clearExistingPanels: true);
+            }, true);
         }
 
         protected override void LoadComplete()
@@ -319,8 +346,10 @@ namespace osu.Game.Screens.Select
 
         protected GroupedBeatmapSet? ExpandedBeatmapSet { get; private set; }
 
+        // legacy song select follows BeatmapTreeManager.ChangeSelectionWithoutOpen: moving onto a difficulty of the expanded
+        // (selected) set selects it straight away; moving onto another set only key-hovers it, until it is activated.
         protected override bool ShouldActivateOnKeyboardSelection(CarouselItem item) =>
-            grouping.BeatmapSetsGroupedTogether && item.Model is GroupedBeatmap;
+            item.Model is GroupedBeatmap && (grouping.BeatmapSetsGroupedTogether || (grouping.LegacySetsCollapsed && item.IsExpanded));
 
         /// <summary>
         /// The currently selected <see cref="GroupedBeatmap"/>.
@@ -397,6 +426,14 @@ namespace osu.Game.Screens.Select
                         if (CurrentSelection != null && CheckModelEquality(CurrentSelection, groupedBeatmap))
                         {
                             RequestPresentBeatmap?.Invoke(groupedBeatmap.Beatmap);
+                            return;
+                        }
+
+                        // a collapsed set's panel stands for the whole set; the legacy client opens it on its recommended difficulty, whether it is
+                        // clicked or key-hovered and activated (BeatmapTreeManager.SelectRecommendedDifficulty).
+                        if (grouping.LegacySetsCollapsed && !item.IsExpanded && groupedBeatmap.Beatmap.BeatmapSet != null)
+                        {
+                            selectRecommendedDifficultyForBeatmapSet(new GroupedBeatmapSet(groupedBeatmap.Group, groupedBeatmap.Beatmap.BeatmapSet));
                             return;
                         }
 
@@ -518,7 +555,7 @@ namespace osu.Game.Screens.Select
             if (ExpandedBeatmapSet != null) setExpandedSet(ExpandedBeatmapSet);
             if (ExpandedGroup != null) setExpandedGroup(ExpandedGroup);
 
-            // Legacy: a legacy grouping tab was pressed - close every group now that the re-group and
+            // a legacy grouping tab was pressed - close every group now that the re-group and
             // selection have settled, so the user sees all groups collapsed (headers only) instead of
             // the selected group staying open. Runs after the expansion transfer above, so it wins.
             if (CollapseGroupsOnNextFilter)
@@ -610,14 +647,14 @@ namespace osu.Game.Screens.Select
         }
 
         /// <summary>
-        /// Legacy: when set, the next completed filter collapses every group (consumed in
+        /// when set, the next completed filter collapses every group (consumed in
         /// <see cref="HandleFilterCompleted"/>). The legacy grouping tabs set this so picking a grouping
         /// shows all groups closed, like stable's "group then Shift+Enter".
         /// </summary>
         public bool CollapseGroupsOnNextFilter { get; set; }
 
         /// <summary>
-        /// Legacy: collapse every group so only the group headers are visible (like stable's
+        /// collapse every group so only the group headers are visible (like the
         /// "group then Shift+Enter"). Used by the legacy song-select grouping tabs so that picking a
         /// grouping shows all the groups closed instead of leaving the selected one expanded.
         /// </summary>
@@ -664,8 +701,9 @@ namespace osu.Game.Screens.Select
 
                             default:
                                 // Case where there are no set headers, all items should be visible.
+                                // unless legacy song select collapses sets, where only each set's leader and the expanded set's difficulties show.
                                 if (!grouping.BeatmapSetsGroupedTogether)
-                                    i.IsVisible = true;
+                                    i.IsVisible = !grouping.LegacySetsCollapsed || i.IsExpanded || grouping.LegacySetLeaders.Contains(i);
                                 break;
                         }
                     }
@@ -701,12 +739,45 @@ namespace osu.Game.Screens.Select
             // for an important case).
             ExpandedBeatmapSet = set;
 
+            if (grouping.LegacySetsCollapsed)
+            {
+                setLegacyExpansionStateOfSetItems(lastExpandedSet, false);
+                setLegacyExpansionStateOfSetItems(ExpandedBeatmapSet, true);
+                return;
+            }
+
             if (!grouping.BeatmapSetsGroupedTogether)
                 return;
 
             setExpansionStateOfSetItems(lastExpandedSet, false);
             setExpansionStateOfSetItems(ExpandedBeatmapSet, true);
         }
+
+        /// <summary>
+        /// The legacy set expansion. A collapsed set shows only its leader, standing for the set;
+        /// an expanded set shows every difficulty, the leader included, with no separate set panel.
+        /// </summary>
+        private void setLegacyExpansionStateOfSetItems(GroupedBeatmapSet? set, bool expanded)
+        {
+            if (set == null || !grouping.SetItems.TryGetValue(set, out var items))
+                return;
+
+            bool canMakeVisible = !grouping.GroupItems.Any() || ExpandedGroup == set.Group;
+
+            foreach (var i in items)
+            {
+                if (i.Model is not GroupedBeatmap)
+                    continue;
+
+                i.IsExpanded = expanded;
+                i.IsVisible = canMakeVisible && (expanded || grouping.LegacySetLeaders.Contains(i));
+            }
+        }
+
+        /// <summary>
+        /// whether legacy song select shows each beatmap set as one panel until it is expanded.
+        /// </summary>
+        public bool LegacySetsCollapsed => grouping.LegacySetsCollapsed;
 
         private void setExpansionStateOfSetItems(GroupedBeatmapSet? set, bool expanded)
         {
@@ -746,7 +817,8 @@ namespace osu.Game.Screens.Select
                 target = targetItem?.CarouselYPosition;
             }
 
-            return target;
+            // The legacy client centres the selected difficulty slightly above the midpoint of the screen.
+            return legacySongSelect.Value ? target + 16 : target;
         }
 
         #endregion
@@ -805,6 +877,8 @@ namespace osu.Game.Screens.Select
 
         protected override void Update()
         {
+            legacyHoveredItem = legacySongSelect.Value ? findLegacyHoveredItem() : null;
+
             base.Update();
 
             selectionFocusOffset = (float)Interpolation.DampContinuously(selectionFocusOffset, VisuallyFocusSelected ? 300 : 0, 100, Time.Elapsed);
@@ -812,8 +886,101 @@ namespace osu.Game.Screens.Select
 
         protected override float GetPanelXOffset(Drawable panel)
         {
-            return base.GetPanelXOffset(panel) + (((ICarouselPanel)panel).Selected.Value ? 0 : selectionFocusOffset);
+            float focusOffset = ((ICarouselPanel)panel).Selected.Value ? 0 : selectionFocusOffset;
+
+            if (legacySongSelect.Value && panel is Panel legacyPanel)
+            {
+                if (DrawWidth <= 0)
+                    return focusOffset;
+
+                // The legacy client draws the panel texture at its own width from the item's position, past the right edge of the screen. Panels are
+                // anchored to the right of the list, so a wider panel moves right by the extra width to keep its left edge in place.
+                panel.Width = PanelBeatmapStandalone.LEGACY_WIDTH / DrawWidth;
+                return getLegacyPanelX(legacyPanel) + focusOffset + PanelBeatmapStandalone.LEGACY_WIDTH - DrawWidth;
+            }
+
+            panel.Width = 1;
+            return base.GetPanelXOffset(panel) + focusOffset;
         }
+
+        #region Legacy tree layout
+
+        // Song select works in 640x480 units, 1.6 pixels each at the 768 pixel height the screen is laid out in.
+        private const float legacy_unit = 1.6f;
+
+        // The legacy client eases each item towards its destination by 0.95 (x) and 0.875 (y) of the remaining distance per 60Hz frame.
+        private static readonly double legacy_x_half_time = 1000 / 60.0 * Math.Log(0.5) / Math.Log(0.95);
+        private static readonly double legacy_y_half_time = 1000 / 60.0 * Math.Log(0.5) / Math.Log(0.875);
+
+        private CarouselItem? legacyHoveredItem;
+
+        protected override double PanelYDampHalfTime => legacySongSelect.Value ? legacy_y_half_time : base.PanelYDampHalfTime;
+
+        // The legacy client draws later items in front, so each panel's top edge covers the one above.
+        protected override float GetPanelDepth(CarouselItem item, double selectedYPos)
+            => legacySongSelect.Value && DrawHeight > 0 ? -(float)(item.CarouselYPosition / DrawHeight) : base.GetPanelDepth(item, selectedYPos);
+
+        // The legacy client moves the items above a hovered item up by 10 units and the items below it down by 10 (BeatmapTreeManager.ItemYDestination).
+        protected override double GetPanelYTarget(CarouselItem item)
+        {
+            double target = base.GetPanelYTarget(item);
+
+            if (legacyHoveredItem == null || item == legacyHoveredItem)
+                return target;
+
+            return target + (item.CarouselYPosition > legacyHoveredItem.CarouselYPosition ? 10 : -10) * legacy_unit;
+        }
+
+        private CarouselItem? findLegacyHoveredItem()
+        {
+            if (Scroll.IsDraggingPanels)
+                return null;
+
+            foreach (var panel in Scroll.Panels)
+            {
+                if (panel.IsHovered && panel.Alpha == 1 && ((ICarouselPanel)panel).Item is CarouselItem item && item.Model is GroupedBeatmap or GroupDefinition)
+                    return item;
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// The x position of a panel in tree (BeatmapTreeManager.ItemXDestination), eased towards as the legacy client does.
+        /// </summary>
+        private float getLegacyPanelX(Panel panel)
+        {
+            var item = ((ICarouselPanel)panel).Item!;
+
+            // the list is laid out in a column 384 units wide at the right edge; the legacy client places items 340 units from the right edge.
+            float target = 44;
+
+            if (item.Model is GroupDefinition || item.IsExpanded || ((ICarouselPanel)panel).Selected.Value)
+                target -= 50;
+
+            if (item == legacyHoveredItem)
+                target -= 45;
+
+            // items further from the middle of the screen move right.
+            Vector2 posInScroll = Scroll.ToLocalSpace(panel.ScreenSpaceDrawQuad.Centre);
+            float screenHeight = DrawHeight + BleedTop + BleedBottom;
+            target += Math.Min(200, Math.Abs((posInScroll.Y + BleedTop) / screenHeight - 0.5f) * 75);
+
+            target *= legacy_unit;
+
+            // a panel taken from the pool for another item starts where it belongs.
+            if (panel.LegacyTreeItem != item)
+            {
+                panel.LegacyTreeItem = item;
+                panel.LegacyTreeX = target;
+            }
+            else
+                panel.LegacyTreeX = (float)Interpolation.DampContinuously(panel.LegacyTreeX, target, legacy_x_half_time, Time.Elapsed);
+
+            return panel.LegacyTreeX;
+        }
+
+        #endregion
 
         #endregion
 
@@ -825,7 +992,10 @@ namespace osu.Game.Screens.Select
 
         public void Filter(FilterCriteria criteria, bool showLoadingImmediately = false)
         {
-            bool resetDisplay = grouping.BeatmapSetsGroupedTogether != BeatmapCarouselFilterGrouping.ShouldGroupBeatmapsTogether(criteria);
+            bool legacy = legacySongSelect?.Value == true;
+            bool shouldGroup = BeatmapCarouselFilterGrouping.ShouldGroupBeatmapsTogether(criteria);
+            bool resetDisplay = grouping.BeatmapSetsGroupedTogether != (!legacy && shouldGroup)
+                                || grouping.LegacySetsCollapsed != (legacy && shouldGroup);
 
             Criteria = criteria;
 
@@ -838,14 +1008,19 @@ namespace osu.Game.Screens.Select
                 loading.Show();
             }, showLoadingImmediately ? 0 : 250);
 
-            FilterAsync(resetDisplay).ContinueWith(_ => Schedule(() =>
+            FilterAsync(resetDisplay).ContinueWith(t =>
             {
-                loadingDebounce?.Cancel();
-                loadingDebounce = null;
+                _ = t.Exception;
 
-                Scroll.FadeColour(OsuColour.Gray(1f), 500, Easing.OutQuint);
-                loading.Hide();
-            }));
+                Schedule(() =>
+                {
+                    loadingDebounce?.Cancel();
+                    loadingDebounce = null;
+
+                    Scroll.FadeColour(OsuColour.Gray(1f), 500, Easing.OutQuint);
+                    loading.Hide();
+                });
+            });
         }
 
         protected override Task<IEnumerable<CarouselItem>> FilterAsync(bool clearExistingPanels = false)
@@ -1040,7 +1215,7 @@ namespace osu.Game.Screens.Select
                 previouslyVisitedRandomBeatmaps.Add(beatmapBefore.Beatmap);
             }
 
-            if (grouping.BeatmapSetsGroupedTogether)
+            if (grouping.BeatmapSetsGroupedTogether || grouping.LegacySetsCollapsed)
                 success = nextRandomSet();
             else
                 success = nextRandomBeatmap();
@@ -1098,6 +1273,9 @@ namespace osu.Game.Screens.Select
                 }
 
                 case RandomSelectAlgorithm.Random:
+                    if (visibleBeatmaps.Count == 0)
+                        return false;
+
                     beatmap = visibleBeatmaps.ElementAt(RNG.Next(visibleBeatmaps.Count));
                     break;
 
@@ -1117,7 +1295,9 @@ namespace osu.Game.Screens.Select
                 //
                 // If this becomes an issue, we could either store a mapping, or run the random algorithm many times
                 // using the `SetItems` method until we get a group HIT.
-                ? groupItems.Select(i => i.Model).OfType<GroupedBeatmapSet>().ToArray()
+                ? (grouping.BeatmapSetsGroupedTogether
+                    ? groupItems.Select(i => i.Model).OfType<GroupedBeatmapSet>().ToArray()
+                    : grouping.SetItems.Keys.Where(s => EqualityComparer<GroupDefinition?>.Default.Equals(s.Group, ExpandedGroup)).ToArray())
                 // This is the fastest way to retrieve sets for randomisation.
                 : grouping.SetItems.Keys;
 
@@ -1146,6 +1326,9 @@ namespace osu.Game.Screens.Select
                 }
 
                 case RandomSelectAlgorithm.Random:
+                    if (visibleGroupedSets.Count == 0)
+                        return false;
+
                     set = visibleGroupedSets.ElementAt(RNG.Next(visibleGroupedSets.Count));
                     break;
 
