@@ -196,6 +196,11 @@ namespace osu.Game.Screens.Play
 
         private ScheduledDelegate? scheduledPushPlayer;
 
+        /// <summary>
+        /// Whether the initial push check has run. Until it has, the check is left to the scheduled delegate below.
+        /// </summary>
+        private bool pushCheckStarted;
+
         private PlayerLoaderDisclaimer? epilepsyWarning;
 
         protected bool QuickRestart { get; private set; }
@@ -428,7 +433,11 @@ namespace osu.Game.Screens.Play
 
             // after an initial delay, start the debounced load check.
             // this will continue to execute even after resuming back on restart.
-            Scheduler.Add(new ScheduledDelegate(pushWhenLoaded, Clock.CurrentTime + PlayerPushDelay, 0));
+            Scheduler.Add(new ScheduledDelegate(() =>
+            {
+                pushCheckStarted = true;
+                pushWhenLoaded();
+            }, Clock.CurrentTime + PlayerPushDelay, 0));
 
             showMuteWarningIfNeeded();
             showBatteryWarningIfNeeded();
@@ -559,6 +568,11 @@ namespace osu.Game.Screens.Play
 
             if (!this.IsCurrentScreen())
                 return;
+
+            // Readiness is not a one-off: the scheduled check may have run while the player was still loading, and the user
+            // may be holding settings bar open. Keep re-checking so gameplay starts as soon as it is allowed to.
+            if (pushCheckStarted && !playerConsumed && scheduledPushPlayer == null)
+                pushWhenLoaded();
 
             MetadataInfo.UserBlocked = (!ReadyForGameplay || awaitingScoreSubmissionConfirmation) && CurrentPlayer?.LoadState == LoadState.Ready;
 
