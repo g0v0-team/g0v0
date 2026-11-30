@@ -24,6 +24,7 @@ using osu.Framework.Screens;
 using osu.Game.Rulesets;
 using osu.Game.Screens;
 using osu.Game.Screens.Menu;
+using osu.Game.Screens.Play;
 using osu.Game.Screens.Ranking;
 using osu.Game.Screens.RankingV2;
 using osu.Game.Screens.Select;
@@ -49,6 +50,7 @@ namespace osu.Game.Overlays.Toolbar
         private bool suppressedByScreen;
         private readonly BindableBool legacySongSelectEnabled = new BindableBool();
         private readonly BindableBool legacyMainMenuEnabled = new BindableBool();
+        private readonly BindableBool legacyGameplayScreensEnabled = new BindableBool();
 
         public Action OnHome;
 
@@ -647,6 +649,13 @@ namespace osu.Game.Overlays.Toolbar
                     updateScreenVisibility(stack.CurrentScreen);
             };
 
+            config.BindWith(OsuSetting.LegacyGameplayScreens, legacyGameplayScreensEnabled);
+            legacyGameplayScreensEnabled.BindValueChanged(_ =>
+            {
+                if (stack.CurrentScreen is PlayerLoader)
+                    updateScreenVisibility(stack.CurrentScreen);
+            });
+
             config.BindWith(OsuSetting.LegacyFooterUseSkin, legacySongSelectEnabled);
             legacySongSelectEnabled.BindValueChanged(_ =>
             {
@@ -672,8 +681,9 @@ namespace osu.Game.Overlays.Toolbar
             // which do not exist yet: doing so briefly shows the toolbar while the loader is loading.
             bool legacyResults = screen is ResultsScreen { UsesSkinLayout: true }
                                  && skinManager?.GetResultsPresentation() == ResultsPresentation.Legacy;
+            bool legacyLoader = screen is PlayerLoader && legacyGameplayScreensEnabled.Value;
             bool legacyMenu = screen is MainMenu && legacyMainMenuEnabled.Value;
-            suppressedByScreen = screen is SongSelect && legacySongSelectEnabled.Value || legacyResults || legacyMenu;
+            suppressedByScreen = screen is SongSelect && legacySongSelectEnabled.Value || legacyLoader || legacyResults || legacyMenu;
 
             if (screen is not IOsuScreen osuScreen)
                 return;
@@ -683,7 +693,7 @@ namespace osu.Game.Overlays.Toolbar
             else
                 Show();
 
-            if (legacyResults || legacyMenu)
+            if (legacyLoader || legacyResults || legacyMenu)
             {
                 this.FinishTransforms(true);
                 Alpha = 0;
@@ -724,7 +734,7 @@ namespace osu.Game.Overlays.Toolbar
 
             switch (e.Action)
             {
-                case GlobalAction.ToggleToolbar:
+                case GlobalAction.ToggleToolbar when !suppressedByScreen:
                     hiddenByUser = State.Value == Visibility.Visible; // set before toggling to allow the operation to always succeed.
                     ToggleVisibility();
                     return true;
