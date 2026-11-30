@@ -33,6 +33,8 @@ namespace osu.Game.Screens.Ranking
         {
         }
 
+        public override bool UsesSkinLayout => true;
+
         protected override void LoadComplete()
         {
             base.LoadComplete();
@@ -156,10 +158,9 @@ namespace osu.Game.Screens.Ranking
             }
 
             // there's a non-zero chance that the `Score.Position` was mutated above,
-            // but that is not actually coupled to `ScorePosition` of the relevant score panel in any way,
-            // so ensure that the drawable panel also receives the updated position.
-            // note that this is valid to do precisely because we ensured `Score` was in `sortedScores` earlier.
-            ScorePanelList.GetPanelForScore(Score).ScorePosition.Value = Score.Position;
+            // but that is not actually coupled to what displays it in any way, so ensure that the display also receives the updated position.
+            NotifyScorePositionChanged(Score);
+            Schedule(RefreshSelectedScoreInfo);
 
             sortedScores.Remove(Score);
             return sortedScores.ToArray();
