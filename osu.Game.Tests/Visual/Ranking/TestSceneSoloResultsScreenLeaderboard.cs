@@ -63,6 +63,9 @@ namespace osu.Game.Tests.Visual.Ranking
             AddStep("use default results layout", () => skins.CurrentSkinInfo.Value = TrianglesSkin.CreateInfo().ToLiveUnmanaged());
             AddStep("load leaderboard manager", () => LoadComponent(leaderboardManager));
 
+            // Reset the scope without issuing a request. Let the results screen fetch after the test installs its API handler.
+            AddStep("reset leaderboard selection", () => leaderboardManager.FetchWithCriteria(new LeaderboardCriteria(null, null, BeatmapLeaderboardScope.Global, null)));
+
             AddStep(@"set beatmap", () =>
             {
                 beatmapManager.Import(TestResources.GetQuickTestBeatmapForImport()).WaitSafely();
@@ -138,12 +141,10 @@ namespace osu.Game.Tests.Visual.Ranking
         }
 
         [Test]
-        [FlakyTest]
         public void TestOnlineLeaderboardWithLessThan50Scores()
         {
             ScoreInfo localScore = null!;
 
-            AddStep("set leaderboard to global", () => leaderboardManager.FetchWithCriteria(new LeaderboardCriteria(importedBeatmap, importedBeatmap.Ruleset, BeatmapLeaderboardScope.Global, null)));
             AddStep("set up request handling", () => dummyAPI.AddHandler(req =>
             {
                 switch (req)
@@ -183,7 +184,6 @@ namespace osu.Game.Tests.Visual.Ranking
         {
             ScoreInfo localScore = null!;
 
-            AddStep("set leaderboard to global", () => leaderboardManager.FetchWithCriteria(new LeaderboardCriteria(importedBeatmap, importedBeatmap.Ruleset, BeatmapLeaderboardScope.Global, null)));
             AddStep("set up request handling", () => dummyAPI.AddHandler(req =>
             {
                 switch (req)
@@ -236,7 +236,6 @@ namespace osu.Game.Tests.Visual.Ranking
             var scores = new List<ScoreInfo>();
             var soloScores = new List<SoloScoreInfo>();
 
-            AddStep("set leaderboard to global", () => leaderboardManager.FetchWithCriteria(new LeaderboardCriteria(importedBeatmap, importedBeatmap.Ruleset, BeatmapLeaderboardScope.Global, null)));
             AddStep("set up request handling", () =>
             {
                 for (int i = 0; i < 30; ++i)
@@ -292,7 +291,6 @@ namespace osu.Game.Tests.Visual.Ranking
         {
             ScoreInfo localScore = null!;
 
-            AddStep("set leaderboard to global", () => leaderboardManager.FetchWithCriteria(new LeaderboardCriteria(importedBeatmap, importedBeatmap.Ruleset, BeatmapLeaderboardScope.Global, null)));
             AddStep("set up request handling", () => dummyAPI.AddHandler(req =>
             {
                 switch (req)
@@ -332,7 +330,6 @@ namespace osu.Game.Tests.Visual.Ranking
         {
             ScoreInfo localScore = null!;
 
-            AddStep("set leaderboard to global", () => leaderboardManager.FetchWithCriteria(new LeaderboardCriteria(importedBeatmap, importedBeatmap.Ruleset, BeatmapLeaderboardScope.Global, null)));
             AddStep("set up request handling", () => dummyAPI.AddHandler(req =>
             {
                 switch (req)
@@ -386,7 +383,6 @@ namespace osu.Game.Tests.Visual.Ranking
         {
             ScoreInfo localScore = null!;
 
-            AddStep("set leaderboard to global", () => leaderboardManager.FetchWithCriteria(new LeaderboardCriteria(importedBeatmap, importedBeatmap.Ruleset, BeatmapLeaderboardScope.Global, null)));
             AddStep("set up request handling", () => dummyAPI.AddHandler(req =>
             {
                 switch (req)
@@ -441,7 +437,6 @@ namespace osu.Game.Tests.Visual.Ranking
         {
             ScoreInfo localScore = null!;
 
-            AddStep("set leaderboard to global", () => leaderboardManager.FetchWithCriteria(new LeaderboardCriteria(importedBeatmap, importedBeatmap.Ruleset, BeatmapLeaderboardScope.Global, null)));
             AddStep("set up request handling", () => dummyAPI.AddHandler(req =>
             {
                 switch (req)
@@ -493,7 +488,6 @@ namespace osu.Game.Tests.Visual.Ranking
         [Test]
         public void TestOnlineLeaderboardDeduplication()
         {
-            AddStep("set leaderboard to global", () => leaderboardManager.FetchWithCriteria(new LeaderboardCriteria(importedBeatmap, importedBeatmap.Ruleset, BeatmapLeaderboardScope.Global, null)));
             AddStep("set up request handling", () => dummyAPI.AddHandler(req =>
             {
                 switch (req)

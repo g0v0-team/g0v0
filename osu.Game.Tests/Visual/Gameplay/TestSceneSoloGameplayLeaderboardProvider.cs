@@ -1,5 +1,5 @@
-// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
-// See the LICENCE-OSU file in the repository root for full licence text.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh> & GooGuTeam. Licensed under the MIT Licence.
+// See the LICENCE & LICENCE-OSU file in the repository root for full licence text.
 
 using System.Linq;
 using NUnit.Framework;
@@ -24,13 +24,11 @@ namespace osu.Game.Tests.Visual.Gameplay
             SoloGameplayLeaderboardProvider provider = null!;
 
             var leaderboardManager = new LeaderboardManager();
-            LoadComponent(leaderboardManager);
             var gameplayState = TestGameplayState.Create(new OsuRuleset());
 
-            AddStep("fetch local", () => leaderboardManager.FetchWithCriteria(new LeaderboardCriteria(Beatmap.Value.BeatmapInfo, Ruleset.Value, BeatmapLeaderboardScope.Local, null)));
             AddStep("set scores", () =>
             {
-                // this is dodgy but anything less dodgy is a lot of work
+                // The provider only consumes the loaded scores. A live fetch could overwrite this fixture while it loads.
                 ((Bindable<LeaderboardScores?>)leaderboardManager.Scores).Value = LeaderboardScores.Success(
                     Enumerable.Range(1, 100).Select(i => new ScoreInfo
                     {
@@ -72,13 +70,11 @@ namespace osu.Game.Tests.Visual.Gameplay
             SoloGameplayLeaderboardProvider provider = null!;
 
             var leaderboardManager = new LeaderboardManager();
-            LoadComponent(leaderboardManager);
             var gameplayState = TestGameplayState.Create(new OsuRuleset());
 
-            AddStep("fetch local", () => leaderboardManager.FetchWithCriteria(new LeaderboardCriteria(Beatmap.Value.BeatmapInfo, Ruleset.Value, BeatmapLeaderboardScope.Global, null)));
             AddStep("set scores", () =>
             {
-                // this is dodgy but anything less dodgy is a lot of work
+                // The provider only consumes the loaded scores. A live fetch could overwrite this fixture while it loads.
                 ((Bindable<LeaderboardScores?>)leaderboardManager.Scores).Value = LeaderboardScores.Success(
                     Enumerable.Range(1, 40).Select(i => new ScoreInfo
                     {
@@ -120,13 +116,11 @@ namespace osu.Game.Tests.Visual.Gameplay
             SoloGameplayLeaderboardProvider provider = null!;
 
             var leaderboardManager = new LeaderboardManager();
-            LoadComponent(leaderboardManager);
             var gameplayState = TestGameplayState.Create(new OsuRuleset());
 
-            AddStep("fetch local", () => leaderboardManager.FetchWithCriteria(new LeaderboardCriteria(Beatmap.Value.BeatmapInfo, Ruleset.Value, BeatmapLeaderboardScope.Global, null)));
             AddStep("set scores", () =>
             {
-                // this is dodgy but anything less dodgy is a lot of work
+                // The provider only consumes the loaded scores. A live fetch could overwrite this fixture while it loads.
                 ((Bindable<LeaderboardScores?>)leaderboardManager.Scores).Value = LeaderboardScores.Success(
                     Enumerable.Range(1, 50).Select(i => new ScoreInfo
                     {

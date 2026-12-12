@@ -68,12 +68,14 @@ namespace osu.Game.Tests.Visual.Navigation
                 Game.LocalConfig.SetValue(OsuSetting.LegacySongSelectAspectRatio, LegacySongSelectAspectRatio.WidescreenTall);
             });
             PushAndConfirm(() => results = new SoloResultsScreen(TestResources.CreateTestScoreInfo()));
+            AddUntilStep("modern toolbar fully visible", () => Game.Toolbar.IsLoaded && Game.Toolbar.State.Value == Visibility.Visible && Game.Toolbar.Y == 0 && Game.Toolbar.Alpha == 1);
             AddStep("remember window ratio", () => windowRatio = results.DrawWidth / results.DrawHeight);
             AddStep("switch to a legacy skin while results are open", () => useClassicSkin(true));
             AddUntilStep("fixed ratio applied live", () => System.Math.Abs(results.DrawWidth / results.DrawHeight - 1.6f) < 0.01f);
             AddUntilStep("toolbar hidden live", () => Game.Toolbar.State.Value == Visibility.Hidden && Game.Toolbar.Alpha == 0);
             AddUntilStep("legacy cursor applied live", () => Game.ChildrenOfType<GlobalCursorDisplay>().Single().UseGameplayCursor);
             AddStep("switch back while results are open", () => useClassicSkin(false));
+            AddUntilStep("modern toolbar fully visible", () => Game.Toolbar.IsLoaded && Game.Toolbar.State.Value == Visibility.Visible && Game.Toolbar.Y == 0 && Game.Toolbar.Alpha == 1);
             AddUntilStep("window ratio restored", () => System.Math.Abs(results.DrawWidth / results.DrawHeight - windowRatio) < 0.01f);
             AddUntilStep("modern cursor restored", () => !Game.ChildrenOfType<GlobalCursorDisplay>().Single().UseGameplayCursor);
             AddAssert("same screen retained", () => ReferenceEquals(Game.ScreenStack.CurrentScreen, results));
