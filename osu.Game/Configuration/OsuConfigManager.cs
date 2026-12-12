@@ -293,7 +293,6 @@ namespace osu.Game.Configuration
             SetDefault(OsuSetting.DashboardDisplayStyle, OverlayPanelDisplayStyle.Card);
 
             SetDefault(OsuSetting.PMFriendsOnly, false);
-
         }
 
         protected override bool CheckLookupContainsPrivateInformation(OsuSetting lookup)
