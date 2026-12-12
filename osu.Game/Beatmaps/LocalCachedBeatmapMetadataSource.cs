@@ -212,11 +212,8 @@ namespace osu.Game.Beatmaps
                     SqliteConnection.ClearAllPools();
 
                     using (var stream = File.OpenRead(request.Filename))
-                    using (var outStream = File.OpenWrite(cacheFilePath))
+                    using (var outStream = storage.CreateFileSafely(cache_database_name))
                     {
-                        // ensure to clobber any and all existing data to avoid accidental corruption.
-                        outStream.SetLength(0);
-
                         using (var bz2 = BZip2Stream.Create(stream, CompressionMode.Decompress, false))
                             bz2.CopyTo(outStream);
                     }

@@ -1,6 +1,7 @@
 // Copyright (c) ppy Pty Ltd <contact@ppy.sh> & GooGuTeam. Licensed under the MIT Licence.
 // See the LICENCE & LICENCE-OSU file in the repository root for full licence text.
 
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using osu.Framework.Allocation;
@@ -62,14 +63,14 @@ namespace osu.Game.Screens.RankingV2.Extended
                         new OsuSpriteText
                         {
                             Text = 1.ToLocalisableString(@"P0"),
-                            Colour = colours.Green1,
+                            Colour = colours.Yellow,
                             Origin = Anchor.CentreLeft,
                             RelativePositionAxes = Axes.Both,
                         },
                         new OsuSpriteText
                         {
                             Text = 0.5.ToLocalisableString(@"P0"),
-                            Colour = Interpolation.ValueAt(0.5, colours.Green1, colours.Red1, 0, 1),
+                            Colour = Interpolation.ValueAt(0.5, colours.Yellow, colours.Red, 0, 1),
                             Origin = Anchor.CentreLeft,
                             RelativePositionAxes = Axes.Both,
                             Y = 0.5f,
@@ -77,7 +78,7 @@ namespace osu.Game.Screens.RankingV2.Extended
                         new OsuSpriteText
                         {
                             Text = 0.ToLocalisableString(@"P0"),
-                            Colour = colours.Red1,
+                            Colour = colours.Red,
                             Origin = Anchor.CentreLeft,
                             RelativePositionAxes = Axes.Both,
                             Y = 1,
@@ -88,19 +89,20 @@ namespace osu.Game.Screens.RankingV2.Extended
 
             for (int i = 0; i <= 4; ++i)
             {
-                graphContainer.Add(new Box
+                graphContainer.Add(new Circle
                 {
                     RelativeSizeAxes = Axes.X,
-                    Height = i % 2 == 0 ? 2 : 1,
+                    Height = i % 2 == 0 ? 2 : 1.5f,
                     Alpha = i % 2 == 0 ? 0.5f : 0.25f,
-                    Colour = Interpolation.ValueAt((float)i / 4, colours.Green1, colours.Red1, 0, 1),
+                    Colour = Interpolation.ValueAt((float)i / 4, colours.Yellow, colours.Red, 0, 1),
                     RelativePositionAxes = Axes.Y,
                     Y = (float)i / 4,
                 });
             }
 
-            var hpGraph = scoreWithReplayData.HealthGraph;
-            if (hpGraph.Count == 0)
+            // Invalid samples must not reach the path bounds or the colour interpolation.
+            var hpGraph = scoreWithReplayData.HealthGraph.Where(point => double.IsFinite(point.Time) && double.IsFinite(point.Health)).ToArray();
+            if (hpGraph.Length == 0)
                 return;
 
             double minTime = hpGraph.Min(hv => hv.Time);
@@ -108,16 +110,22 @@ namespace osu.Game.Screens.RankingV2.Extended
             // a graph with a single sample (or all samples at the same time) has no time span; avoid producing NaN vertices.
             double timeRange = maxTime - minTime;
 
+            double minHealth = Math.Clamp(hpGraph.Min(hv => hv.Health), 0, 1);
+            double maxHealth = Math.Clamp(hpGraph.Max(hv => hv.Health), 0, 1);
+
+            Colour4 minHealthColour = Interpolation.ValueAt(minHealth, colours.Red, colours.Yellow, 0, 1);
+            Colour4 maxHealthColour = Interpolation.ValueAt(maxHealth, colours.Red, colours.Yellow, 0, 1);
+
             graphContainer.Add(path = new SmoothPath
             {
-                Colour = ColourInfo.GradientVertical(colours.Green1, colours.Red1),
+                Colour = ColourInfo.GradientVertical(maxHealthColour, minHealthColour),
                 PathRadius = 1.5f,
             });
 
-            for (int i = 0; i < hpGraph.Count; ++i)
+            foreach (var point in hpGraph)
             {
-                var point = hpGraph[i];
-                vertices.Add(new Vector2((timeRange > 0 ? (float)((point.Time - minTime) / timeRange) : 0), 1 - (float)point.Health));
+                float x = double.IsFinite(timeRange) && timeRange > 0 ? (float)((point.Time - minTime) / timeRange) : 0;
+                vertices.Add(new Vector2(x, 1 - (float)Math.Clamp(point.Health, 0, 1)));
             }
         }
 

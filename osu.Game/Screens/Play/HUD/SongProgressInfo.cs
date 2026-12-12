@@ -11,6 +11,7 @@ using osu.Game.Graphics;
 using osu.Game.Graphics.Containers;
 using osu.Game.Graphics.Sprites;
 using System;
+using osu.Framework.Extensions.LocalisationExtensions;
 using osu.Framework.Graphics.Sprites;
 
 namespace osu.Game.Screens.Play.HUD
@@ -26,7 +27,6 @@ namespace osu.Game.Screens.Play.HUD
 
         private const double max_displayable_seconds = 9e11;
 
-        private int? previousPercent;
         private long? previousSecond;
 
         private double songLength => endTime - startTime;
@@ -148,14 +148,10 @@ namespace osu.Game.Screens.Play.HUD
             double time = gameplayClock?.CurrentTime ?? Time.Current;
 
             double songCurrentTime = time - startTime;
-            int currentPercent = songLength <= 0 || double.IsNaN(songCurrentTime) ? 0 : (int)Math.Clamp(songCurrentTime / songLength * 100, 0, 100);
+            double currentPercent = songLength <= 0 || double.IsNaN(songCurrentTime) ? 0 : Math.Clamp(songCurrentTime / songLength, 0, 1);
             long currentSecond = double.IsNaN(songCurrentTime) ? 0 : (long)Math.Clamp(Math.Floor(songCurrentTime / 1000.0), -max_displayable_seconds, max_displayable_seconds);
 
-            if (currentPercent != previousPercent)
-            {
-                progress.Text = $@"{currentPercent}%";
-                previousPercent = currentPercent;
-            }
+            progress.Text = currentPercent.ToLocalisableString(@"P0");
 
             if (currentSecond != previousSecond && songCurrentTime < songLength)
             {

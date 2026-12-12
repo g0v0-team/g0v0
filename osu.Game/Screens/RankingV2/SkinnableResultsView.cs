@@ -28,6 +28,7 @@ using osu.Game.Scoring;
 using osu.Game.Screens.Ranking;
 using osu.Game.Screens.Ranking.Statistics;
 using osu.Game.Screens.RankingV2.Argon;
+using osu.Game.Screens.RankingV2.Catalogue;
 using osu.Game.Screens.RankingV2.Extended;
 using osu.Game.Screens.RankingV2.Legacy;
 using osu.Game.Screens.Select;
@@ -582,9 +583,6 @@ namespace osu.Game.Screens.RankingV2
                         Spacing = new Vector2(10),
                     };
 
-                    if (beatmapInfo.BeatmapSet != null && beatmapInfo.BeatmapSet.OnlineID > 0)
-                        buttons.Add(new FavouriteButton(beatmapInfo.BeatmapSet) { ShowCount = true, Width = 90 });
-
                     buttons.Add(new CollectionButton(beatmapInfo));
 
                     if (scoreInfo != null && replayVideoExporter != null)
@@ -623,6 +621,7 @@ namespace osu.Game.Screens.RankingV2
                             Padding = new MarginPadding { Horizontal = 10, Vertical = 10 },
                             Children =
                             [
+                                new RateBeatmapPanel(),
                                 buttons,
                                 new UserTagControl(beatmapInfo)
                                 {

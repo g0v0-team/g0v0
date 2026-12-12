@@ -8,7 +8,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using osu.Framework.Allocation;
 using osu.Framework.Bindables;
-using osu.Framework.Extensions;
 using osu.Framework.Graphics;
 using osu.Framework.Graphics.Colour;
 using osu.Framework.Graphics.Containers;
@@ -42,6 +41,9 @@ namespace osu.Game.Screens.RankingV2.Extended
 
         [Resolved]
         private IBindable<IScoreInfo> score { get; set; } = null!;
+
+        [Resolved]
+        private IBindable<StarDifficulty>? starDifficulty { get; set; }
 
         [Resolved]
         private BeatmapDifficultyCache difficultyCache { get; set; } = null!;
@@ -177,6 +179,9 @@ namespace osu.Game.Screens.RankingV2.Extended
         {
             base.LoadComplete();
 
+            if (starDifficulty != null)
+                ((IBindable<StarDifficulty>)starRatingDisplay.Current).BindTo(starDifficulty);
+
             score.BindValueChanged(_ => updateState(), true);
         }
 
@@ -208,22 +213,25 @@ namespace osu.Game.Screens.RankingV2.Extended
                                                      Value = new BeatmapTitleWedge.StatisticDifficulty.Data(s),
                                                  })
                                                  .ToArray();
-            difficultyStats.First().Margin = new MarginPadding { Left = 30, };
+            if (difficultyStats.Length > 0)
+                difficultyStats[0].Margin = new MarginPadding { Left = 30, };
 
             var workingBeatmap = beatmap.Value;
 
-            difficultyCache.GetDifficultyAsync(score.Value.Beatmap, score.Value.Ruleset, mods, cancellationToken)
-                           .ContinueWith(t =>
-                           {
-                               // the continuation only runs for successful lookups, so this can never rethrow a cancellation.
-                               var difficulty = t.GetResultSafely() ?? fallbackDifficulty;
-
-                               Schedule(() =>
+            if (starDifficulty == null)
+            {
+                difficultyCache.GetDifficultyAsync(score.Value.Beatmap, score.Value.Ruleset, mods, cancellationToken)
+                               .ContinueWith(t =>
                                {
-                                   starRatingDisplay.Current.Value = difficulty;
-                                   applyStarRatingColour();
-                               });
-                           }, CancellationToken.None, TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.Default);
+                                   var difficulty = t.GetAwaiter().GetResult() ?? fallbackDifficulty;
+
+                                   Schedule(() =>
+                                   {
+                                       if (!cancellationToken.IsCancellationRequested)
+                                           starRatingDisplay.Current.Value = difficulty;
+                                   });
+                               }, CancellationToken.None, TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.Default);
+            }
 
             Task.Run(() =>
             {
@@ -262,8 +270,6 @@ namespace osu.Game.Screens.RankingV2.Extended
                     statisticsFlow.AddRange(hitObjectCounts);
                     statisticsFlow.AddRange(difficultyStats);
 
-                    applyStarRatingColour();
-
                     ScheduleAfterChildren(() =>
                     {
                         float statisticWidth = Math.Max(65, statisticsFlow.Select(s => s.LabelWidth).DefaultIfEmpty(0).Max());
@@ -278,8 +284,10 @@ namespace osu.Game.Screens.RankingV2.Extended
             }, cancellationToken);
         }
 
-        private void applyStarRatingColour()
+        protected override void Update()
         {
+            base.Update();
+
             var col = starRatingDisplay.ForegroundTextColour;
             difficultyNameFlow.Colour = col;
             foreach (var statistic in statisticsFlow.OfType<BeatmapTitleWedge.StatisticDifficulty>())

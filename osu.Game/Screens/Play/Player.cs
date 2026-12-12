@@ -441,6 +441,7 @@ namespace osu.Game.Screens.Play
 
             IsBreakTime.BindTo(breakTracker.IsBreakTime);
             IsBreakTime.BindValueChanged(onBreakTimeChanged, true);
+
         }
 
         protected virtual GameplayClockContainer CreateGameplayClockContainer(WorkingBeatmap beatmap, double gameplayStart) => new MasterGameplayClockContainer(beatmap, gameplayStart);
@@ -1352,10 +1353,9 @@ namespace osu.Game.Screens.Play
         protected virtual Task PrepareScoreForResultsAsync(Score score) => Task.CompletedTask;
 
         /// <summary>
-        /// Creates the <see cref="ResultsScreen"/> for a <see cref="ScoreInfo"/>.
+        /// Creates the results screen for a <see cref="ScoreInfo"/>.
         /// </summary>
         /// <param name="score">The <see cref="ScoreInfo"/> to be displayed in the results screen.</param>
-        /// <returns>The <see cref="ResultsScreen"/>.</returns>
         protected abstract ResultsScreen CreateResults(ScoreInfo score);
 
         private void fadeOut()
