@@ -1,5 +1,5 @@
-// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
-// See the LICENCE-OSU file in the repository root for full licence text.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh> & GooGuTeam. Licensed under the MIT Licence.
+// See the LICENCE & LICENCE-OSU file in the repository root for full licence text.
 
 #nullable disable
 
@@ -182,9 +182,14 @@ namespace osu.Game.Rulesets.Difficulty
         /// <param name="cancellationToken">The cancellation token.</param>
         private void preProcess([NotNull] IEnumerable<Mod> mods, CancellationToken cancellationToken)
         {
-            playableMods = mods.Select(m => m.DeepClone()).ToArray();
+            playableMods = mods.Select(CreatePlayableMod).ToArray();
             Beatmap = WorkingBeatmap.GetPlayableBeatmap(ruleset, playableMods, cancellationToken);
         }
+
+        /// <summary>
+        /// Creates a private copy for difficulty calculation before hit object defaults and stacking are applied.
+        /// </summary>
+        protected virtual Mod CreatePlayableMod(Mod mod) => mod.DeepClone();
 
         /// <summary>
         /// Sorts a given set of <see cref="DifficultyHitObject"/>s.

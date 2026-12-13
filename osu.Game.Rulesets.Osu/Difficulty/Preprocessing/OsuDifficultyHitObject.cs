@@ -1,5 +1,5 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
-// See the LICENCE-OSU file in the repository root for full licence text.
+﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh> & GooGuTeam. Licensed under the MIT Licence.
+// See the LICENCE & LICENCE-OSU file in the repository root for full licence text.
 
 using System;
 using System.Collections.Generic;
@@ -9,6 +9,8 @@ using osu.Game.Rulesets.Difficulty.Utils;
 using osu.Game.Rulesets.Objects;
 using osu.Game.Rulesets.Osu.Mods;
 using osu.Game.Rulesets.Osu.Objects;
+using osu.Game.Rulesets.Osu.UI;
+using osu.Game.Rulesets.Scoring;
 using osuTK;
 
 namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
@@ -25,7 +27,35 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
         public const int MIN_DELTA_TIME = 25;
 
         private const float maximum_slider_radius = NORMALISED_RADIUS * 2.4f;
+
         private const float assumed_slider_radius = NORMALISED_RADIUS * 1.8f;
+
+        // Allow one follow-circle radius per minimum strain interval, including repeat bonuses.
+        private const double maximum_slider_velocity = (double)maximum_slider_radius / MIN_DELTA_TIME;
+
+        private double? relaxMovement;
+
+        /// <summary>
+        /// Time between hits when Relax uses the hit window to spread near-simultaneous objects (unfloored).
+        /// </summary>
+        internal double RelaxGap { get; private set; }
+
+        /// <summary>
+        /// <see cref="RelaxGap"/> floored like <see cref="AdjustedDeltaTime"/>.
+        /// </summary>
+        internal double RelaxDeltaTime { get; private set; }
+
+        internal double RelaxMinimumJumpTime => Math.Max(MinimumJumpTime + RelaxDeltaTime - AdjustedDeltaTime, MIN_DELTA_TIME);
+
+        internal double RelaxOkWindow => HitWindow(HitResult.Ok) / 2;
+
+        internal double RelaxMehWindow => HitWindow(HitResult.Meh) / 2;
+
+        private OsuDifficultyHitObject? flowStart;
+
+        internal double? RelaxOverlapFlow { get; private set; }
+
+        internal double RelaxSeparationFactor { get; private set; }
 
         protected new OsuHitObject BaseObject => (OsuHitObject)base.BaseObject;
         protected new OsuHitObject LastObject => (OsuHitObject)base.LastObject;
@@ -44,7 +74,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
         /// Time (in ms) between the object first appearing and the time it needs to be clicked.
         /// <see cref="OsuHitObject.TimePreempt"/> adjusted by clock rate.
         /// </summary>
-        public double Preempt => BaseObject.TimePreempt / ClockRate;
+        public double Preempt => Math.Clamp(BaseObject.TimePreempt / ClockRate, 300, OsuHitObject.PREEMPT_MAX);
 
         /// <summary>
         /// Normalised distance from the start position of the previous <see cref="OsuDifficultyHitObject"/> to the start position of this <see cref="OsuDifficultyHitObject"/>.
@@ -98,6 +128,9 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
         /// </summary>
         public Vector2? LazyEndPosition { get; private set; }
 
+        // Also used for flashlight jumps, which would otherwise reintroduce the raw off-screen tail.
+        internal Vector2 EndPosition { get; private set; }
+
         /// <summary>
         /// The distance travelled by the cursor upon completion of this <see cref="OsuDifficultyHitObject"/> if it is a <see cref="Slider"/>
         /// and was hit with as few movements as possible.
@@ -109,6 +142,11 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
         /// and was hit with as few movements as possible.
         /// </summary>
         public double LazyTravelTime { get; private set; }
+
+        /// <summary>
+        /// Whether the next object starts before this <see cref="Slider"/> can be fully tracked.
+        /// </summary>
+        internal bool TrackingInterrupted { get; private set; }
 
         /// <summary>
         /// Angle the player has to take to hit this <see cref="OsuDifficultyHitObject"/>.
@@ -133,14 +171,220 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
         public double OverallDifficulty => (79.5 - HitWindowGreat / 2) / 6;
 
         public OsuDifficultyHitObject(HitObject hitObject, HitObject lastObject, double clockRate, List<DifficultyHitObject> objects, int index)
+            : this(hitObject, lastObject, clockRate, objects, index, null)
+        {
+        }
+
+        internal OsuDifficultyHitObject(HitObject hitObject, HitObject lastObject, double clockRate, List<DifficultyHitObject> objects, int index, OsuHitObject? next)
             : base(hitObject, lastObject, clockRate, objects, index)
         {
             // Capped to 25ms to prevent difficulty calculation breaking from simultaneous objects.
             AdjustedDeltaTime = Math.Max(DeltaTime, MIN_DELTA_TIME);
             LastObjectEndDeltaTime = Previous() is DifficultyHitObject last ? Math.Max(StartTime - last.EndTime, MIN_DELTA_TIME) : AdjustedDeltaTime;
+            RelaxGap = DeltaTime;
+            RelaxDeltaTime = AdjustedDeltaTime;
 
-            computeSliderCursorPosition();
+            EndPosition = BaseObject.StackedPosition;
+            computeSliderCursorPosition(next);
             setDistances(clockRate);
+        }
+
+        // Called in object order during preprocessing. Keep the first pair of the
+        // moving run so even a very slow drift can eventually leave its hit area.
+        internal void CalculateRelaxOverlapFlow()
+        {
+            if (DeltaTime <= 0
+                || BaseObject is not HitCircle || LastObject is not HitCircle
+                || Previous() is not OsuDifficultyHitObject last || last.LastObject is not HitCircle
+                || Previous(1) is not OsuDifficultyHitObject prior || prior.LastObject is not HitCircle
+                || last.DeltaTime <= 0 || prior.DeltaTime <= 0)
+                return;
+
+            // Compare consecutive pairs A B, A' B'. Both sides must advance
+            // together. A changing gap around a fixed midpoint isn't motion.
+            Vector2 a = LastObject.StackedPosition;
+            Vector2 b = BaseObject.StackedPosition;
+            Vector2 da = a - prior.LastObject.StackedPosition;
+            Vector2 db = b - prior.BaseObject.StackedPosition;
+            Vector2 drift = (da + db) / 2;
+            double radius = BaseObject.Radius;
+
+            if (drift.Length == 0 || drift.Length > radius || (da - db).Length > drift.Length)
+                return;
+
+            // Remove the translation between A' and B'. Otherwise the two alternating
+            // distances differ by up to twice the drift along the line of centres.
+            double elapsed = DeltaTime / 2 + last.DeltaTime + prior.DeltaTime / 2;
+            Vector2 separation = b - a - drift * (float)(DeltaTime / elapsed);
+            double spacing = separation.Length;
+            if (spacing >= 2 * radius + OsuHitObject.OBJECT_RADIUS)
+                return;
+
+            flowStart = last.flowStart ?? prior;
+            Vector2 startA = flowStart.LastObject.StackedPosition;
+            Vector2 startB = flowStart.BaseObject.StackedPosition;
+            double span = Math.Max(Math.Max((a - startA).Length, (a - startB).Length),
+                Math.Max((b - startA).Length, (b - startB).Length));
+
+            // Do not award precision for holding a stationary common hit point.
+            if (span <= 2 * radius)
+                return;
+
+            // Beyond tangency the extra distance is ordinary back-and-forth
+            // movement. Keep its existing playfield-scale attenuation even on CS10.
+            RelaxSeparationFactor = DiffUtils.Smootherstep(spacing - 2 * radius, 0, OsuHitObject.OBJECT_RADIUS);
+            double cost = trackingCost(drift, separation, spacing, radius);
+            double velocity = cost * NORMALISED_RADIUS / Math.Max(MIN_DELTA_TIME, elapsed / 2);
+            RelaxOverlapFlow = DiffUtils.Pow(0.8 * velocity, 1.45)
+                               * DiffUtils.Smootherstep(span - 2 * radius, 0, radius)
+                               * DiffUtils.Smootherstep(elapsed, 0, 2 * MIN_DELTA_TIME);
+        }
+
+        private static double trackingCost(Vector2 drift, Vector2 separation, double spacing, double radius)
+        {
+            double step = drift.Length / 2;
+            double axialStep = spacing > 0 ? Math.Min(step, Math.Abs(Vector2.Dot(separation, drift)) / (2 * spacing)) : 0;
+            double cost = double.PositiveInfinity;
+
+            // A player can track the midpoint or oscillate slightly to gain precision.
+            // Sample the remaining tolerance up to a full centre-to-centre jump.
+            double minimum = Math.Max(0, radius - spacing / 2);
+            const int samples = 8;
+
+            // Include one adaptive sample near tangency so that arbitrarily
+            // small drifts need not pay for a fixed minimum correction.
+            for (int i = 0; i <= samples + 1; i++)
+            {
+                double fraction = i <= samples ? (double)i / samples : Math.Sqrt(step / radius);
+                double margin = minimum + (radius - minimum) * fraction * fraction;
+                if (margin <= 0)
+                    continue;
+
+                double offset = radius - margin;
+                double correction = 2 * (margin - minimum);
+
+                // RMS of opposite corrections around the same translation. When
+                // steering dominates, tiny changes of drift direction should not
+                // flip the full precision penalty on and off.
+                double movement = Math.Sqrt(step * step + correction * correction);
+
+                // Solve the circle intersection along the tracking direction.
+                // Combine its half-width with the narrowest tolerance so that
+                // sideways tracking still pays for staying within the lens.
+                double projected = offset * (axialStep / movement);
+                double chord = margin * (radius + offset);
+                double along = chord / (Math.Sqrt(chord + projected * projected) + projected);
+                double effectiveRadius = Math.Sqrt(margin * along);
+                double precision = Math.Sqrt(1 + Math.Max(0, 30 - effectiveRadius) / 70);
+                cost = Math.Min(cost, movement * precision / effectiveRadius);
+            }
+
+            return cost;
+        }
+
+        /// <summary>
+        /// Relax taps whenever the cursor is over an object from <see cref="OsuModRelax.RELAX_LENIENCY"/> ms before its start
+        /// until its great window closes, in start time order. Objects closer than <see cref="MIN_DELTA_TIME"/> (2B, aspire)
+        /// can use that window to spread their hits, so time is shared out in proportion to the distance each one needs.
+        /// The movement each hit still requires is then checked against a human cursor speed.
+        /// </summary>
+        internal static void CalculateRelaxTiming(IReadOnlyList<DifficultyHitObject> objects)
+        {
+            int count = objects.Count;
+            if (count == 0)
+                return;
+
+            var first = (OsuDifficultyHitObject)objects[0];
+            double[] time = new double[count + 1];
+            double[] hit = new double[count + 1];
+            double[] earliest = new double[count + 1];
+            double[] latest = new double[count + 1];
+            double[] movement = new double[count + 2];
+            bool[] free = new bool[count + 1];
+
+            time[0] = first.StartTime - first.DeltaTime;
+            earliest[0] = time[0] - OsuModRelax.RELAX_LENIENCY / first.ClockRate;
+            latest[0] = time[0] + first.HitWindowGreat / 2;
+
+            for (int k = 1; k <= count; k++)
+            {
+                var current = (OsuDifficultyHitObject)objects[k - 1];
+                time[k] = current.StartTime;
+                bool spinner = current.BaseObject is Spinner;
+                earliest[k] = spinner ? time[k] : time[k] - OsuModRelax.RELAX_LENIENCY / current.ClockRate;
+                latest[k] = spinner ? time[k] : time[k] + current.HitWindowGreat / 2;
+                movement[k] = current.requiredMovement();
+            }
+
+            if (first.LastObject is Spinner)
+                earliest[0] = latest[0] = time[0];
+
+            bool any = false;
+
+            for (int k = 0; k <= count; k++)
+            {
+                hit[k] = time[k];
+                free[k] = latest[k] > earliest[k]
+                          && ((k > 0 && time[k] - time[k - 1] < MIN_DELTA_TIME) || (k < count && time[k + 1] - time[k] < MIN_DELTA_TIME));
+                any |= free[k];
+            }
+
+            if (!any)
+                return;
+
+            for (int iteration = 0; iteration < 64; iteration++)
+            {
+                bool forward = iteration % 2 == 0;
+
+                for (int j = 0; j <= count; j++)
+                {
+                    int k = forward ? j : count - j;
+                    if (!free[k])
+                        continue;
+
+                    double lower = k > 0 ? Math.Max(earliest[k], hit[k - 1]) : earliest[k];
+                    double upper = k < count ? Math.Min(latest[k], hit[k + 1]) : latest[k];
+                    if (lower > upper)
+                        continue;
+
+                    double target;
+
+                    if (k == 0)
+                        target = lower;
+                    else if (k == count)
+                        target = upper;
+                    else
+                    {
+                        double into = movement[k], outOf = movement[k + 1];
+                        double share = into + outOf > 0 ? into / (into + outOf) : 0.5;
+                        target = hit[k - 1] + (hit[k + 1] - hit[k - 1]) * share;
+                    }
+
+                    hit[k] = Math.Clamp(target, lower, upper);
+                }
+            }
+
+            for (int k = 1; k <= count; k++)
+            {
+                if (!free[k] && !free[k - 1])
+                    continue;
+
+                var current = (OsuDifficultyHitObject)objects[k - 1];
+                current.RelaxGap = Math.Max(0, hit[k] - hit[k - 1]);
+                current.RelaxDeltaTime = Math.Max(current.RelaxGap, MIN_DELTA_TIME);
+            }
+        }
+
+        /// <summary>
+        /// Unavoidable cursor travel into this object in playfield pixels, from anywhere inside the last hit area.
+        /// </summary>
+        private double requiredMovement()
+        {
+            if (BaseObject is Spinner || LastObject is Spinner)
+                return 0;
+
+            double distance = LastObject is Slider ? LazyJumpDistance : JumpDistance;
+            return Math.Max(0, distance * BaseObject.Radius / NORMALISED_RADIUS - 2 * BaseObject.Radius);
         }
 
         public double OpacityAt(double time, bool hidden)
@@ -195,12 +439,66 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
             return 1.0 - DiffUtils.Pow(speedRatio, distanceFactor * (1 - windowRatio));
         }
 
+        /// <summary>
+        /// Estimates how much of this transition requires cursor movement with automatic tapping.
+        /// </summary>
+        internal double RelaxMovementFactor(bool includeSliders = true)
+        {
+            if (!includeSliders && LastObject is Slider)
+                return calculateRelaxMovement(false);
+
+            return (relaxMovement ??= calculateRelaxMovement(true));
+        }
+
+        private double calculateRelaxMovement(bool includeSliders)
+        {
+            if (BaseObject is Spinner || LastObject is Spinner || DeltaTime <= 0)
+                return 0;
+
+            // The cursor can start up to one radius along the path and stay there
+            // through every reversal if the rest fits inside the follow circle.
+            bool followSlider = includeSliders && LastObject is Slider slider
+                                               && slider.Distance * NORMALISED_RADIUS > slider.Radius * (maximum_slider_radius + NORMALISED_RADIUS);
+            double travel = followSlider && Previous() is OsuDifficultyHitObject last ? last.TravelDistance : 0;
+            double jump = followSlider ? LazyJumpDistance : JumpDistance;
+
+            if (jump + travel == 0)
+                return 0;
+
+            // Two alternating centres can share a single hit point even if neither centre
+            // hits the other circle. Look back a few objects so a stream of overlapping
+            // circles that progresses across the playfield still receives full credit.
+            // Measure the excess in playfield pixels. Small CS radii alone should
+            // not make a tiny back-and-forth require a full-sized jump.
+            double diameter = 2 * BaseObject.Radius;
+            double fullSpacing = diameter + OsuHitObject.OBJECT_RADIUS;
+            double span = jump * BaseObject.Radius / NORMALISED_RADIUS;
+
+            for (int i = 0; i < 6 && span < fullSpacing; i++)
+            {
+                if (Previous(i) is not OsuDifficultyHitObject previous || previous.LastObject is Spinner)
+                    break;
+
+                double distance = (BaseObject.StackedPosition - previous.LastObject.StackedPosition).Length;
+                span = Math.Max(span, distance);
+            }
+
+            double jumpFactor = DiffUtils.Smootherstep(span, diameter, fullSpacing) * DiffUtils.Smootherstep(jump, 0, NORMALISED_RADIUS / 2.0);
+            double sliderFactor = DiffUtils.Smootherstep(travel, 0, NORMALISED_RADIUS);
+
+            // The time floor limits velocity but by itself still awards a full movement
+            // for every object packed into the same 25 ms interval.
+            double timeFactor = DiffUtils.Smootherstep(RelaxGap, 0, MIN_DELTA_TIME);
+            return Math.Max(jumpFactor, sliderFactor) * timeFactor;
+        }
+
         private void setDistances(double clockRate)
         {
             if (BaseObject is Slider currentSlider)
             {
                 // Bonus for repeat sliders until a better per nested object strain system can be achieved.
-                TravelDistance = LazyTravelDistance * Math.Max(1, DiffUtils.Pow(currentSlider.RepeatCount, 0.3));
+                double repeatBonus = Math.Max(1, DiffUtils.Pow(currentSlider.RepeatCount, 0.3));
+                TravelDistance = Math.Min(LazyTravelDistance * repeatBonus, maximum_slider_velocity * LazyTravelTime / clockRate);
                 TravelTime = Math.Max(LazyTravelTime / clockRate, MIN_DELTA_TIME);
             }
 
@@ -222,7 +520,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
             LazyJumpDistance = (BaseObject.StackedPosition - lastCursorPosition).Length * scalingFactor;
             MinimumJumpDistance = LazyJumpDistance;
 
-            if (LastObject is Slider lastSlider && lastDifficultyObject != null)
+            if (LastObject is Slider && lastDifficultyObject != null)
             {
                 double lastTravelTime = Math.Max(lastDifficultyObject.LazyTravelTime / clockRate, MIN_DELTA_TIME);
                 MinimumJumpTime = Math.Max(AdjustedDeltaTime - lastTravelTime, MIN_DELTA_TIME);
@@ -249,7 +547,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
                 // Thus, the player is assumed to jump the minimum of these two distances in all cases.
                 //
 
-                float tailJumpDistance = Vector2.Subtract(lastSlider.TailCircle.StackedPosition, BaseObject.StackedPosition).Length * scalingFactor;
+                float tailJumpDistance = Vector2.Subtract(lastDifficultyObject.EndPosition, BaseObject.StackedPosition).Length * scalingFactor;
                 MinimumJumpDistance = Math.Max(0, Math.Min(LazyJumpDistance - (maximum_slider_radius - assumed_slider_radius), tailJumpDistance - maximum_slider_radius));
             }
 
@@ -270,30 +568,32 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
             }
         }
 
-        private void computeSliderCursorPosition()
+        private void computeSliderCursorPosition(OsuHitObject? next)
         {
             if (BaseObject is not Slider slider)
                 return;
 
-            if (LazyEndPosition != null)
+            // Only waive repeat travel inside a stationary sequence. The same cursor
+            // position must cover the entire path and both neighbouring heads.
+            if (slider.RepeatCount > 0 && LastObject is not Spinner && next is not null and not Spinner
+                && slider.Distance * NORMALISED_RADIUS <= slider.Radius * maximum_slider_radius
+                && (LastObject.StackedPosition - slider.StackedPosition).Length <= LastObject.Radius
+                && (next.StackedPosition - slider.StackedPosition).Length <= next.Radius)
+            {
+                LazyEndPosition = slider.StackedPosition;
                 return;
+            }
 
-            // TODO: This commented version is actually correct by the new lazer implementation, but intentionally held back from
-            // difficulty calculator to preserve known behaviour.
-            // double trackingEndTime = Math.Max(
-            //     // SliderTailCircle always occurs at the final end time of the slider, but the player only needs to hold until within a lenience before it.
-            //     slider.Duration + SliderEventGenerator.TAIL_LENIENCY,
-            //     // There's an edge case where one or more ticks/repeats fall within that leniency range.
-            //     // In such a case, the player needs to track until the final tick or repeat.
-            //     slider.NestedHitObjects.LastOrDefault(n => n is not SliderTailCircle)?.StartTime ?? double.MinValue
-            // );
-
-            double trackingEndTime = Math.Max(
-                slider.StartTime + slider.Duration + SliderEventGenerator.TAIL_LENIENCY,
-                slider.StartTime + slider.Duration / 2
-            );
+            EndPosition = clampToPlayfield(slider.StackedEndPosition);
 
             IList<HitObject> nestedObjects = slider.NestedHitObjects;
+
+            // A tail within the leniency window can be collected at the head. Otherwise
+            // preserve the usual midpoint estimate on playable short sliders. Don't
+            // extrapolate to a distant off-screen tail beyond the required tracking time.
+            double trackingEndTime = slider.EndTime + SliderEventGenerator.TAIL_LENIENCY;
+            if (nestedObjects.Count > 2 || (trackingEndTime > slider.StartTime && EndPosition == slider.StackedEndPosition))
+                trackingEndTime = Math.Max(trackingEndTime, slider.StartTime + slider.Duration / 2);
 
             SliderTick? lastRealTick = null;
 
@@ -307,13 +607,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
             {
                 trackingEndTime = lastRealTick.StartTime;
 
-                // When the last tick falls after the tracking end time, we need to re-sort the nested objects
-                // based on time. This creates a somewhat weird ordering which is counter to how a user would
-                // understand the slider, but allows a zero-diff with known diffcalc output.
-                //
-                // To reiterate, this is definitely not correct from a difficulty calculation perspective
-                // and should be revisited at a later date (likely by replacing this whole code with the commented
-                // version above).
+                // Preserve historical ordering when the last tick falls in the tail leniency window.
                 List<HitObject> reordered = nestedObjects.ToList();
 
                 reordered.Remove(lastRealTick);
@@ -322,7 +616,17 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
                 nestedObjects = reordered;
             }
 
-            LazyTravelTime = trackingEndTime - slider.StartTime;
+            // Overlapping sliders cannot each require a full traversal before the next head.
+            double nextStartTime = next?.StartTime ?? double.PositiveInfinity;
+            bool interrupted = TrackingInterrupted = nextStartTime < trackingEndTime;
+            LazyTravelTime = Math.Max(0, Math.Min(trackingEndTime, nextStartTime) - slider.StartTime);
+
+            if (LazyTravelTime == 0)
+            {
+                EndPosition = slider.StackedPosition;
+                LazyEndPosition = EndPosition;
+                return;
+            }
 
             double endTimeMin = LazyTravelTime / slider.SpanDuration;
             if (endTimeMin % 2 >= 1)
@@ -330,7 +634,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
             else
                 endTimeMin %= 1;
 
-            LazyEndPosition = slider.StackedPosition + slider.Path.PositionAt(endTimeMin); // temporary lazy end position until a real result can be derived.
+            LazyEndPosition = clampToPlayfield(slider.StackedPosition + slider.Path.PositionAt(endTimeMin));
 
             Vector2 currCursorPosition = slider.StackedPosition;
 
@@ -340,13 +644,16 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
             {
                 var currMovementObj = (OsuHitObject)nestedObjects[i];
 
-                Vector2 currMovement = Vector2.Subtract(currMovementObj.StackedPosition, currCursorPosition);
+                if (interrupted && currMovementObj.StartTime > nextStartTime)
+                    break;
+
+                Vector2 currMovement = Vector2.Subtract(clampToPlayfield(currMovementObj.StackedPosition), currCursorPosition);
                 double currMovementLength = scalingFactor * currMovement.Length;
 
                 // Amount of movement required so that the cursor position needs to be updated.
                 double requiredMovement = assumed_slider_radius;
 
-                if (i == nestedObjects.Count - 1)
+                if (!interrupted && i == nestedObjects.Count - 1)
                 {
                     // The end of a slider has special aim rules due to the relaxed time constraint on position.
                     // There is both a lazy end position as well as the actual end slider position. We assume the player takes the simpler movement.
@@ -372,10 +679,30 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
                     currMovementLength *= (currMovementLength - requiredMovement) / currMovementLength;
                     LazyTravelDistance += currMovementLength;
                 }
-
-                if (i == nestedObjects.Count - 1)
-                    LazyEndPosition = currCursorPosition;
             }
+
+            LazyEndPosition = currCursorPosition;
+
+            if (interrupted)
+                EndPosition = currCursorPosition;
+
+            // Use actual available time, not the 25 ms denominator floor. Constrain both
+            // the path and its endpoint so excess movement cannot leak into the next jump.
+            double distanceLimit = maximum_slider_velocity * LazyTravelTime / ClockRate;
+
+            if (LazyTravelDistance > distanceLimit)
+            {
+                LazyEndPosition = Vector2.Lerp(slider.StackedPosition, currCursorPosition, (float)(distanceLimit / LazyTravelDistance));
+                LazyTravelDistance = distanceLimit;
+                EndPosition = LazyEndPosition.Value;
+            }
+        }
+
+        private static Vector2 clampToPlayfield(Vector2 position)
+        {
+            // Leave room for the stack offset on objects along the edge.
+            var margin = new Vector2(OsuHitObject.OBJECT_RADIUS);
+            return Vector2.Clamp(position, -margin, OsuPlayfield.BASE_SIZE + margin);
         }
 
         private double calculateSliderAngle(OsuDifficultyHitObject lastDifficultyObject, Vector2 lastLastCursorPosition)
@@ -385,7 +712,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
             if (lastDifficultyObject.BaseObject is Slider prevSlider && lastDifficultyObject.TravelDistance > 0)
             {
                 OsuHitObject secondLastNestedObject = (OsuHitObject)prevSlider.NestedHitObjects[^2];
-                lastLastCursorPosition = secondLastNestedObject.StackedPosition;
+                lastLastCursorPosition = clampToPlayfield(secondLastNestedObject.StackedPosition);
             }
 
             return calculateAngle(BaseObject.StackedPosition, lastCursorPosition, lastLastCursorPosition);

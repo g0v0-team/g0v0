@@ -1,5 +1,5 @@
-// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
-// See the LICENCE-OSU file in the repository root for full licence text.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh> & GooGuTeam. Licensed under the MIT Licence.
+// See the LICENCE & LICENCE-OSU file in the repository root for full licence text.
 
 using System;
 using System.Collections.Generic;
@@ -21,17 +21,52 @@ namespace osu.Game.Rulesets.Osu.Difficulty
 {
     public class OsuDifficultyCalculator : DifficultyCalculator
     {
-        public override int Version => 20260706;
+        public override int Version => 20261214;
 
         public OsuDifficultyCalculator(IRulesetInfo ruleset, IWorkingBeatmap beatmap)
             : base(ruleset, beatmap)
         {
         }
 
+        protected override Mod CreatePlayableMod(Mod mod) =>
+            mod is OsuModDifficultyAdjust adjust ? CreateDifficultyAdjust(adjust) : base.CreatePlayableMod(mod);
+
+        // Extended limits remain available in gameplay. Use the same bounded copy for difficulty and pp.
+        internal static OsuModDifficultyAdjust CreateDifficultyAdjust(OsuModDifficultyAdjust source)
+        {
+            var adjust = (OsuModDifficultyAdjust)source.DeepClone();
+
+            if (adjust.CircleSize.Value is float cs)
+                adjust.CircleSize.Value = Math.Clamp(cs, 0, 10);
+            if (adjust.OverallDifficulty.Value is float od)
+                adjust.OverallDifficulty.Value = Math.Clamp(od, 0, 10);
+            if (adjust.ApproachRate.Value is float ar)
+                adjust.ApproachRate.Value = Math.Clamp(ar, 0, 11);
+
+            return adjust;
+        }
+
+        private List<DifficultyHitObject>? relaxObjects;
+
         protected override DifficultyAttributes CreateDifficultyAttributes(IBeatmap beatmap, Mod[] mods, Skill[] skills)
         {
-            var aim = skills.OfType<Aim>().Single(a => a.IncludeSliders);
-            var aimWithoutSliders = skills.OfType<Aim>().Single(a => !a.IncludeSliders);
+            var attributes = createAttributes(beatmap, mods, skills);
+
+            // CalculateTimed shares the source across prefixes. Solve a prefix only if
+            // its route is actually requested, without reading any later objects.
+            if (relaxObjects is { Count: > 0 } source && skills.OfType<Relax>().Any() && beatmap.HitObjects.Count > 1)
+            {
+                int length = beatmap.HitObjects.Count - 1;
+                attributes.PendingRelaxMotion = new Lazy<double[]>(() => RelaxRoute.Calculate(source.Take(length).Cast<OsuDifficultyHitObject>().ToArray()));
+            }
+
+            return attributes;
+        }
+
+        private OsuDifficultyAttributes createAttributes(IBeatmap beatmap, Mod[] mods, Skill[] skills)
+        {
+            var aim = skills.OfType<IAimSkill>().Single(a => a.IncludeSliders);
+            var aimWithoutSliders = skills.OfType<IAimSkill>().Single(a => !a.IncludeSliders);
             var speed = skills.OfType<Speed>().Single();
             var flashlight = skills.OfType<Flashlight>().SingleOrDefault();
             var reading = skills.OfType<Reading>().Single();
@@ -78,6 +113,10 @@ namespace osu.Game.Rulesets.Osu.Difficulty
             double sliderFactor = aimDifficultyValue > 0
                 ? aimNoSlidersRating / aimRating
                 : 1;
+
+            // Dropping a slider must never increase relax aim pp.
+            if (aim is Relax)
+                sliderFactor = Math.Min(1, sliderFactor);
 
             double speedRating = calculateDifficultyRating(speedDifficultyValue);
             double readingRating = calculateDifficultyRating(readingDifficultyValue);
@@ -161,13 +200,24 @@ namespace osu.Game.Rulesets.Osu.Difficulty
             List<DifficultyHitObject> objects = new List<DifficultyHitObject>(beatmap.HitObjects.Count);
 
             double clockRate = ModUtils.CalculateRateWithMods(mods);
+            bool relax = mods.Any(m => m is OsuModRelax);
 
             // The first jump is formed by the first two hitobjects of the map.
             // If the map has less than two OsuHitObjects, the enumerator will not return anything.
             for (int i = 1; i < beatmap.HitObjects.Count; i++)
             {
-                objects.Add(new OsuDifficultyHitObject(beatmap.HitObjects[i], beatmap.HitObjects[i - 1], clockRate, objects, objects.Count));
+                var next = i + 1 < beatmap.HitObjects.Count ? (OsuHitObject)beatmap.HitObjects[i + 1] : null;
+                var current = new OsuDifficultyHitObject(beatmap.HitObjects[i], beatmap.HitObjects[i - 1], clockRate, objects, objects.Count, next);
+                if (relax)
+                    current.CalculateRelaxOverlapFlow();
+
+                objects.Add(current);
             }
+
+            if (relax)
+                OsuDifficultyHitObject.CalculateRelaxTiming(objects);
+
+            relaxObjects = relax ? objects : null;
 
             return objects;
         }
@@ -176,8 +226,8 @@ namespace osu.Game.Rulesets.Osu.Difficulty
         {
             var skills = new List<Skill>
             {
-                new Aim(mods, true),
-                new Aim(mods, false),
+                CreateAimSkill(mods, true),
+                CreateAimSkill(mods, false),
                 new Speed(mods),
                 new Reading(mods)
             };
@@ -187,6 +237,8 @@ namespace osu.Game.Rulesets.Osu.Difficulty
 
             return skills.ToArray();
         }
+
+        private protected virtual Skill CreateAimSkill(Mod[] mods, bool includeSliders) => new Aim(mods, includeSliders);
 
         protected override Mod[] DifficultyAdjustmentMods => new Mod[]
         {

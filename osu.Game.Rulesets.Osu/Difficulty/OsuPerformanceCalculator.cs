@@ -1,11 +1,10 @@
-// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
-// See the LICENCE-OSU file in the repository root for full licence text.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh> & GooGuTeam. Licensed under the MIT Licence.
+// See the LICENCE & LICENCE-OSU file in the repository root for full licence text.
 
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
-using osu.Framework.Extensions.IEnumerableExtensions;
 using osu.Game.Beatmaps;
 using osu.Game.Rulesets.Difficulty;
 using osu.Game.Rulesets.Difficulty.Skills;
@@ -89,9 +88,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty
             countSliderTickMiss = score.Statistics.GetValueOrDefault(HitResult.LargeTickMiss);
             effectiveMissCount = countMiss;
 
-            var difficulty = new BeatmapDifficulty(score.Beatmap!.Difficulty);
-
-            mods.OfType<IApplicableToDifficulty>().ForEach(m => m.ApplyToDifficulty(difficulty));
+            var difficulty = GetModdedDifficulty(score, mods);
 
             clockRate = ModUtils.CalculateRateWithMods(mods);
 
@@ -102,7 +99,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty
             okHitWindow = hitWindows.WindowFor(HitResult.Ok) / clockRate;
             mehHitWindow = hitWindows.WindowFor(HitResult.Meh) / clockRate;
 
-            approachRate = calculateRateAdjustedApproachRate(difficulty.ApproachRate, clockRate);
+            approachRate = CalculateRateAdjustedApproachRate(difficulty.ApproachRate, clockRate);
             overallDifficulty = (79.5 - greatHitWindow) / 6;
             drainRate = difficulty.DrainRate;
 
@@ -542,10 +539,23 @@ namespace osu.Game.Rulesets.Osu.Difficulty
         private double calculateMissPenalty(double missCount, double difficultStrainCount) => 0.93 / (missCount / (4 * Math.Log(Math.Max(1, difficultStrainCount))) + 1);
         private double getComboScalingFactor(OsuDifficultyAttributes attributes) => attributes.MaxCombo <= 0 ? 1.0 : Math.Min(DiffUtils.Pow(scoreMaxCombo, 0.8) / DiffUtils.Pow(attributes.MaxCombo, 0.8), 1.0);
 
-        private double calculateRateAdjustedApproachRate(double approachRate, double clockRate)
+        internal static BeatmapDifficulty GetModdedDifficulty(IScoreInfo score, Mod[] mods)
+        {
+            var difficulty = new BeatmapDifficulty(score.Beatmap!.Difficulty);
+
+            foreach (var mod in mods.OfType<IApplicableToDifficulty>())
+            {
+                var applicable = mod is OsuModDifficultyAdjust adjust ? OsuDifficultyCalculator.CreateDifficultyAdjust(adjust) : mod;
+                applicable.ApplyToDifficulty(difficulty);
+            }
+
+            return difficulty;
+        }
+
+        internal static double CalculateRateAdjustedApproachRate(double approachRate, double clockRate)
         {
             double preempt = IBeatmapDifficultyInfo.DifficultyRange(approachRate, OsuHitObject.PREEMPT_MAX, OsuHitObject.PREEMPT_MID, OsuHitObject.PREEMPT_MIN) / clockRate;
-            return IBeatmapDifficultyInfo.InverseDifficultyRange(preempt, OsuHitObject.PREEMPT_MAX, OsuHitObject.PREEMPT_MID, OsuHitObject.PREEMPT_MIN);
+            return Math.Clamp(IBeatmapDifficultyInfo.InverseDifficultyRange(preempt, OsuHitObject.PREEMPT_RANGE), 0, 11);
         }
 
         private int totalHits => countGreat + countOk + countMeh + countMiss;

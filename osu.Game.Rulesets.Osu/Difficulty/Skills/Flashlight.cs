@@ -1,5 +1,5 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
-// See the LICENCE-OSU file in the repository root for full licence text.
+﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh> & GooGuTeam. Licensed under the MIT Licence.
+// See the LICENCE & LICENCE-OSU file in the repository root for full licence text.
 
 using System;
 using System.Linq;
@@ -65,7 +65,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
             }
 
             if (Mods.Any(m => m is OsuModRelax))
-                difficulty *= 0.7;
+                difficulty *= 0.7 * ((OsuDifficultyHitObject)current).RelaxMovementFactor();
 
             if (Mods.Any(m => m is OsuModAutopilot))
                 difficulty *= 0.4;

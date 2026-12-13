@@ -17,9 +17,17 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
     /// <summary>
     /// Represents the skill required to aim patterns when the Relax mod is enabled.
     /// </summary>
-    public class Relax : StrainSkill
+    public class Relax : StrainSkill, IAimSkill
     {
         public readonly bool IncludeSliders;
+
+        bool IAimSkill.IncludeSliders => IncludeSliders;
+
+        double IAimSkill.CountTopWeightedSliders(double difficultyValue) => Aim.CountTopWeightedSliders(sliderStrains, difficultyValue, DecayWeight);
+
+        // Decaying strain can persist through a stack. It cannot make more objects
+        // difficult than the number of transitions requiring movement.
+        double IAimSkill.CountTopWeightedStrains(double difficultyValue) => Math.Min(movementCount, CountTopWeightedStrains(difficultyValue));
 
         public Relax(Mod[] mods, bool includeSliders)
             : base(mods)
@@ -42,6 +50,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
         protected virtual double ReducedStrainBaseline => 0.75;
 
         private double currentStrain;
+        private double movementCount;
 
         private readonly List<double> sliderStrains = new List<double>();
 
@@ -53,8 +62,10 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
         {
             var osuCurrent = (OsuDifficultyHitObject)current;
 
+            double difficulty = RelaxAimEvaluator.EvaluateDifficultyOf(osuCurrent, IncludeSliders);
+            movementCount += osuCurrent.RelaxOverlapFlow.HasValue ? Math.Min(1, difficulty) : osuCurrent.RelaxMovementFactor(IncludeSliders);
             currentStrain *= strainDecay(osuCurrent.DeltaTime);
-            currentStrain += RelaxAimEvaluator.EvaluateDifficultyOf(osuCurrent, IncludeSliders) * skill_multiplier;
+            currentStrain += difficulty * skill_multiplier;
 
             if (current.BaseObject is Slider)
                 sliderStrains.Add(currentStrain);

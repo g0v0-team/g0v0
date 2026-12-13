@@ -1,5 +1,5 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
-// See the LICENCE-OSU file in the repository root for full licence text.
+﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh> & GooGuTeam. Licensed under the MIT Licence.
+// See the LICENCE & LICENCE-OSU file in the repository root for full licence text.
 
 using System;
 using System.Collections.Generic;
@@ -19,9 +19,11 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
     /// <summary>
     /// Represents the skill required to correctly aim at every object in the map with a uniform CircleSize and normalized distances.
     /// </summary>
-    public class Aim : VariableLengthStrainSkill
+    public class Aim : VariableLengthStrainSkill, IAimSkill
     {
         public readonly bool IncludeSliders;
+
+        bool IAimSkill.IncludeSliders => IncludeSliders;
 
         public Aim(Mod[] mods, bool includeSliders)
             : base(mods)
@@ -65,6 +67,9 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
             double flowDifficulty = FlowAimEvaluator.EvaluateDifficultyOf(current, IncludeSliders) * skill_multiplier_flow;
 
             double totalDifficulty = calculateTotalValue(snapDifficulty, agilityDifficulty, flowDifficulty);
+
+            if (Mods.Any(m => m is OsuModRelax))
+                totalDifficulty *= ((OsuDifficultyHitObject)current).RelaxMovementFactor(IncludeSliders);
 
             if (Mods.Any(m => m is OsuModMagnetised))
             {
@@ -143,18 +148,20 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
             return sliderStrains.Sum(strain => DiffUtils.Logistic(strain / maxSliderStrain, 0.5, 12.0));
         }
 
-        public double CountTopWeightedSliders(double difficultyValue)
+        public double CountTopWeightedSliders(double difficultyValue) => CountTopWeightedSliders(sliderStrains, difficultyValue, DecayWeight);
+
+        internal static double CountTopWeightedSliders(List<double> strains, double difficultyValue, double decayWeight)
         {
-            if (sliderStrains.Count == 0)
+            if (strains.Count == 0)
                 return 0;
 
-            double consistentTopStrain = difficultyValue * (1 - DecayWeight); // What would the top strain be if all strain values were identical
+            double consistentTopStrain = difficultyValue * (1 - decayWeight); // What would the top strain be if all strain values were identical
 
             if (consistentTopStrain == 0)
                 return 0;
 
             // Use a weighted sum of all strains. Constants are arbitrary and give nice values
-            return sliderStrains.Sum(s => DiffUtils.Logistic(s / consistentTopStrain, 0.88, 10, 1.1));
+            return strains.Sum(s => DiffUtils.Logistic(s / consistentTopStrain, 0.88, 10, 1.1));
         }
 
         public override double DifficultyValue()

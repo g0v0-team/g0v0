@@ -1,10 +1,12 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
-// See the LICENCE-OSU file in the repository root for full licence text.
+﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh> & GooGuTeam. Licensed under the MIT Licence.
+// See the LICENCE & LICENCE-OSU file in the repository root for full licence text.
 
+using System;
 using System.Collections.Generic;
 using Newtonsoft.Json;
 using osu.Game.Beatmaps;
 using osu.Game.Rulesets.Difficulty;
+using osu.Game.Rulesets.Osu.Difficulty.Preprocessing;
 using osu.Game.Rulesets.Osu.Objects;
 
 namespace osu.Game.Rulesets.Osu.Difficulty
@@ -105,6 +107,28 @@ namespace osu.Game.Rulesets.Osu.Difficulty
         /// </summary>
         public int SpinnerCount { get; set; }
 
+        private double[]? relaxMotionCurve;
+
+        /// <summary>
+        /// Miss-count / remaining motion pairs followed by the two sampled late-hit savings curves.
+        /// </summary>
+        [JsonProperty("relax_motion_curve", NullValueHandling = NullValueHandling.Ignore)]
+        public double[]? RelaxMotionCurve
+        {
+            get => PendingRelaxMotion?.Value ?? relaxMotionCurve;
+            set
+            {
+                PendingRelaxMotion = null;
+                relaxMotionCurve = value;
+            }
+        }
+
+        internal Lazy<double[]>? PendingRelaxMotion { private get; set; }
+
+        // Kept well clear of upstream attribute IDs.
+        private const int attrib_id_relax_motion_length = 2050;
+        private const int attrib_id_relax_motion_start = 2051;
+
         public override IEnumerable<(int attributeId, object value)> ToDatabaseAttributes()
         {
             foreach (var v in base.ToDatabaseAttributes())
@@ -130,6 +154,14 @@ namespace osu.Game.Rulesets.Osu.Difficulty
             yield return (ATTRIB_ID_LEGACY_SCORE_BASE_MULTIPLIER, LegacyScoreBaseMultiplier);
             yield return (ATTRIB_ID_MAXIMUM_LEGACY_COMBO_SCORE, MaximumLegacyComboScore);
             yield return (ATTRIB_ID_READING_DIFFICULT_NOTE_COUNT, ReadingDifficultNoteCount);
+
+            if (RelaxMotionCurve is { Length: > 0 } curve)
+            {
+                yield return (attrib_id_relax_motion_length, curve.Length);
+
+                for (int i = 0; i < curve.Length; i++)
+                    yield return (attrib_id_relax_motion_start + i, curve[i]);
+            }
         }
 
         public override void FromDatabaseAttributes(IReadOnlyDictionary<int, double> values, IBeatmapOnlineInfo onlineInfo)
@@ -155,6 +187,24 @@ namespace osu.Game.Rulesets.Osu.Difficulty
             LegacyScoreBaseMultiplier = values[ATTRIB_ID_LEGACY_SCORE_BASE_MULTIPLIER];
             MaximumLegacyComboScore = values[ATTRIB_ID_MAXIMUM_LEGACY_COMBO_SCORE];
             ReadingDifficultNoteCount = values[ATTRIB_ID_READING_DIFFICULT_NOTE_COUNT];
+
+            RelaxMotionCurve = null;
+
+            if (values.TryGetValue(attrib_id_relax_motion_length, out double length) &&
+                length is >= 4 + RelaxRoute.TIMING_SIZE and <= 2 * RelaxRoute.MAX_POINTS + RelaxRoute.TIMING_SIZE && length % 2 == 0)
+            {
+                double[] curve = new double[(int)length];
+
+                for (int i = 0; i < curve.Length; i++)
+                {
+                    if (!values.TryGetValue(attrib_id_relax_motion_start + i, out curve[i]))
+                        break;
+
+                    if (i == curve.Length - 1 && RelaxRoute.IsValid(curve))
+                        RelaxMotionCurve = curve;
+                }
+            }
+
             HitCircleCount = onlineInfo.CircleCount;
             SliderCount = onlineInfo.SliderCount;
             SpinnerCount = onlineInfo.SpinnerCount;
