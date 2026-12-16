@@ -206,6 +206,10 @@ namespace osu.Game.Rulesets.Osu.Difficulty
             // and give each the rate at its start. The ramp is incompatible with every other rate mod.
             var ramp = mods.OfType<ModTimeRamp>().FirstOrDefault();
 
+            // Freeze Frame lengthens the preempt of every object by the time since its combo started. Keep that apart,
+            // so the extra time on screen counts only towards reading and the approach rate stays the beatmap's.
+            double[]? freezeFrameExtensions = mods.Any(m => m is OsuModFreezeFrame) ? OsuModFreezeFrame.PreemptExtensions(beatmap) : null;
+
             // The first jump is formed by the first two hitobjects of the map.
             // If the map has less than two OsuHitObjects, the enumerator will not return anything.
             for (int i = 1; i < beatmap.HitObjects.Count; i++)
@@ -214,6 +218,9 @@ namespace osu.Game.Rulesets.Osu.Difficulty
                 var current = ramp == null
                     ? new OsuDifficultyHitObject(beatmap.HitObjects[i], beatmap.HitObjects[i - 1], clockRate, objects, objects.Count, next)
                     : new OsuDifficultyHitObject(beatmap.HitObjects[i], beatmap.HitObjects[i - 1], ramp.ApplyToRate(beatmap.HitObjects[i].StartTime), ramp.ToPlayTime, objects, objects.Count, next);
+                if (freezeFrameExtensions != null)
+                    current.FreezeFrameExtension = freezeFrameExtensions[i];
+
                 if (relax)
                     current.CalculateRelaxOverlapFlow();
 

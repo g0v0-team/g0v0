@@ -90,6 +90,18 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
         public double Preempt => Math.Clamp(BaseObject.TimePreempt / ClockRate, 300, OsuHitObject.PREEMPT_MAX);
 
         /// <summary>
+        /// How much longer than its approach this object stays on screen under <see cref="OsuModFreezeFrame"/>, in beatmap time.
+        /// Freeze Frame shows a whole combo when its first object appears, but every approach circle still closes at the beatmap's approach rate.
+        /// </summary>
+        public double FreezeFrameExtension { get; internal set; }
+
+        /// <summary>
+        /// Time (in ms) the approach circle takes to close, adjusted by clock rate.
+        /// Equal to <see cref="Preempt"/> except under <see cref="OsuModFreezeFrame"/>, which only lengthens the time the object is visible.
+        /// </summary>
+        public double ApproachPreempt => Math.Clamp((BaseObject.TimePreempt - FreezeFrameExtension) / ClockRate, 300, OsuHitObject.PREEMPT_MAX);
+
+        /// <summary>
         /// Normalised distance from the start position of the previous <see cref="OsuDifficultyHitObject"/> to the start position of this <see cref="OsuDifficultyHitObject"/>.
         /// </summary>
         public double JumpDistance { get; private set; }
@@ -467,8 +479,14 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
             return Math.Max(0, distance * BaseObject.Radius / NORMALISED_RADIUS - 2 * BaseObject.Radius);
         }
 
-        public double OpacityAt(double time, bool hidden)
+        /// <param name="time">The time to evaluate the opacity at.</param>
+        /// <param name="hidden">Whether the hidden mod fades the object out.</param>
+        /// <param name="freezeFrame">Whether to count the time <see cref="OsuModFreezeFrame"/> adds before the object's approach.
+        /// Only reading counts it, so that Freeze Frame changes no other skill.</param>
+        public double OpacityAt(double time, bool hidden, bool freezeFrame = true)
         {
+            double timePreempt = BaseObject.TimePreempt - (freezeFrame ? 0 : FreezeFrameExtension);
+
             if (time > BaseObject.StartTime)
             {
                 // Consider a hitobject as being invisible when its start time is passed.
@@ -477,16 +495,16 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
                 return 0.0;
             }
 
-            double fadeInStartTime = BaseObject.StartTime - BaseObject.TimePreempt;
+            double fadeInStartTime = BaseObject.StartTime - timePreempt;
 
             // Equal to `OsuHitObject.TimeFadeIn` minus any adjustments from the HD mod.
-            double fadeInDuration = 400 * Math.Min(1, BaseObject.TimePreempt / OsuHitObject.PREEMPT_MIN);
+            double fadeInDuration = 400 * Math.Min(1, timePreempt / OsuHitObject.PREEMPT_MIN);
 
             if (hidden)
             {
                 // Taken from OsuModHidden.
-                double fadeOutStartTime = BaseObject.StartTime - BaseObject.TimePreempt + BaseObject.TimeFadeIn;
-                double fadeOutDuration = BaseObject.TimePreempt * OsuModHidden.FADE_OUT_DURATION_MULTIPLIER;
+                double fadeOutStartTime = BaseObject.StartTime - timePreempt + BaseObject.TimeFadeIn;
+                double fadeOutDuration = timePreempt * OsuModHidden.FADE_OUT_DURATION_MULTIPLIER;
 
                 return Math.Min
                 (
