@@ -58,9 +58,12 @@ namespace osu.Game.Rulesets.Catch.Difficulty
 
             var difficulty = new BeatmapDifficulty(score.Beatmap!.Difficulty);
 
-            mods.OfType<IApplicableToDifficulty>().ForEach(m => m.ApplyToDifficulty(difficulty));
+            // Extended limits are rated at the normal limit, as in difficulty calculation.
+            mods.Select(m => m is ModDifficultyAdjust adjust ? adjust.CreateWithinNormalLimits() : m)
+                .OfType<IApplicableToDifficulty>().ForEach(m => m.ApplyToDifficulty(difficulty));
 
-            double clockRate = ModUtils.CalculateRateWithMods(mods);
+            // A ramp counts at the single rate that plays the beatmap in the same time.
+            double clockRate = ModUtils.CalculateEffectiveRateWithMods(mods);
 
             // this is the same as osu!, so there's potential to share the implementation... maybe
             double preempt = IBeatmapDifficultyInfo.DifficultyRange(difficulty.ApproachRate, 1800, 1200, 450) / clockRate;
