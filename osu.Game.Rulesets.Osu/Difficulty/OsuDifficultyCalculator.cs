@@ -202,12 +202,18 @@ namespace osu.Game.Rulesets.Osu.Difficulty
             double clockRate = ModUtils.CalculateRateWithMods(mods);
             bool relax = mods.Any(m => m is OsuModRelax);
 
+            // Wind Up and Wind Down change the rate over the beatmap. Time every object as it is played,
+            // and give each the rate at its start. The ramp is incompatible with every other rate mod.
+            var ramp = mods.OfType<ModTimeRamp>().FirstOrDefault();
+
             // The first jump is formed by the first two hitobjects of the map.
             // If the map has less than two OsuHitObjects, the enumerator will not return anything.
             for (int i = 1; i < beatmap.HitObjects.Count; i++)
             {
                 var next = i + 1 < beatmap.HitObjects.Count ? (OsuHitObject)beatmap.HitObjects[i + 1] : null;
-                var current = new OsuDifficultyHitObject(beatmap.HitObjects[i], beatmap.HitObjects[i - 1], clockRate, objects, objects.Count, next);
+                var current = ramp == null
+                    ? new OsuDifficultyHitObject(beatmap.HitObjects[i], beatmap.HitObjects[i - 1], clockRate, objects, objects.Count, next)
+                    : new OsuDifficultyHitObject(beatmap.HitObjects[i], beatmap.HitObjects[i - 1], ramp.ApplyToRate(beatmap.HitObjects[i].StartTime), ramp.ToPlayTime, objects, objects.Count, next);
                 if (relax)
                     current.CalculateRelaxOverlapFlow();
 

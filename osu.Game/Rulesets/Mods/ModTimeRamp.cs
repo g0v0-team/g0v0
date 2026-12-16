@@ -99,6 +99,40 @@ namespace osu.Game.Rulesets.Mods
             return rate * Math.Round(ramp, 2);
         }
 
+        /// <summary>
+        /// The elapsed real time at which the beatmap reaches <paramref name="time"/>, integrating 1 / rate
+        /// from time 0. Valid after <see cref="ApplyToBeatmap"/>. The per-frame rounding of the rate is ignored.
+        /// </summary>
+        public double ToPlayTime(double time)
+        {
+            double r0 = InitialRate.Value;
+            double r1 = FinalRate.Value;
+
+            if (time <= beginRampTime || finalRateTime <= beginRampTime)
+                return time / r0;
+
+            double ramp = Math.Min(time, finalRateTime);
+            double rampTime = r1 == r0
+                ? (ramp - beginRampTime) / r0
+                : (finalRateTime - beginRampTime) / (r1 - r0) * Math.Log((r0 + (r1 - r0) * (ramp - beginRampTime) / (finalRateTime - beginRampTime)) / r0);
+
+            return beginRampTime / r0 + rampTime + Math.Max(0, time - finalRateTime) / r1;
+        }
+
+        /// <summary>
+        /// The single rate that takes as long to play the beatmap from its first object to its last as this ramp does.
+        /// </summary>
+        public double EffectiveRate
+        {
+            get
+            {
+                double r0 = InitialRate.Value;
+                double r1 = FinalRate.Value;
+                double ramp = r1 == r0 ? 1 / r0 : Math.Log(r1 / r0) / (r1 - r0);
+                return 1 / (FINAL_RATE_PROGRESS * ramp + (1 - FINAL_RATE_PROGRESS) / r1);
+            }
+        }
+
         public virtual void Update(Playfield playfield)
         {
             applyRateAdjustment(playfield.Clock.CurrentTime);

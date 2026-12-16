@@ -232,8 +232,18 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
         }
 
         internal OsuDifficultyHitObject(HitObject hitObject, HitObject lastObject, double clockRate, List<DifficultyHitObject> objects, int index, OsuHitObject? next)
-            : base(hitObject, lastObject, clockRate, objects, index)
+            : this(hitObject, lastObject, clockRate, null, objects, index, next)
         {
+        }
+
+        /// <summary>
+        /// <paramref name="toPlayTime"/> times a beatmap played at a varying rate, with <paramref name="clockRate"/> the rate at this object.
+        /// </summary>
+        internal OsuDifficultyHitObject(HitObject hitObject, HitObject lastObject, double clockRate, Func<double, double>? toPlayTime, List<DifficultyHitObject> objects, int index, OsuHitObject? next)
+            : base(hitObject, lastObject, clockRate, toPlayTime, objects, index)
+        {
+            this.toPlayTime = toPlayTime;
+
             // Capped to 25ms to prevent difficulty calculation breaking from simultaneous objects.
             AdjustedDeltaTime = Math.Max(DeltaTime, MIN_DELTA_TIME);
             LastObjectEndDeltaTime = Previous() is DifficultyHitObject last ? Math.Max(StartTime - last.EndTime, MIN_DELTA_TIME) : AdjustedDeltaTime;
@@ -244,6 +254,13 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
             computeSliderCursorPosition(next);
             setDistances(clockRate);
         }
+
+        private readonly Func<double, double>? toPlayTime;
+
+        /// <summary>
+        /// The elapsed real time at which the beatmap reaches <paramref name="time"/>.
+        /// </summary>
+        internal double ToPlayTime(double time) => toPlayTime?.Invoke(time) ?? time / ClockRate;
 
         // Called in object order during preprocessing. Keep the first pair of the
         // moving run so even a very slow drift can eventually leave its hit area.

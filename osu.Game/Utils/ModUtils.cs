@@ -296,6 +296,20 @@ namespace osu.Game.Utils
         }
 
         /// <summary>
+        /// Like <see cref="CalculateRateWithMods"/>, but a <see cref="ModTimeRamp"/> contributes the rate that takes as long
+        /// to play the beatmap as the whole ramp, rather than its rate at time 0.
+        /// </summary>
+        public static double CalculateEffectiveRateWithMods(IEnumerable<Mod> mods)
+        {
+            double rate = 1;
+
+            foreach (var mod in mods.OfType<IApplicableToRate>())
+                rate = mod is ModTimeRamp ramp ? rate * ramp.EffectiveRate : mod.ApplyToRate(0, rate);
+
+            return rate;
+        }
+
+        /// <summary>
         /// Determines whether a given mod is valid on a playlist item.
         /// </summary>
         /// <param name="mod">The mod to test.</param>

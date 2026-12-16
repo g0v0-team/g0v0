@@ -44,7 +44,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
                 // Spinners separate independent routes. Keeping them costs nothing.
                 radius[i] = head is Spinner ? 0 : head.Radius;
                 var obj = objects[Math.Max(0, i - 1)];
-                double start = head.StartTime / obj.ClockRate;
+                double start = obj.ToPlayTime(head.StartTime);
                 time[i] = i == 0 ? start : Math.Max(start, time[i - 1] + 0.001);
                 early[i] = Math.Min(OsuModRelax.RELAX_LENIENCY / obj.ClockRate, i == 0 ? double.PositiveInfinity : time[i] - time[i - 1]);
                 late[i] = obj.HitWindowGreat / 2;

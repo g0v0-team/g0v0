@@ -116,7 +116,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty
 
             var difficulty = OsuPerformanceCalculator.GetModdedDifficulty(score, mods);
 
-            clockRate = ModUtils.CalculateRateWithMods(mods);
+            clockRate = ModUtils.CalculateEffectiveRateWithMods(mods);
 
             HitWindows hitWindows = new OsuHitWindows();
             hitWindows.SetDifficulty(difficulty.OverallDifficulty);
