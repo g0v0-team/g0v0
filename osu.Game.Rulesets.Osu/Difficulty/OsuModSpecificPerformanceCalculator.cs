@@ -280,8 +280,8 @@ namespace osu.Game.Rulesets.Osu.Difficulty
             // It is important to consider accuracy difficulty when scaling with accuracy.
             aimValue *= 0.98 + Math.Pow(Math.Max(0.0, overallDifficulty), 2) / 2500.0;
             // R* Bonus normal clock rate scores
-            if (isRelax && clockRate <= 1.0)
-                aimValue *= 1.20;
+            if (isRelax)
+                aimValue *= relaxClockRateBonus(clockRate);
 
             return aimValue;
         }
@@ -322,6 +322,14 @@ namespace osu.Game.Rulesets.Osu.Difficulty
             return speedValue;
         }
 
+        // The bonus for normal clock rates fades out across the usual speed-up rates instead of
+        // ending at exactly 1, where a rate of 1.01 used to lose more than it gained in difficulty.
+        private static double relaxClockRateBonus(double clockRate) =>
+            1 + relax_clock_rate_bonus * (1 - DiffUtils.Smootherstep(clockRate, 1, relax_clock_rate_bonus_end));
+
+        private const double relax_clock_rate_bonus = 0.2;
+        private const double relax_clock_rate_bonus_end = 1.5;
+
         // Calibrated on SS. Use the unpenalised aim as the reference so a miss or slider
         // break cannot increase the multiplier. The entire bonus follows aim penalties.
         private double relaxAimScale(OsuDifficultyAttributes attributes, double baseAim, int moving)
@@ -333,10 +341,21 @@ namespace osu.Game.Rulesets.Osu.Difficulty
             double movement = DiffUtils.Smootherstep(attributes.AimDifficulty, 0, 0.5)
                               * DiffUtils.Smootherstep(attributes.AimDifficultStrainCount / targets, 0, 0.05);
             double length = DiffUtils.Pow(moving / 1000.0, moving < 1000 ? 0.3 : 0.1);
-            double reference = baseAim * (clockRate <= 1 ? 1.2 : 1);
+            double reference = baseAim * relaxClockRateBonus(clockRate);
             double ratio = 205 * Math.Exp(0.415 * (overallDifficulty - 10)) * length / reference;
-            return 1 + movement * Math.Min(24, 0.87 * DiffUtils.Pow(ratio, 1.05));
+            double bonus = 0.87 * DiffUtils.Pow(ratio, 1.05);
+
+            // Relax taps by itself, so a great is lost only by arriving late, and arriving late takes a move
+            // near the limit of the player's speed. The timing bonus is therefore bounded by a multiple of the
+            // aim it follows, smoothly, instead of the former cap of 24 times aim that let easy maps at a high
+            // overall difficulty earn nearly the full bonus.
+            return 1 + movement * bonus / (1 + bonus / relax_timing_aim_limit);
         }
+
+        /// <summary>
+        /// The most the Relax timing bonus can add, as a multiple of the aim value it scales.
+        /// </summary>
+        private const double relax_timing_aim_limit = 2;
 
         private double computeAccuracyValue(OsuDifficultyAttributes attributes)
         {

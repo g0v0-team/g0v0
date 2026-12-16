@@ -69,7 +69,10 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
             var osuCurrent = (OsuDifficultyHitObject)current;
 
             double difficulty = RelaxAimEvaluator.EvaluateDifficultyOf(osuCurrent, IncludeSliders);
-            movementCount += osuCurrent.RelaxOverlapFlow.HasValue ? Math.Min(1, difficulty) : osuCurrent.RelaxMovementFactor(IncludeSliders);
+            double jumpMovement = osuCurrent.RelaxMovementFactor(IncludeSliders);
+            movementCount += osuCurrent.RelaxOverlapFlow.HasValue
+                ? jumpMovement + (Math.Min(1, difficulty) - jumpMovement) * osuCurrent.RelaxOverlapFlowWeight
+                : jumpMovement;
             currentStrain *= strainDecay(osuCurrent.DeltaTime);
             currentStrain += difficulty * skill_multiplier;
 

@@ -26,10 +26,11 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators
 
             // Compare following the moving intersection with jumping directly
             // between centres. The latter must use the original circle size.
-            double movement = current.RelaxOverlapFlow.HasValue
+            double movement = current.RelaxMovementFactor(withSliderTravelDistance);
+            double trackingMovement = current.RelaxOverlapFlow.HasValue
                 ? DiffUtils.Smootherstep(current.RelaxGap, 0, OsuDifficultyHitObject.MIN_DELTA_TIME)
-                : current.RelaxMovementFactor(withSliderTravelDistance);
-            if (movement == 0)
+                : 0;
+            if (movement == 0 && trackingMovement == 0)
                 return 0;
 
             const int radius = OsuDifficultyHitObject.NORMALISED_RADIUS;
@@ -155,8 +156,12 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators
 
             // Tracking pays for the drift. Blend back to full jumps as the
             // unavoidable gap between the two tracks grows.
-            double tracking = Math.Min(jump, flow);
-            return tracking + (jump - tracking) * current.RelaxSeparationFactor;
+            double trackedJump = aimStrain * trackingMovement;
+            double tracking = Math.Min(trackedJump, flow);
+            double followed = tracking + (trackedJump - tracking) * current.RelaxSeparationFactor;
+
+            // And as the drift itself grows to the size of a circle.
+            return jump + (followed - jump) * current.RelaxOverlapFlowWeight;
         }
 
         private static double calcWideAngleBonus(double angle) => DiffUtils.Smoothstep(angle, double.DegreesToRadians(40), double.DegreesToRadians(140));

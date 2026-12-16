@@ -62,6 +62,12 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
 
         internal double? RelaxOverlapFlow { get; private set; }
 
+        /// <summary>
+        /// How much of this transition follows <see cref="RelaxOverlapFlow"/> rather than an ordinary jump.
+        /// It falls smoothly as the drift between pairs grows past the circle radius, where the two models meet.
+        /// </summary>
+        internal double RelaxOverlapFlowWeight { get; private set; }
+
         internal double RelaxSeparationFactor { get; private set; }
 
         protected new OsuHitObject BaseObject => (OsuHitObject)base.BaseObject;
@@ -253,7 +259,9 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
             Vector2 drift = (da + db) / 2;
             double radius = BaseObject.Radius;
 
-            if (drift.Length == 0 || drift.Length > radius || (da - db).Length > drift.Length)
+            // Blend into ordinary jumps across the radius instead of switching at it, where
+            // half a pixel of spacing used to multiply the aim of a stream several times.
+            if (drift.Length == 0 || drift.Length >= overlap_flow_drift_end * radius || (da - db).Length > drift.Length)
                 return;
 
             // Remove the translation between A' and B'. Otherwise the two alternating
@@ -279,10 +287,14 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
             RelaxSeparationFactor = DiffUtils.Smootherstep(spacing - 2 * radius, 0, OsuHitObject.OBJECT_RADIUS);
             double cost = trackingCost(drift, separation, spacing, radius);
             double velocity = cost * NORMALISED_RADIUS / Math.Max(MIN_DELTA_TIME, elapsed / 2);
+            RelaxOverlapFlowWeight = 1 - DiffUtils.Smootherstep(drift.Length, overlap_flow_drift_start * radius, overlap_flow_drift_end * radius);
             RelaxOverlapFlow = DiffUtils.Pow(0.8 * velocity, 1.45)
                                * DiffUtils.Smootherstep(span - 2 * radius, 0, radius)
                                * DiffUtils.Smootherstep(elapsed, 0, 2 * MIN_DELTA_TIME);
         }
+
+        private const double overlap_flow_drift_start = 0.5;
+        private const double overlap_flow_drift_end = 1.5;
 
         private static double trackingCost(Vector2 drift, Vector2 separation, double spacing, double radius)
         {
