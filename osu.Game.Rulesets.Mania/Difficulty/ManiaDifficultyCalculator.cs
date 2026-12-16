@@ -12,7 +12,6 @@ using osu.Game.Rulesets.Difficulty.Skills;
 using osu.Game.Rulesets.Mania.Beatmaps;
 using osu.Game.Rulesets.Mania.Difficulty.Preprocessing;
 using osu.Game.Rulesets.Mania.Difficulty.Skills;
-using osu.Game.Rulesets.Mania.MathUtils;
 using osu.Game.Rulesets.Mania.Mods;
 using osu.Game.Rulesets.Mania.Objects;
 using osu.Game.Rulesets.Mania.Scoring;
@@ -25,11 +24,9 @@ namespace osu.Game.Rulesets.Mania.Difficulty
 {
     public class ManiaDifficultyCalculator : DifficultyCalculator
     {
-        private const double difficulty_multiplier = 0.018;
-
         private readonly bool isForCurrentRuleset;
 
-        public override int Version => 20241007;
+        public override int Version => 20261216;
 
         public ManiaDifficultyCalculator(IRulesetInfo ruleset, IWorkingBeatmap beatmap)
             : base(ruleset, beatmap)
@@ -42,12 +39,14 @@ namespace osu.Game.Rulesets.Mania.Difficulty
             if (beatmap.HitObjects.Count == 0)
                 return new ManiaDifficultyAttributes { Mods = mods };
 
-            HitWindows hitWindows = new ManiaHitWindows();
-            hitWindows.SetDifficulty(beatmap.Difficulty.OverallDifficulty);
+            var sunny = skills.OfType<SunnySkill>().Single();
 
             ManiaDifficultyAttributes attributes = new ManiaDifficultyAttributes
             {
-                StarRating = skills.OfType<Strain>().Single().DifficultyValue() * difficulty_multiplier,
+                StarRating = sunny.DifficultyValue(),
+                Variety = sunny.VarietyValue(),
+                AccScalar = sunny.AccScalarValue(),
+                TotalNotes = beatmap.HitObjects.Count,
                 Mods = mods,
                 MaxCombo = beatmap.HitObjects.Sum(maxComboForObject),
             };
@@ -63,6 +62,9 @@ namespace osu.Game.Rulesets.Mania.Difficulty
             return 1;
         }
 
+        protected override Mod CreatePlayableMod(Mod mod) =>
+            mod is ModDifficultyAdjust adjust ? adjust.CreateWithinNormalLimits() : base.CreatePlayableMod(mod);
+
         protected override IEnumerable<DifficultyHitObject> CreateDifficultyHitObjects(IBeatmap beatmap, Mod[] mods)
         {
             var sortedObjects = beatmap.HitObjects.ToArray();
@@ -70,7 +72,11 @@ namespace osu.Game.Rulesets.Mania.Difficulty
 
             double clockRate = ModUtils.CalculateRateWithMods(mods);
 
-            LegacySortHelper<HitObject>.Sort(sortedObjects, Comparer<HitObject>.Create((a, b) => (int)Math.Round(a.StartTime) - (int)Math.Round(b.StartTime)));
+            // Wind Up and Wind Down change the rate over the beatmap. Time every object as it is played.
+            var ramp = mods.OfType<ModTimeRamp>().FirstOrDefault();
+
+            // The Sunny rework reads notes by time, then column.
+            sortedObjects = sortedObjects.OrderBy(h => h.StartTime).ThenBy(h => ((ManiaHitObject)h).Column).ToArray();
 
             List<DifficultyHitObject> objects = new List<DifficultyHitObject>(beatmap.HitObjects.Count);
             List<DifficultyHitObject>[] perColumnObjects = new List<DifficultyHitObject>[totalColumns];
@@ -78,9 +84,16 @@ namespace osu.Game.Rulesets.Mania.Difficulty
             for (int column = 0; column < totalColumns; column++)
                 perColumnObjects[column] = new List<DifficultyHitObject>();
 
-            for (int i = 1; i < sortedObjects.Length; i++)
+            // Every note counts, the first one included, which is its own previous object.
+            for (int i = 0; i < sortedObjects.Length; i++)
             {
-                var currentObject = new ManiaDifficultyHitObject(sortedObjects[i], sortedObjects[i - 1], clockRate, objects, perColumnObjects, objects.Count);
+                var current = sortedObjects[i];
+                var last = sortedObjects[Math.Max(0, i - 1)];
+
+                var currentObject = ramp == null
+                    ? new ManiaDifficultyHitObject(current, last, clockRate, objects, perColumnObjects, objects.Count)
+                    : new ManiaDifficultyHitObject(current, last, ramp.ApplyToRate(current.StartTime), ramp.ToPlayTime, objects, perColumnObjects, objects.Count);
+
                 objects.Add(currentObject);
                 perColumnObjects[currentObject.Column].Add(currentObject);
             }
@@ -93,8 +106,31 @@ namespace osu.Game.Rulesets.Mania.Difficulty
 
         protected override Skill[] CreateSkills(IBeatmap beatmap, Mod[] mods) => new Skill[]
         {
-            new Strain(mods, ((ManiaBeatmap)Beatmap).TotalColumns)
+            new SunnySkill(mods, ((ManiaBeatmap)beatmap).TotalColumns, beatmap.HitObjects.Count, greatHitWindow(beatmap, mods), mods.Any(m => m is ModClassic))
         };
+
+        /// <summary>
+        /// The great hit window in real time, as the first note is judged with every mod applied.
+        /// Hit windows are in map time: rate mods widen them there so that they stay the same in real time,
+        /// and ramps leave them as they are, so dividing by the rate gives the window the player has.
+        /// </summary>
+        private static double greatHitWindow(IBeatmap beatmap, Mod[] mods)
+            => greatHitWindowInMapTime(beatmap) / ModUtils.CalculateEffectiveRateWithMods(mods);
+
+        private static double greatHitWindowInMapTime(IBeatmap beatmap)
+        {
+            foreach (var hitObject in beatmap.HitObjects)
+            {
+                var windows = hitObject is HoldNote hold ? hold.Head.HitWindows : hitObject.HitWindows;
+
+                if (windows is ManiaHitWindows)
+                    return windows.WindowFor(HitResult.Great);
+            }
+
+            var fallback = new ManiaHitWindows();
+            fallback.SetDifficulty(beatmap.Difficulty.OverallDifficulty);
+            return fallback.WindowFor(HitResult.Great);
+        }
 
         protected override Mod[] DifficultyAdjustmentMods
         {
