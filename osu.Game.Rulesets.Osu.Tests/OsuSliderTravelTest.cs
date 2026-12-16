@@ -64,12 +64,25 @@ namespace osu.Game.Rulesets.Osu.Tests
         [Test]
         public void TestShortInBoundsSliderPreservesMidpoint()
         {
-            var slider = createSlider(209, 530);
+            // Classic slider judgement checks the tail no earlier than halfway, as stable does.
+            var slider = createSlider(209, 530, classic: true);
             var current = new OsuDifficultyHitObject(slider, new HitCircle(), 1, new List<DifficultyHitObject>(), 0);
 
             Assert.That(slider.Duration, Is.InRange(55, 56));
             Assert.That(current.LazyTravelTime, Is.EqualTo(slider.Duration / 2).Within(0.001));
             Assert.That(current.TravelDistance, Is.EqualTo(104.5 * OsuDifficultyHitObject.NORMALISED_RADIUS / slider.Radius - 90).Within(0.001));
+        }
+
+        [Test]
+        public void TestShortSliderTrackedToLazerTail()
+        {
+            // Lazer judges the tail from the first tracked frame after its leniency point.
+            var slider = createSlider(209, 530);
+            var current = new OsuDifficultyHitObject(slider, new HitCircle(), 1, new List<DifficultyHitObject>(), 0);
+
+            Assert.That(current.LazyTravelTime, Is.EqualTo(slider.Duration + SliderEventGenerator.TAIL_LENIENCY).Within(0.001));
+            Assert.That(current.TravelDistance, Is.LessThan(104.5 * OsuDifficultyHitObject.NORMALISED_RADIUS / slider.Radius - 90));
+            Assert.That(current.RelaxSliderStationary, Is.True);
         }
 
         [TestCase(80, 0, 0, false)]
@@ -88,15 +101,17 @@ namespace osu.Game.Rulesets.Osu.Tests
             Assert.That(current.TravelDistance > 0, Is.EqualTo(requiresTravel));
         }
 
-        // 6 px/ms: the tail is judged halfway, 120 px out, within one radius plus the follow area.
-        [TestCase(240, 1000 / 3.0, true)]
+        // 6 px/ms with classic judgement: the tail is judged halfway, 120 px out, within one radius plus the follow area.
+        [TestCase(240, 1000 / 3.0, true, true)]
         // The same speed judged 200 px out has to be followed.
-        [TestCase(400, 1000 / 3.0, false)]
+        [TestCase(400, 1000 / 3.0, true, false)]
+        // Without classic judgement the tail is judged 36 ms before its end, still 184 px out.
+        [TestCase(400, 1000 / 3.0, false, false)]
         // A slow slider is judged near its end.
-        [TestCase(220, 4000, false)]
-        public void TestRelaxStationarySlider(int length, double beatLength, bool stationary)
+        [TestCase(220, 4000, false, false)]
+        public void TestRelaxStationarySlider(int length, double beatLength, bool classic, bool stationary)
         {
-            var slider = createSlider(length, beatLength);
+            var slider = createSlider(length, beatLength, classic: classic);
             var current = new OsuDifficultyHitObject(slider, new HitCircle(), 1, new List<DifficultyHitObject>(), 0);
 
             Assert.That(current.TravelDistance, Is.Positive);
@@ -119,7 +134,7 @@ namespace osu.Game.Rulesets.Osu.Tests
             Assert.That(current.RelaxSliderStationary, Is.True);
         }
 
-        private static Slider createSlider(int length, double beatLength, int repeats = 0, Vector2[]? path = null, double velocity = 10, bool ticks = false)
+        private static Slider createSlider(int length, double beatLength, int repeats = 0, Vector2[]? path = null, double velocity = 10, bool ticks = false, bool classic = false)
         {
             var points = new ControlPointInfo();
             points.Add(0, new TimingControlPoint { BeatLength = beatLength });
@@ -130,6 +145,7 @@ namespace osu.Game.Rulesets.Osu.Tests
                 SliderVelocityMultiplier = velocity,
                 GenerateTicks = ticks,
                 RepeatCount = repeats,
+                ClassicSliderJudgement = classic,
             };
             slider.ApplyDefaults(points, difficulty);
             return slider;

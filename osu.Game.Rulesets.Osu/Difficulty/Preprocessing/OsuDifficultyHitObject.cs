@@ -657,12 +657,20 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
 
             IList<HitObject> nestedObjects = slider.NestedHitObjects;
 
-            // A tail within the leniency window can be collected at the head. Otherwise
-            // preserve the usual midpoint estimate on playable short sliders. Don't
-            // extrapolate to a distant off-screen tail beyond the required tracking time.
+            // A tail within the leniency window can be collected at the head. Lazer judges the
+            // tail from the first tracked frame after its leniency point, once every tick and
+            // repeat has been judged, so a short slider needs no tracking past that point.
+            // Only classic slider judgement waits for the midpoint as stable does. Even then,
+            // don't extrapolate to a distant off-screen tail beyond the required tracking time.
             double trackingEndTime = slider.EndTime + SliderEventGenerator.TAIL_LENIENCY;
-            if (nestedObjects.Count > 2 || (trackingEndTime > slider.StartTime && EndPosition == slider.StackedEndPosition))
+            if (slider.ClassicSliderJudgement && (nestedObjects.Count > 2 || (trackingEndTime > slider.StartTime && EndPosition == slider.StackedEndPosition)))
                 trackingEndTime = Math.Max(trackingEndTime, slider.StartTime + slider.Duration / 2);
+
+            foreach (var hitobject in nestedObjects)
+            {
+                if (hitobject is SliderRepeat repeat)
+                    trackingEndTime = Math.Max(trackingEndTime, repeat.StartTime);
+            }
 
             SliderTick? lastRealTick = null;
 
