@@ -1,6 +1,7 @@
 // Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE-OSU file in the repository root for full licence text.
 
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using osu.Game.Beatmaps.ControlPoints;
@@ -76,7 +77,22 @@ namespace osu.Game.Rulesets.Taiko.Difficulty.Preprocessing
                                         List<TaikoDifficultyHitObject> noteObjects, int index,
                                         ControlPointInfo controlPointInfo,
                                         double globalSliderVelocity)
-            : base(hitObject, lastObject, clockRate, objects, index)
+            : this(hitObject, lastObject, clockRate, null, objects, centreHitObjects, rimHitObjects, noteObjects, index, controlPointInfo, globalSliderVelocity)
+        {
+        }
+
+        /// <summary>
+        /// Creates a new difficulty hit object for a beatmap played at a varying rate, where <paramref name="toPlayTime"/> gives the
+        /// elapsed real time at which the beatmap reaches a time and <paramref name="clockRate"/> is the rate at this object.
+        /// </summary>
+        public TaikoDifficultyHitObject(HitObject hitObject, HitObject lastObject, double clockRate, Func<double, double>? toPlayTime,
+                                        List<DifficultyHitObject> objects,
+                                        List<TaikoDifficultyHitObject> centreHitObjects,
+                                        List<TaikoDifficultyHitObject> rimHitObjects,
+                                        List<TaikoDifficultyHitObject> noteObjects, int index,
+                                        ControlPointInfo controlPointInfo,
+                                        double globalSliderVelocity)
+            : base(hitObject, lastObject, clockRate, toPlayTime, objects, index)
         {
             noteDifficultyHitObjects = noteObjects;
 
@@ -104,8 +120,9 @@ namespace osu.Game.Rulesets.Taiko.Difficulty.Preprocessing
                 noteObjects.Add(this);
             }
 
-            // Using `hitObject.StartTime` causes floating point error differences
-            double normalisedStartTime = StartTime * clockRate;
+            // Using `hitObject.StartTime` causes floating point error differences.
+            // At a varying rate the start time is no longer the beatmap time divided by one rate, so use the beatmap time.
+            double normalisedStartTime = toPlayTime == null ? StartTime * clockRate : hitObject.StartTime;
 
             // Retrieve the timing point at the note's start time
             TimingControlPoint currentControlPoint = controlPointInfo.TimingPointAt(normalisedStartTime);

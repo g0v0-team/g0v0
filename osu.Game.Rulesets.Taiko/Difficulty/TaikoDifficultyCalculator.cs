@@ -33,7 +33,7 @@ namespace osu.Game.Rulesets.Taiko.Difficulty
         private bool isRelax;
         private bool isConvert;
 
-        public override int Version => 20260706;
+        public override int Version => 20261216;
 
         public TaikoDifficultyCalculator(IRulesetInfo ruleset, IWorkingBeatmap beatmap)
             : base(ruleset, beatmap)
@@ -63,6 +63,10 @@ namespace osu.Game.Rulesets.Taiko.Difficulty
             new TaikoModHardRock(),
         };
 
+        // Extended limits remain available in gameplay. Rate them at the normal limit, for difficulty and pp alike.
+        protected override Mod CreatePlayableMod(Mod mod) =>
+            mod is ModDifficultyAdjust adjust ? adjust.CreateWithinNormalLimits() : base.CreatePlayableMod(mod);
+
         protected override IEnumerable<DifficultyHitObject> CreateDifficultyHitObjects(IBeatmap beatmap, Mod[] mods)
         {
             var difficultyHitObjects = new List<DifficultyHitObject>();
@@ -72,13 +76,18 @@ namespace osu.Game.Rulesets.Taiko.Difficulty
 
             double clockRate = ModUtils.CalculateRateWithMods(mods);
 
+            // Wind Up and Wind Down change the rate over the beatmap. Time every object as it is played,
+            // and give each the rate at its start. The ramp is incompatible with every other rate mod.
+            var ramp = mods.OfType<ModTimeRamp>().FirstOrDefault();
+
             // Generate TaikoDifficultyHitObjects from the beatmap's hit objects.
             for (int i = 2; i < beatmap.HitObjects.Count; i++)
             {
                 difficultyHitObjects.Add(new TaikoDifficultyHitObject(
                     beatmap.HitObjects[i],
                     beatmap.HitObjects[i - 1],
-                    clockRate,
+                    ramp?.ApplyToRate(beatmap.HitObjects[i].StartTime) ?? clockRate,
+                    ramp == null ? null : ramp.ToPlayTime,
                     difficultyHitObjects,
                     centreObjects,
                     rimObjects,
