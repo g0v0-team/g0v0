@@ -61,10 +61,11 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators.Aim
             snapDifficulty *= vectorAngleRepetition(osuCurrObj, osuLastObj);
 
             // An angle with a leg of no length has no direction, so it gets no bonus. As the previous angle it repeats any angle,
-            // so stacking an object cannot avoid the repetition penalties.
+            // so stacking an object cannot avoid the repetition penalties. A leg of a few pixels has little more direction,
+            // so both fade in with the certainty of the angle instead of switching on at the first pixel.
             if (osuCurrObj.Angle is double currAngle && osuLastObj.HasAnglePoints)
             {
-                double lastAngle = osuLastObj.Angle ?? currAngle;
+                double lastAngle = osuLastObj.Angle is double previousAngle ? currAngle + (previousAngle - currAngle) * osuLastObj.AngleCertainty : currAngle;
 
                 // Rewarding angles, take the smaller velocity as base.
                 double velocityInfluence = Math.Min(currVelocity, prevVelocity);
@@ -118,7 +119,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators.Aim
                 }
 
                 // Add in acute angle bonus or wide angle bonus, whichever is larger.
-                snapDifficulty += Math.Max(acuteAngleBonus * acute_angle_multiplier, wideAngleBonus * wide_angle_multiplier);
+                snapDifficulty += Math.Max(acuteAngleBonus * acute_angle_multiplier, wideAngleBonus * wide_angle_multiplier) * osuCurrObj.AngleCertainty;
 
                 // Apply wiggle bonus for jumps that are [radius, 3*diameter] in distance, with < 110 angle
                 // https://www.desmos.com/calculator/dp0v0nvowc
@@ -133,7 +134,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators.Aim
                                          * DiffUtils.Pow(DiffUtils.ReverseLerp(prevDistance, diameter * 3, diameter), 1.8)
                                          * DiffUtils.Smootherstep(lastAngle, double.DegreesToRadians(110), double.DegreesToRadians(60));
 
-                    snapDifficulty += wiggleBonus * wiggle_multiplier;
+                    snapDifficulty += wiggleBonus * wiggle_multiplier * osuCurrObj.AngleCertainty * osuLastObj.AngleCertainty;
                 }
             }
 
@@ -215,7 +216,10 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators.Aim
             double angleDifferenceAdjusted = Math.Cos(2 * Math.Min(double.DegreesToRadians(45), OsuDifficultyHitObject.AngleDifference(current, previous) * stackFactor));
 
             // A previous angle without a direction repeats the current one, and if neither has a direction, any angle.
-            double lastAcuteness = (previous.Angle ?? current.Angle) is double lastAngle ? CalcAngleAcuteness(lastAngle) : 1;
+            double currentAcuteness = current.Angle is double currentAngle ? 1 + (CalcAngleAcuteness(currentAngle) - 1) * current.AngleCertainty : 1;
+            double lastAcuteness = previous.Angle is double lastAngle
+                ? currentAcuteness + (CalcAngleAcuteness(lastAngle) - currentAcuteness) * previous.AngleCertainty
+                : currentAcuteness;
 
             double baseNerf = 1 - maximum_repetition_nerf * lastAcuteness * angleDifferenceAdjusted;
 

@@ -198,11 +198,17 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
         internal bool HasAnglePoints { get; private set; }
 
         /// <summary>
+        /// How far the direction of <see cref="Angle"/> can be trusted, from 0 to 1. Positions are whole pixels, so a leg of a
+        /// pixel or two has an arbitrary direction. It is 0 without an angle and reaches 1 once both legs are a quarter of a radius.
+        /// </summary>
+        internal double AngleCertainty { get; private set; }
+
+        /// <summary>
         /// How far apart the angles of two objects with <see cref="HasAnglePoints"/> are. An angle without a direction belongs
         /// to a repeated position, which repeats any angle, so it differs from nothing. It gets no angle bonus either.
         /// </summary>
         internal static double AngleDifference(OsuDifficultyHitObject first, OsuDifficultyHitObject second)
-            => first.Angle is double a && second.Angle is double b ? Math.Abs(a - b) : 0;
+            => first.Angle is double a && second.Angle is double b ? Math.Abs(a - b) * first.AngleCertainty * second.AngleCertainty : 0;
 
         /// <summary>
         /// Angle of the vector created between current and current-1
@@ -613,15 +619,21 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
 
                 Vector2 lastLastCursorPosition = getEndCursorPosition(lastLastDifficultyObject);
 
-                double? angle = calculateAngle(BaseObject.StackedPosition, lastCursorPosition, lastLastCursorPosition);
+                var (angle, legs) = calculateAngle(BaseObject.StackedPosition, lastCursorPosition, lastLastCursorPosition);
                 var (sliderLast, sliderLastLast) = sliderAnglePoints(lastDifficultyObject, lastLastCursorPosition);
-                double? sliderAngle = calculateAngle(BaseObject.StackedPosition, sliderLast, sliderLastLast);
+                var (sliderAngle, sliderLegs) = calculateAngle(BaseObject.StackedPosition, sliderLast, sliderLastLast);
 
                 Vector2 v = BaseObject.StackedPosition - lastCursorPosition;
                 NormalisedVectorAngle = Math.Atan2(Math.Abs(v.Y), Math.Abs(v.X));
 
                 Angle = angle is double a && sliderAngle is double b ? Math.Min(a, b) : angle ?? sliderAngle;
                 HasAnglePoints = true;
+
+                if (Angle != null)
+                {
+                    float shortestLeg = Angle == angle ? legs : sliderLegs;
+                    AngleCertainty = DiffUtils.Smootherstep(shortestLeg * scalingFactor, 0, angle_certain_leg);
+                }
             }
         }
 
@@ -875,20 +887,23 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
         /// The angle at <paramref name="lastPosition"/>, or null when either leg is too short to have a direction.
         /// With a leg of no length the signs of zero products would decide it, so it would flip with the other leg's direction.
         /// </summary>
-        private static double? calculateAngle(Vector2 currentPosition, Vector2 lastPosition, Vector2 lastLastPosition)
+        private const double angle_certain_leg = NORMALISED_RADIUS / 4.0;
+
+        private static (double? angle, float shortestLeg) calculateAngle(Vector2 currentPosition, Vector2 lastPosition, Vector2 lastLastPosition)
         {
             const float min_leg = 1e-3f;
 
             Vector2 v1 = lastLastPosition - lastPosition;
             Vector2 v2 = currentPosition - lastPosition;
+            float shortestLeg = Math.Min(v1.Length, v2.Length);
 
-            if (v1.Length < min_leg || v2.Length < min_leg)
-                return null;
+            if (shortestLeg < min_leg)
+                return (null, 0);
 
             float dot = Vector2.Dot(v1, v2);
             float det = v1.X * v2.Y - v1.Y * v2.X;
 
-            return Math.Abs(Math.Atan2(det, dot));
+            return (Math.Abs(Math.Atan2(det, dot)), shortestLeg);
         }
 
         private Vector2 getEndCursorPosition(OsuDifficultyHitObject difficultyHitObject)
