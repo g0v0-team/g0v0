@@ -153,6 +153,239 @@ namespace osu.Game.Rulesets.Osu.Tests
             Assert.That(perfectScore(beatmap, noMod, Array.Empty<Mod>()).Aim, Is.Zero);
         }
 
+        [TestCase(1)]
+        [TestCase(1.5)]
+        public void TestFastSweepSlidersFromStackedHeads(double rate)
+        {
+            // 6 px/ms sweeps from one stacked head. 240 px is judged 120 px out and
+            // can be tracked from inside the head; 400 px is judged 200 px out.
+            IWorkingBeatmap sweep(int length)
+            {
+                var beatmap = createPattern(i => new Slider
+                {
+                    Position = new Vector2(256, 192),
+                    SliderVelocityMultiplier = 10,
+                    GenerateTicks = false,
+                    Path = new SliderPath(PathType.LINEAR, new[] { Vector2.Zero, new Vector2((i % 2 == 0 ? 1 : -1) * length, 0) })
+                }, i => i * 100);
+
+                beatmap.Beatmap.ControlPointInfo.Add(0, new TimingControlPoint { BeatLength = 1600 / 6.0 });
+                return beatmap;
+            }
+
+            Mod[] mods = { new OsuModRelax(), new OsuModFlashlight() };
+            if (rate > 1)
+                mods = mods.Append(new OsuModDoubleTime { SpeedChange = { Value = rate } }).ToArray();
+
+            assertStationary(sweep(240), mods);
+
+            var followed = (OsuDifficultyAttributes)CreateDifficultyCalculator(sweep(400)).Calculate(mods);
+            Assert.That(followed.AimDifficulty, Is.Positive);
+            Assert.That(followed.SliderFactor, Is.LessThan(1));
+        }
+
+        [Test]
+        public void TestSpinnerPaddingDoesNotRaiseRelaxAccuracy()
+        {
+            // Spinners too short to need spinning are free greats with Relax. Trailing ones change the map's difficulty
+            // a little, but must not change how much the same 100s on circles cost aim, reading and flashlight.
+            Mod[] mods = { new OsuModRelax(), new OsuModFlashlight() };
+
+            (double aim, double reading, double flashlight) okCost(int spinners)
+            {
+                var beatmap = createPattern(i => new HitCircle { Position = new Vector2(i % 2 == 0 ? 136 : 376, 96 + i % 3 * 96) }, i => i * 150);
+
+                for (int i = 0; i < spinners; i++)
+                    ((Beatmap)beatmap.Beatmap).HitObjects.Add(new Spinner { StartTime = 80 * 150 + 500 + i * 60, EndTime = 80 * 150 + 550 + i * 60 });
+
+                var attributes = (OsuDifficultyAttributes)CreateDifficultyCalculator(beatmap).Calculate(mods);
+                var perfect = perfectScore(beatmap, attributes, mods);
+                var imperfect = missScore(beatmap, attributes, mods, 0, attributes.MaxCombo, ok: 8);
+                return (imperfect.Aim / perfect.Aim, imperfect.Reading / perfect.Reading, imperfect.Flashlight / perfect.Flashlight);
+            }
+
+            var control = okCost(0);
+            var padded = okCost(200);
+
+            Assert.That(control.aim, Is.InRange(0.1, 0.99));
+            Assert.That(control.reading, Is.InRange(0.1, 0.99));
+            Assert.That(control.flashlight, Is.InRange(0.1, 0.99));
+            Assert.That(padded.aim, Is.EqualTo(control.aim).Within(1e-9).Percent);
+            Assert.That(padded.reading, Is.EqualTo(control.reading).Within(1e-9).Percent);
+            Assert.That(padded.flashlight, Is.EqualTo(control.flashlight).Within(1e-9).Percent);
+        }
+
+        [Test]
+        public void TestFreeObjectPaddingDoesNotRaiseRelaxPerformance()
+        {
+            // 80 jumps, optionally followed by objects Relax gets for free: spinners too
+            // short to need spinning, or circles stacked where the cursor rests.
+            IWorkingBeatmap jumps(Func<double, OsuHitObject>? pad = null)
+            {
+                var beatmap = createPattern(i => new HitCircle { Position = new Vector2(i % 2 == 0 ? 136 : 376, 192) }, i => i * 150);
+
+                for (int i = 0; pad != null && i < 2000; i++)
+                    ((Beatmap)beatmap.Beatmap).HitObjects.Add(pad(80 * 150 + 500 + i * 60));
+
+                return beatmap;
+            }
+
+            Mod[] mods = { new OsuModRelax() };
+            var control = jumps();
+            var controlAttributes = (OsuDifficultyAttributes)CreateDifficultyCalculator(control).Calculate(mods);
+            double perfect = perfectScore(control, controlAttributes, mods).Total;
+            double halfMissed = missScore(control, controlAttributes, mods, 40, 1).Total;
+            Assert.That(perfect, Is.Positive);
+
+            var spinners = jumps(t => new Spinner { StartTime = t, EndTime = t + 50 });
+            var spinnerAttributes = (OsuDifficultyAttributes)CreateDifficultyCalculator(spinners).Calculate(mods);
+            Assert.That(spinnerAttributes.SpinnerCount, Is.EqualTo(2000));
+            // Trailing spinners keep the last strain sections decaying, which may add a trace of difficulty.
+            Assert.That(perfectScore(spinners, spinnerAttributes, mods).Total, Is.EqualTo(perfect).Within(1).Percent);
+            Assert.That(missScore(spinners, spinnerAttributes, mods, 40, 1).Total, Is.LessThanOrEqualTo(halfMissed * 1.001));
+            Assert.That(missScore(spinners, spinnerAttributes, mods, 80, 1).Total, Is.Zero);
+
+            var stack = jumps(t => new HitCircle { Position = new Vector2(256, 192), StartTime = t });
+            var stackAttributes = (OsuDifficultyAttributes)CreateDifficultyCalculator(stack).Calculate(mods);
+            Assert.That(stackAttributes.RelaxMovementCount, Is.LessThan(100));
+            Assert.That(perfectScore(stack, stackAttributes, mods).Total, Is.LessThan(perfect * 1.1));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void TestAnglesIgnoreDirectionAtRepeatedPositions(bool relax)
+        {
+            // Every third object repeats the previous position (a, b, b, c, d, d, ...). An angle
+            // with a zero-length leg has no direction, and the following jump must not inherit
+            // one either, so mirroring the map must not change aim, reading or flashlight.
+            Vector2[] points = { new Vector2(96, 96), new Vector2(416, 128), new Vector2(160, 320), new Vector2(448, 300), new Vector2(256, 48), new Vector2(64, 250), new Vector2(380, 360) };
+            Mod[] mods = relax ? new Mod[] { new OsuModRelax(), new OsuModFlashlight() } : new Mod[] { new OsuModFlashlight() };
+
+            OsuDifficultyAttributes calculate(bool mirror)
+            {
+                var beatmap = createPattern(i =>
+                {
+                    var p = points[(2 * (i / 3) + Math.Min(i % 3, 1)) % points.Length];
+                    return new HitCircle { Position = mirror ? new Vector2(512 - p.X, p.Y) : p };
+                }, i => i * 120);
+
+                return (OsuDifficultyAttributes)CreateDifficultyCalculator(beatmap).Calculate(mods);
+            }
+
+            var original = calculate(false);
+            var mirrored = calculate(true);
+
+            Assert.That(original.AimDifficulty, Is.Positive);
+            Assert.That(original.ReadingDifficulty, Is.Positive);
+            Assert.That(original.FlashlightDifficulty, Is.Positive);
+            Assert.That(mirrored.AimDifficulty, Is.EqualTo(original.AimDifficulty).Within(1e-9).Percent);
+            Assert.That(mirrored.ReadingDifficulty, Is.EqualTo(original.ReadingDifficulty).Within(1e-9).Percent);
+            Assert.That(mirrored.FlashlightDifficulty, Is.EqualTo(original.FlashlightDifficulty!.Value).Within(1e-9).Percent);
+        }
+
+        [TestCase(false, 37)]
+        [TestCase(false, 123.456)]
+        [TestCase(false, 10399)]
+        [TestCase(true, 37)]
+        [TestCase(true, 123.456)]
+        [TestCase(true, 250)]
+        [TestCase(true, 10399)]
+        public void TestAimDoesNotDependOnOffset(bool relax, double offset)
+        {
+            Mod[] mods = relax ? new Mod[] { new OsuModRelax() } : Array.Empty<Mod>();
+            double aim(double shift) => ((OsuDifficultyAttributes)CreateDifficultyCalculator(createUnevenJumps(shift)).Calculate(mods)).AimDifficulty;
+
+            Assert.That(aim(0), Is.Positive);
+            Assert.That(aim(offset), Is.EqualTo(aim(0)).Within(1e-7).Percent);
+        }
+
+        [Test]
+        public void TestAimIsContinuousInObjectTimes()
+        {
+            // Jumps that grow, so that each one is a new peak, about 199.5 ms apart. Spacing them 0.02 ms further makes them
+            // slower and lowers aim by about 0.006%, but used to round every peak's length up a whole millisecond and raise it.
+            double aim(double gap)
+            {
+                var beatmap = createPattern(i => new HitCircle { Position = new Vector2(256 + (i % 2 == 0 ? 1 : -1) * (10 + i % 8 * 25), 192) },
+                    i => 1000 + i / 8 * 3000 + i % 8 * gap);
+                return ((OsuDifficultyAttributes)CreateDifficultyCalculator(beatmap).Calculate(Array.Empty<Mod>())).AimDifficulty;
+            }
+
+            Assert.That(aim(199.49), Is.Positive);
+            Assert.That(aim(199.51), Is.LessThan(aim(199.49)));
+        }
+
+        [TestCase(0.3)]
+        [TestCase(123.456)]
+        [TestCase(10000.1)]
+        public void TestAimRhythmTiesDoNotDependOnOffset(double offset)
+        {
+            // Gaps in exact 1.25 and 1.1 ratios, which a fractional offset rounds either way.
+            double[] gaps = { 100, 80, 100, 80, 110, 100, 110, 100 };
+
+            double aim(double shift)
+            {
+                var beatmap = createPattern(i => new HitCircle { Position = new Vector2(i % 2 == 0 ? 96 : 416, 96 + i % 3 * 96) },
+                    i => 1000 + shift + timeAfterGaps(gaps, i));
+                return ((OsuDifficultyAttributes)CreateDifficultyCalculator(beatmap).Calculate(Array.Empty<Mod>())).AimDifficulty;
+            }
+
+            Assert.That(aim(0), Is.Positive);
+            Assert.That(aim(offset), Is.EqualTo(aim(0)).Within(1e-7).Percent);
+        }
+
+        [Test]
+        public void TestRhythmIgnoresRoundingOfWholeDeltas()
+        {
+            // Fractional times put whole-millisecond gaps a rounding error either side, as a fractional offset does past 4096 ms.
+            double[] gaps = { 50, 25, 150 };
+
+            double speed(double jitter)
+            {
+                var beatmap = createPattern(i => new HitCircle { Position = new Vector2(i % 2 == 0 ? 160 : 352, 96 + i % 3 * 96) },
+                    i => 1000 + timeAfterGaps(gaps, i) - jitter * (i % 3), overallDifficulty: 5);
+                return ((OsuDifficultyAttributes)CreateDifficultyCalculator(beatmap).Calculate(Array.Empty<Mod>())).SpeedDifficulty;
+            }
+
+            Assert.That(speed(0), Is.Positive);
+            Assert.That(speed(1e-9), Is.EqualTo(speed(0)).Within(1e-6).Percent);
+        }
+
+        [TestCase(false, 10, new double[] { 200, 50, 40 }, new double[] { 1, 1, -1 })]
+        [TestCase(false, 5, new double[] { 75, 40, 200, 25, 30, 150 }, new double[] { 0, 1, -1, 1, 0, -1 })]
+        [TestCase(true, 8, new double[] { 150, 25 }, new double[] { 0, -1 })]
+        [TestCase(true, 8, new double[] { 50, 200, 25, 200, 50 }, new double[] { -1, -1, -1, 1, 1 })]
+        public void TestUnsnappingByAMillisecondGainsNoRhythm(bool relax, float overallDifficulty, double[] gaps, double[] nudges)
+        {
+            // Moving objects a millisecond off the beat changes nothing a player can hear, but takes ratios
+            // of gaps away from whole multiples, for example 150 and 25 ms to 149 and 26 ms.
+            double difficulty(double scale)
+            {
+                var beatmap = createPattern(i => new HitCircle { Position = new Vector2(i % 2 == 0 ? 160 : 352, 96 + i % 3 * 96) },
+                    i => 1000 + timeAfterGaps(gaps, i) + nudges[i % nudges.Length] * scale, overallDifficulty);
+                var attributes = (OsuDifficultyAttributes)CreateDifficultyCalculator(beatmap).Calculate(relax ? new Mod[] { new OsuModRelax() } : Array.Empty<Mod>());
+                return relax ? attributes.AimDifficulty : attributes.SpeedDifficulty;
+            }
+
+            // A gap that becomes shorter is really faster (25 ms to 24 ms gains 1.5% speed without any rhythm).
+            // A rhythm bonus for the new ratios used to gain 27% to 37%.
+            Assert.That(difficulty(0), Is.Positive);
+            Assert.That(difficulty(1), Is.LessThan(difficulty(0) * 1.02));
+        }
+
+        [TestCase(false, 37)]
+        [TestCase(false, 123.456)]
+        [TestCase(true, 250)]
+        [TestCase(true, 10399)]
+        public void TestFlashlightDoesNotDependOnOffset(bool relax, double offset)
+        {
+            Mod[] mods = relax ? new Mod[] { new OsuModRelax(), new OsuModFlashlight() } : new Mod[] { new OsuModFlashlight() };
+            double flashlight(double shift) => ((OsuDifficultyAttributes)CreateDifficultyCalculator(createUnevenJumps(shift)).Calculate(mods)).FlashlightDifficulty!.Value;
+
+            Assert.That(flashlight(0), Is.Positive);
+            Assert.That(flashlight(offset), Is.EqualTo(flashlight(0)).Within(1e-7).Percent);
+        }
+
         [Test]
         public void TestSparseJumpsScoreLessThanSustainedRelaxAim()
         {
@@ -358,14 +591,19 @@ namespace osu.Game.Rulesets.Osu.Tests
             Assert.That(copy.AimDifficulty, Is.EqualTo(attributes.AimDifficulty));
             Assert.That(copy.StarRating, Is.EqualTo(attributes.StarRating));
             Assert.That(copy.RelaxMotionCurve, Is.EqualTo(attributes.RelaxMotionCurve));
+            Assert.That(attributes.RelaxMovementCount, Is.Positive);
+            Assert.That(copy.RelaxMovementCount, Is.EqualTo(attributes.RelaxMovementCount));
             Mod[] mods = { new OsuModRelax() };
             Assert.That(missScore(beatmap, copy, mods, 25, 3).Total,
                 Is.EqualTo(missScore(beatmap, attributes, mods, 25, 3).Total).Within(1e-6));
 
+            // Drop the last motion curve entry and the movement count, as from an older cache.
             var incomplete = attributes.ToDatabaseAttributes().ToDictionary(v => v.attributeId, v => Convert.ToDouble(v.value));
-            incomplete.Remove(incomplete.Keys.Max());
+            incomplete.Remove(2050 + (int)incomplete[2050]);
+            incomplete.Remove(2099);
             copy.FromDatabaseAttributes(incomplete, onlineInfo);
             Assert.That(copy.RelaxMotionCurve, Is.Null);
+            Assert.That(copy.RelaxMovementCount, Is.Null);
             Assert.That(RelaxRoute.Fraction(copy.RelaxMotionCurve, 1, 1, 1), Is.EqualTo(1));
         }
 
@@ -506,6 +744,18 @@ namespace osu.Game.Rulesets.Osu.Tests
 
             return new TestWorkingBeatmap(beatmap);
         }
+
+        /// <summary>
+        /// Uneven jumps, so that where sections aligned to absolute time fall changes their peaks.
+        /// </summary>
+        private IWorkingBeatmap createUnevenJumps(double shift) =>
+            createPattern(i => new HitCircle { Position = new Vector2(i % 2 == 0 ? 64 + i * 3 : 448 - i * 2, i % 3 == 0 ? 96 : 288) },
+                i => 1000 + shift + i * 97 + i % 3 * 31 + (i % 7 == 0 ? 180 : 0));
+
+        /// <summary>
+        /// The time after the first <paramref name="count"/> gaps, repeating <paramref name="gaps"/>.
+        /// </summary>
+        private static double timeAfterGaps(double[] gaps, int count) => Enumerable.Range(0, count).Sum(k => gaps[k % gaps.Length]);
 
         private OsuPerformanceAttributes perfectScore(IWorkingBeatmap beatmap, OsuDifficultyAttributes attributes, Mod[] mods)
         {

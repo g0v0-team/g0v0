@@ -4,9 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using osu.Framework.Utils;
 using osu.Game.Rulesets.Difficulty.Preprocessing;
-using osu.Game.Rulesets.Difficulty.Skills;
 using osu.Game.Rulesets.Difficulty.Utils;
 using osu.Game.Rulesets.Mods;
 using osu.Game.Rulesets.Osu.Difficulty.Evaluators.Aim;
@@ -19,7 +17,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
     /// <summary>
     /// Represents the skill required to correctly aim at every object in the map with a uniform CircleSize and normalized distances.
     /// </summary>
-    public class Aim : VariableLengthStrainSkill, IAimSkill
+    public class Aim : TrailingPeakSkill, IAimSkill
     {
         public readonly bool IncludeSliders;
 
@@ -35,10 +33,13 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
 
         private readonly List<double> sliderStrains = new List<double>();
 
-        private double strainDecay(double ms) => DiffUtils.Pow(0.2, ms / 1000);
+        private const double strain_decay_base = 0.2;
+        private const double reduced_section_time = 4000;
+        private const double reduced_strain_baseline = 0.727;
 
-        protected override double CalculateInitialStrain(double time, DifficultyHitObject current) =>
-            currentStrain * strainDecay(time - current.Previous().StartTime);
+        protected override double StrainDecayBase => strain_decay_base;
+
+        private double strainDecay(double ms) => DiffUtils.Pow(strain_decay_base, ms / 1000);
 
         protected override double StrainValueAt(DifficultyHitObject current)
         {
@@ -148,101 +149,16 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
             return sliderStrains.Sum(strain => DiffUtils.Logistic(strain / maxSliderStrain, 0.5, 12.0));
         }
 
-        public double CountTopWeightedSliders(double difficultyValue) => CountTopWeightedSliders(sliderStrains, difficultyValue, DecayWeight);
-
-        internal static double CountTopWeightedSliders(List<double> strains, double difficultyValue, double decayWeight)
-        {
-            if (strains.Count == 0)
-                return 0;
-
-            double consistentTopStrain = difficultyValue * (1 - decayWeight); // What would the top strain be if all strain values were identical
-
-            if (consistentTopStrain == 0)
-                return 0;
-
-            // Use a weighted sum of all strains. Constants are arbitrary and give nice values
-            return strains.Sum(s => DiffUtils.Logistic(s / consistentTopStrain, 0.88, 10, 1.1));
-        }
-
-        public override double DifficultyValue()
-        {
-            double difficulty = 0;
-            double time = 0;
-
-            var strains = getReducedStrainPeaks();
-
-            // Difficulty is a continuous weighted sum of the sorted strains
-            foreach (StrainPeak strain in strains)
-            {
-                /* Weighting function can be thought of as:
-                        b
-                        ∫ DecayWeight^x dx
-                        a
-                    where a = startTime and b = endTime
-
-                    Technically, the function below has been slightly modified from the equation above.
-                    The real function would be
-                        double weight = DiffUtils.Pow(DecayWeight, startTime) - DiffUtils.Pow(DecayWeight, endTime);
-                        ...
-                        return difficulty / Math.Log(1 / DecayWeight);
-                    E.g. for a DecayWeight of 0.9, we're multiplying by 10 instead of 9.49122...
-
-                    This change makes it so that a map composed solely of MaxSectionLength chunks will have the exact same value when summed in this class and StrainSkill.
-                    Doing this ensures the relationship between strain values and difficulty values remains the same between the two classes.
-                */
-                double startTime = time;
-                double endTime = time + strain.SectionLength / MaxSectionLength;
-
-                double weight = DiffUtils.Pow(DecayWeight, startTime) - DiffUtils.Pow(DecayWeight, endTime);
-
-                difficulty += strain.Value * weight;
-                time = endTime;
-            }
-
-            return difficulty / (1 - DecayWeight);
-        }
+        public double CountTopWeightedSliders(double difficultyValue) => CountTopWeightedSliders(sliderStrains, difficultyValue);
 
         /// <summary>
-        /// Returns a sorted enumerable of strain peaks with the highest values reduced.
+        /// A continuous weighted sum of the sorted strains, with the highest 4000 ms reduced to account for extreme difficulty spikes.
         /// </summary>
-        /// <returns></returns>
-        private IEnumerable<StrainPeak> getReducedStrainPeaks()
-        {
-            const int reduced_section_time = 4000;
-            const double reduced_strain_baseline = 0.727;
-
-            // Sections with 0 strain are excluded to avoid worst-case time complexity of the following sort (e.g. /b/2351871).
-            // These sections will not contribute to the difficulty.
-            List<StrainPeak> strains = GetCurrentStrainPeaks()
-                                       .Where(p => p.Value > 0)
-                                       .ToList();
-
-            const int chunk_size = 20;
-            double time = 0;
-            int skipCount = 0;
-
-            // We are reducing the highest strains first to account for extreme difficulty spikes
-            // Strains are split into 20ms chunks to try to mitigate inconsistencies caused by reducing strains
-            while (strains.Count > skipCount && time < reduced_section_time)
-            {
-                StrainPeak strain = strains[skipCount];
-
-                for (double addedTime = 0; addedTime < strain.SectionLength; addedTime += chunk_size)
-                {
-                    double scale = Math.Log10(Interpolation.Lerp(1, 10, Math.Clamp((time + addedTime) / reduced_section_time, 0, 1)));
-
-                    // intentionally add at end and sort afterwards, should be cheaper.
-                    strains.Add(new StrainPeak(
-                        strain.Value * Interpolation.Lerp(reduced_strain_baseline, 1.0, scale),
-                        Math.Min(chunk_size, strain.SectionLength - addedTime)
-                    ));
-                }
-
-                time += strain.SectionLength;
-                skipCount++;
-            }
-
-            return strains.Skip(skipCount).OrderByDescending(p => p.Value);
-        }
+        /// <remarks>
+        /// Each strain peak counts for 400 ms after its object, and after that the strain as it decays. Rather than cutting that
+        /// into sections at the objects, which made the result jump when one object passed another's peak or section end,
+        /// the sum is taken over the time spent above every level. It does not depend on where the map is in time.
+        /// </remarks>
+        public override double DifficultyValue() => ReducedWeightedSum(reduced_section_time, reduced_strain_baseline);
     }
 }

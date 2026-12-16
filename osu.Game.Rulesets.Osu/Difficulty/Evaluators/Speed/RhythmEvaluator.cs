@@ -1,5 +1,5 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
-// See the LICENCE-OSU file in the repository root for full licence text.
+﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh> & GooGuTeam. Licensed under the MIT Licence.
+// See the LICENCE & LICENCE-OSU file in the repository root for full licence text.
 
 using System;
 using System.Collections.Generic;
@@ -13,6 +13,9 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators.Speed
 {
     public static class RhythmEvaluator
     {
+        // Whole-millisecond deltas stay whole when fractional times round them a little below.
+        private static int truncateDelta(double delta) => (int)(delta + OsuDifficultyHitObject.TIME_ROUNDING_MARGIN);
+
         /// <summary>
         /// Calculates a rhythm multiplier for the difficulty of the tap associated with historic data of the current <see cref="OsuDifficultyHitObject"/>.
         /// </summary>
@@ -28,6 +31,9 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators.Speed
             double rhythmComplexitySum = 0;
 
             double deltaDifferenceEpsilon = ((OsuDifficultyHitObject)current).HitWindowGreat * 0.3;
+
+            // Gaps differing by less than deltaDifferenceEpsilon already count as one rhythm, so each of two gaps may be off by half of it.
+            double ratioTolerance = deltaDifferenceEpsilon / 2;
 
             var island = new Island(int.MaxValue);
             var previousIsland = new Island(int.MaxValue);
@@ -72,7 +78,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators.Speed
 
                 // Make sure to always have the current island initialised - if we don't do it here it will only initialise on the next rhythm change
                 if (island.Delta == int.MaxValue)
-                    island = new Island((int)currDelta);
+                    island = new Island(truncateDelta(currDelta));
 
                 // calculate how much current delta difference deserves a rhythm bonus
                 // this function is meant to reduce rhythm bonus for deltas that are multiples of each other (i.e 100 and 200)
@@ -83,7 +89,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators.Speed
 
                 double windowPenalty = Math.Clamp((deltaDifference - deltaDifferenceEpsilon) / deltaDifferenceEpsilon, 0, 1);
 
-                double effectiveDifficulty = getEffectiveDifficulty(deltaDifferenceRatio) * windowPenalty * differenceMultiplier;
+                double effectiveDifficulty = getEffectiveDifficulty(prevDelta, currDelta, ratioTolerance) * windowPenalty * differenceMultiplier;
 
                 // if previous object is a slider it might be easier to tap since you don't have to do a whole tapping motion
                 // while a full deltatime might end up some weird ratio the "unpress->tap" motion might be simple
@@ -91,19 +97,17 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators.Speed
                 if (prevObj.BaseObject is Slider)
                 {
                     double sliderLazyEndDelta = currObj.MinimumJumpTime;
-                    double sliderLazyDeltaDifferenceRatio = Math.Max(sliderLazyEndDelta, currDelta) / Math.Min(sliderLazyEndDelta, currDelta);
 
                     double sliderRealEndDelta = currObj.LastObjectEndDeltaTime;
-                    double sliderRealDeltaDifferenceRatio = Math.Max(sliderRealEndDelta, currDelta) / Math.Min(sliderRealEndDelta, currDelta);
 
-                    double sliderEffectiveDifficulty = Math.Min(getEffectiveDifficulty(sliderLazyDeltaDifferenceRatio), getEffectiveDifficulty(sliderRealDeltaDifferenceRatio));
+                    double sliderEffectiveDifficulty = Math.Min(getEffectiveDifficulty(sliderLazyEndDelta, currDelta, ratioTolerance), getEffectiveDifficulty(sliderRealEndDelta, currDelta, ratioTolerance));
                     effectiveDifficulty = Math.Min(sliderEffectiveDifficulty, effectiveDifficulty);
                 }
 
                 if (deltaDifference < deltaDifferenceEpsilon)
                 {
                     // island is still progressing
-                    island.AddDelta((int)currDelta);
+                    island.AddDelta(truncateDelta(currDelta));
                 }
 
                 if (firstDeltaSwitch)
@@ -173,7 +177,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators.Speed
                             firstDeltaSwitch = false; // if we're speeding up, this stays true and we keep counting island size.
 
                         previousIsland = island;
-                        island = new Island((int)currDelta);
+                        island = new Island(truncateDelta(currDelta));
                     }
                 }
                 else if (prevDelta > currDelta + deltaDifferenceEpsilon) // we're speeding up
@@ -192,7 +196,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators.Speed
 
                     startDifficulty = effectiveDifficulty;
 
-                    island = new Island((int)currDelta);
+                    island = new Island(truncateDelta(currDelta));
                 }
 
                 prevPrevObj = prevObj;
@@ -206,12 +210,13 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators.Speed
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private static double getEffectiveDifficulty(double deltaDifferenceRatio)
+        private static double getEffectiveDifficulty(double prevDelta, double currDelta, double ratioTolerance)
         {
             const double rhythm_ratio_difficulty_multiplier = 26.0;
 
-            // Take only the fractional part of the value since we're only interested in punishing multiples
-            double deltaDifferenceFraction = deltaDifferenceRatio - Math.Truncate(deltaDifferenceRatio);
+            // Only the distance from a whole multiple matters, since we're only interested in punishing multiples.
+            // Gaps are allowed a timing error the player cannot tell apart, so that moving objects off the beat by a millisecond gains nothing.
+            double deltaDifferenceFraction = RhythmRatio.DistanceToMultiple(prevDelta, currDelta, ratioTolerance);
 
             return 1.0 + rhythm_ratio_difficulty_multiplier * Math.Min(0.5, DiffUtils.SmoothstepBellCurve(deltaDifferenceFraction));
         }

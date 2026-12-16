@@ -125,9 +125,17 @@ namespace osu.Game.Rulesets.Osu.Difficulty
 
         internal Lazy<double[]>? PendingRelaxMotion { private get; set; }
 
+        /// <summary>
+        /// The number of objects Relax has to move the cursor for, each weighted by how much movement it requires.
+        /// Objects hit with the cursor parked, such as stacks, do not count towards length.
+        /// </summary>
+        [JsonProperty("relax_movement_count", NullValueHandling = NullValueHandling.Ignore)]
+        public double? RelaxMovementCount { get; set; }
+
         // Kept well clear of upstream attribute IDs.
         private const int attrib_id_relax_motion_length = 2050;
         private const int attrib_id_relax_motion_start = 2051;
+        private const int attrib_id_relax_movement_count = 2099;
 
         public override IEnumerable<(int attributeId, object value)> ToDatabaseAttributes()
         {
@@ -154,6 +162,9 @@ namespace osu.Game.Rulesets.Osu.Difficulty
             yield return (ATTRIB_ID_LEGACY_SCORE_BASE_MULTIPLIER, LegacyScoreBaseMultiplier);
             yield return (ATTRIB_ID_MAXIMUM_LEGACY_COMBO_SCORE, MaximumLegacyComboScore);
             yield return (ATTRIB_ID_READING_DIFFICULT_NOTE_COUNT, ReadingDifficultNoteCount);
+
+            if (RelaxMovementCount is double movementCount)
+                yield return (attrib_id_relax_movement_count, movementCount);
 
             if (RelaxMotionCurve is { Length: > 0 } curve)
             {
@@ -189,6 +200,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty
             ReadingDifficultNoteCount = values[ATTRIB_ID_READING_DIFFICULT_NOTE_COUNT];
 
             RelaxMotionCurve = null;
+            RelaxMovementCount = values.TryGetValue(attrib_id_relax_movement_count, out double relaxMovementCount) ? relaxMovementCount : null;
 
             if (values.TryGetValue(attrib_id_relax_motion_length, out double length) &&
                 length is >= 4 + RelaxRoute.TIMING_SIZE and <= 2 * RelaxRoute.MAX_POINTS + RelaxRoute.TIMING_SIZE && length % 2 == 0)

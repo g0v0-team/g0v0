@@ -6,7 +6,6 @@ using System.Collections.Generic;
 using System.Linq;
 using osu.Framework.Utils;
 using osu.Game.Rulesets.Difficulty.Preprocessing;
-using osu.Game.Rulesets.Difficulty.Skills;
 using osu.Game.Rulesets.Mods;
 using osu.Game.Rulesets.Osu.Difficulty.Evaluators;
 using osu.Game.Rulesets.Osu.Difficulty.Preprocessing;
@@ -17,17 +16,22 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
     /// <summary>
     /// Represents the skill required to aim patterns when the Relax mod is enabled.
     /// </summary>
-    public class Relax : StrainSkill, IAimSkill
+    public class Relax : TrailingPeakSkill, IAimSkill
     {
         public readonly bool IncludeSliders;
 
         bool IAimSkill.IncludeSliders => IncludeSliders;
 
-        double IAimSkill.CountTopWeightedSliders(double difficultyValue) => Aim.CountTopWeightedSliders(sliderStrains, difficultyValue, DecayWeight);
+        double IAimSkill.CountTopWeightedSliders(double difficultyValue) => CountTopWeightedSliders(sliderStrains, difficultyValue);
 
         // Decaying strain can persist through a stack. It cannot make more objects
         // difficult than the number of transitions requiring movement.
         double IAimSkill.CountTopWeightedStrains(double difficultyValue) => Math.Min(movementCount, CountTopWeightedStrains(difficultyValue));
+
+        /// <summary>
+        /// The number of transitions requiring cursor movement, each weighted by how much it requires.
+        /// </summary>
+        internal double MovementCount => movementCount;
 
         public Relax(Mod[] mods, bool includeSliders)
             : base(mods)
@@ -35,8 +39,12 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
             IncludeSliders = includeSliders;
         }
 
-        private const double skill_multiplier = 24.16;
+        // Relax taps by itself, so rhythm complexity no longer multiplies its aim.
+        // Scaled up to keep the total performance of ranked maps, which rhythm had raised.
+        private const double skill_multiplier = 24.16 * 1.041;
         private const double strain_decay_base = 0.15;
+
+        protected override double StrainDecayBase => strain_decay_base;
 
         /// <summary>
         /// The number of sections with the highest strains, which the peak strain reductions will apply to.
@@ -56,8 +64,6 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
 
         private double strainDecay(double ms) => Math.Pow(strain_decay_base, ms / 1000);
 
-        protected override double CalculateInitialStrain(double time, DifficultyHitObject current) => currentStrain * strainDecay(time - current.Previous(0).StartTime);
-
         protected override double StrainValueAt(DifficultyHitObject current)
         {
             var osuCurrent = (OsuDifficultyHitObject)current;
@@ -74,35 +80,25 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
         }
 
         /// <summary>
-        /// The old difficulty value calculation from old `OsuStrainSkill`
+        /// Brings the mean rating of ranked maps back to that of the fixed 400 ms sections this replaces. Those reduced
+        /// the top sections and then sorted again, which on even maps moved the reduced sections out of the weighted top.
         /// </summary>
-        public override double DifficultyValue()
+        private const double layer_cake_calibration = 1.0168;
+
+        /// <summary>
+        /// The weighted sum of sorted section peaks, averaged over every placement of the sections.
+        /// </summary>
+        /// <remarks>
+        /// Sections keep their weights by rank, including the reduction of the top sections, interpolated between ranks.
+        /// </remarks>
+        public override double DifficultyValue() => layer_cake_calibration * WeightedSum(rankWeight);
+
+        private double rankWeight(int rank)
         {
-            double difficulty = 0;
-            double weight = 1;
-
-            // Sections with 0 strain are excluded to avoid worst-case time complexity of the following sort (e.g. /b/2351871).
-            // These sections will not contribute to the difficulty.
-            var peaks = GetCurrentStrainPeaks().Where(p => p > 0);
-
-            List<double> strains = peaks.OrderDescending().ToList();
-
-            // We are reducing the highest strains first to account for extreme difficulty spikes
-            for (int i = 0; i < Math.Min(strains.Count, ReducedSectionCount); i++)
-            {
-                double scale = Math.Log10(Interpolation.Lerp(1, 10, Math.Clamp((float)i / ReducedSectionCount, 0, 1)));
-                strains[i] *= Interpolation.Lerp(ReducedStrainBaseline, 1.0, scale);
-            }
-
-            // Difficulty is the weighted sum of the highest strains from every section.
-            // We're sorting from highest to lowest strain.
-            foreach (double strain in strains.OrderDescending())
-            {
-                difficulty += strain * weight;
-                weight *= DecayWeight;
-            }
-
-            return difficulty;
+            double weight = Math.Pow(DecayWeight, rank);
+            if (rank < ReducedSectionCount)
+                weight *= Interpolation.Lerp(ReducedStrainBaseline, 1.0, Math.Log10(Interpolation.Lerp(1, 10, Math.Clamp((float)rank / ReducedSectionCount, 0, 1))));
+            return weight;
         }
 
         public double GetDifficultSliders()

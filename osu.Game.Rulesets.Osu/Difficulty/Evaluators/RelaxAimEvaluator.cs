@@ -37,14 +37,16 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators
 
             // Calculate the velocity to the current hitobject, which starts
             // with a base distance / time assuming the last object is a hitcircle.
-            double currDistance = withSliderTravelDistance ? current.LazyJumpDistance : current.JumpDistance;
-            double prevDistance = withSliderTravelDistance ? last.LazyJumpDistance : last.JumpDistance;
+            // A slider Relax tracks from a single point leaves the cursor at its head.
+            double currDistance = withSliderTravelDistance ? current.RelaxLazyJumpDistance : current.JumpDistance;
+            double prevDistance = withSliderTravelDistance ? last.RelaxLazyJumpDistance : last.JumpDistance;
             double currVelocity = currDistance / current.RelaxDeltaTime;
 
             // But if the last object is a slider, then we extend the travel velocity through the slider into the current object.
             // A slider interrupted by the next object must be cut short; its travel
-            // cannot also be followed by an instant jump.
-            if (withSliderTravelDistance && last.BaseObject is Slider && !last.TrackingInterrupted)
+            // cannot also be followed by an instant jump. Nor does a slider that
+            // can be tracked without moving add any travel.
+            if (withSliderTravelDistance && last.RelaxFollowsSlider)
             {
                 double travelVelocity = last.TravelDistance / last.TravelTime;
                 double movementVelocity = current.MinimumJumpDistance / current.RelaxMinimumJumpTime;
@@ -54,7 +56,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators
             // As above, do the same for the previous hitobject.
             double prevVelocity = prevDistance / last.RelaxDeltaTime;
 
-            if (withSliderTravelDistance && lastLast.BaseObject is Slider && !lastLast.TrackingInterrupted)
+            if (withSliderTravelDistance && lastLast.RelaxFollowsSlider)
             {
                 double travelVelocity = lastLast.TravelDistance / lastLast.TravelTime;
                 double movementVelocity = last.MinimumJumpDistance / last.RelaxMinimumJumpTime;
@@ -74,18 +76,33 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators
             double streamNerf = currDistance * 0.0006 + 0.86;
             aimStrain *= Math.Clamp(streamNerf, 0.92, 0.98);
 
-            // If rhythms are the same.
-            if (Math.Max(current.RelaxDeltaTime, last.RelaxDeltaTime) < 1.25 * Math.Min(current.RelaxDeltaTime, last.RelaxDeltaTime) && current.Angle is double currAngle
-                && last.Angle is double lastAngle)
+            // If rhythms are the same. A ratio of exactly 1.25 counts as different, also after rounding.
+            // An angle with a zero-length leg has no direction, so it gets no bonus.
+            if (Math.Max(current.RelaxDeltaTime, last.RelaxDeltaTime) < 1.25 * Math.Min(current.RelaxDeltaTime, last.RelaxDeltaTime) - OsuDifficultyHitObject.TIME_ROUNDING_MARGIN
+                && current.Angle is double currAngle
+                && last.HasAnglePoints)
             {
                 double angleBonus = Math.Min(currVelocity, prevVelocity);
 
                 wideAngleBonus = calcWideAngleBonus(currAngle);
                 acuteAngleBonus = calcAcuteAngleBonus(currAngle);
 
-                // Penalize angle repetition.
+                // Penalize angle repetition. A previous angle without a direction repeats any angle.
+                double lastAngle = last.Angle ?? currAngle;
                 wideAngleBonus *= 1 - Math.Min(wideAngleBonus, DiffUtils.Pow(calcWideAngleBonus(lastAngle), 3));
                 acuteAngleBonus *= 0.08 + 0.92 * (1 - Math.Min(acuteAngleBonus, DiffUtils.Pow(calcAcuteAngleBonus(lastAngle), 3)));
+
+                // Apply wiggle bonus for jumps that are [radius, 3*diameter] in distance, with < 110 angle. It needs the previous angle too.
+                if (last.Angle != null)
+                {
+                    wiggleBonus = angleBonus
+                                  * DiffUtils.Smootherstep(currDistance, radius, diameter)
+                                  * DiffUtils.Pow(DiffUtils.ReverseLerp(currDistance, diameter * 3, diameter), 1.8)
+                                  * DiffUtils.Smootherstep(currAngle, double.DegreesToRadians(110), double.DegreesToRadians(60))
+                                  * DiffUtils.Smootherstep(prevDistance, radius, diameter)
+                                  * DiffUtils.Pow(DiffUtils.ReverseLerp(prevDistance, diameter * 3, diameter), 1.8)
+                                  * DiffUtils.Smootherstep(lastAngle, double.DegreesToRadians(110), double.DegreesToRadians(60));
+                }
 
                 // R* Nerf strain time for above 300 1/2 fast objects smoothly.
                 const double nerf_base = 1.07;
@@ -103,21 +120,12 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators
                 // R* Penalize wide angles if their distances are quite small (consider as wide angle stream).
                 double wideStreamNerf = currDistance * 0.007 - 1.3;
                 wideAngleBonus *= Math.Clamp(wideStreamNerf, 0, 1);
-
-                // Apply wiggle bonus for jumps that are [radius, 3*diameter] in distance, with < 110 angle.
-                wiggleBonus = angleBonus
-                              * DiffUtils.Smootherstep(currDistance, radius, diameter)
-                              * DiffUtils.Pow(DiffUtils.ReverseLerp(currDistance, diameter * 3, diameter), 1.8)
-                              * DiffUtils.Smootherstep(currAngle, double.DegreesToRadians(110), double.DegreesToRadians(60))
-                              * DiffUtils.Smootherstep(prevDistance, radius, diameter)
-                              * DiffUtils.Pow(DiffUtils.ReverseLerp(prevDistance, diameter * 3, diameter), 1.8)
-                              * DiffUtils.Smootherstep(lastAngle, double.DegreesToRadians(110), double.DegreesToRadians(60));
             }
 
             if (Math.Max(prevVelocity, currVelocity) != 0)
             {
-                prevVelocity = (prevDistance + (withSliderTravelDistance ? lastLast.TravelDistance : 0)) / last.RelaxDeltaTime;
-                currVelocity = (currDistance + (withSliderTravelDistance ? last.TravelDistance : 0)) / current.RelaxDeltaTime;
+                prevVelocity = (prevDistance + (withSliderTravelDistance ? lastLast.RelaxTravelDistance : 0)) / last.RelaxDeltaTime;
+                currVelocity = (currDistance + (withSliderTravelDistance ? last.RelaxTravelDistance : 0)) / current.RelaxDeltaTime;
 
                 double distRatioBase = Math.Sin(Math.PI / 2 * Math.Abs(prevVelocity - currVelocity) / Math.Max(prevVelocity, currVelocity));
                 double distRatio = DiffUtils.Pow(distRatioBase, 2);
@@ -130,7 +138,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators
                 velocityChangeBonus *= DiffUtils.Pow(bonusBase, 2);
             }
 
-            if (last.BaseObject is Slider && !last.TrackingInterrupted)
+            if (last.RelaxFollowsSlider)
                 sliderBonus = last.TravelDistance / last.TravelTime;
 
             aimStrain += wiggleBonus * wiggle_multiplier;
@@ -140,9 +148,6 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators
 
             if (withSliderTravelDistance)
                 aimStrain += sliderBonus * slider_multiplier;
-
-            if (currDistance < 350)
-                aimStrain *= RelaxRhythmEvaluator.EvaluateDifficultyOf(current, current.HitWindowGreat);
 
             double jump = aimStrain * movement;
             if (current.RelaxOverlapFlow is not double flow)

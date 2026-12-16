@@ -1,5 +1,5 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
-// See the LICENCE-OSU file in the repository root for full licence text.
+﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh> & GooGuTeam. Licensed under the MIT Licence.
+// See the LICENCE & LICENCE-OSU file in the repository root for full licence text.
 
 using System;
 using osu.Game.Rulesets.Difficulty.Preprocessing;
@@ -60,17 +60,19 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators.Aim
             // Penalize angle repetition.
             snapDifficulty *= vectorAngleRepetition(osuCurrObj, osuLastObj);
 
-            if (osuCurrObj.Angle != null && osuLastObj.Angle != null)
+            // An angle with a leg of no length has no direction, so it gets no bonus. As the previous angle it repeats any angle,
+            // so stacking an object cannot avoid the repetition penalties.
+            if (osuCurrObj.Angle is double currAngle && osuLastObj.HasAnglePoints)
             {
-                double currAngle = osuCurrObj.Angle.Value;
-                double lastAngle = osuLastObj.Angle.Value;
+                double lastAngle = osuLastObj.Angle ?? currAngle;
 
                 // Rewarding angles, take the smaller velocity as base.
                 double velocityInfluence = Math.Min(currVelocity, prevVelocity);
 
                 double acuteAngleBonus = 0;
 
-                if (Math.Max(osuCurrObj.AdjustedDeltaTime, osuLastObj.AdjustedDeltaTime) < 1.25 * Math.Min(osuCurrObj.AdjustedDeltaTime, osuLastObj.AdjustedDeltaTime)) // If rhythms are the same.
+                // If rhythms are the same. An exact 1.25 ratio counts as different, also when rate changes round it either way.
+                if (Math.Max(osuCurrObj.AdjustedDeltaTime, osuLastObj.AdjustedDeltaTime) < 1.25 * Math.Min(osuCurrObj.AdjustedDeltaTime, osuLastObj.AdjustedDeltaTime) - OsuDifficultyHitObject.TIME_ROUNDING_MARGIN)
                 {
                     acuteAngleBonus = CalcAngleAcuteness(currAngle);
 
@@ -120,15 +122,19 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators.Aim
 
                 // Apply wiggle bonus for jumps that are [radius, 3*diameter] in distance, with < 110 angle
                 // https://www.desmos.com/calculator/dp0v0nvowc
-                double wiggleBonus = velocityInfluence
-                                     * DiffUtils.Smootherstep(currDistance, radius, diameter)
-                                     * DiffUtils.Pow(DiffUtils.ReverseLerp(currDistance, diameter * 3, diameter), 1.8)
-                                     * DiffUtils.Smootherstep(currAngle, double.DegreesToRadians(110), double.DegreesToRadians(60))
-                                     * DiffUtils.Smootherstep(prevDistance, radius, diameter)
-                                     * DiffUtils.Pow(DiffUtils.ReverseLerp(prevDistance, diameter * 3, diameter), 1.8)
-                                     * DiffUtils.Smootherstep(lastAngle, double.DegreesToRadians(110), double.DegreesToRadians(60));
+                // A wiggle needs the previous angle too.
+                if (osuLastObj.Angle != null)
+                {
+                    double wiggleBonus = velocityInfluence
+                                         * DiffUtils.Smootherstep(currDistance, radius, diameter)
+                                         * DiffUtils.Pow(DiffUtils.ReverseLerp(currDistance, diameter * 3, diameter), 1.8)
+                                         * DiffUtils.Smootherstep(currAngle, double.DegreesToRadians(110), double.DegreesToRadians(60))
+                                         * DiffUtils.Smootherstep(prevDistance, radius, diameter)
+                                         * DiffUtils.Pow(DiffUtils.ReverseLerp(prevDistance, diameter * 3, diameter), 1.8)
+                                         * DiffUtils.Smootherstep(lastAngle, double.DegreesToRadians(110), double.DegreesToRadians(60));
 
-                snapDifficulty += wiggleBonus * wiggle_multiplier;
+                    snapDifficulty += wiggleBonus * wiggle_multiplier;
+                }
             }
 
             if (Math.Max(prevVelocity, currVelocity) != 0)
@@ -172,7 +178,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators.Aim
 
         private static double vectorAngleRepetition(OsuDifficultyHitObject current, OsuDifficultyHitObject previous)
         {
-            if (current.Angle == null || previous.Angle == null)
+            if (!current.HasAnglePoints || !previous.HasAnglePoints)
                 return 1;
 
             const double note_limit = 6;
@@ -189,7 +195,8 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators.Aim
                     break;
 
                 // Only consider vectors in the same jump section, stopping to change rhythm ruins momentum
-                if (Math.Max(current.AdjustedDeltaTime, prevObj.AdjustedDeltaTime) > 1.1 * Math.Min(current.AdjustedDeltaTime, prevObj.AdjustedDeltaTime))
+                // An exact 1.1 ratio stays in the section, as it does for whole-millisecond timings without a rate change.
+                if (Math.Max(current.AdjustedDeltaTime, prevObj.AdjustedDeltaTime) > 1.1 * Math.Min(current.AdjustedDeltaTime, prevObj.AdjustedDeltaTime) + OsuDifficultyHitObject.TIME_ROUNDING_MARGIN)
                     break;
 
                 if (prevObj.NormalisedVectorAngle != null && current.NormalisedVectorAngle != null)
@@ -205,12 +212,12 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators.Aim
 
             double stackFactor = DiffUtils.Smootherstep(current.LazyJumpDistance, 0, OsuDifficultyHitObject.NORMALISED_DIAMETER);
 
-            double currAngle = current.Angle.Value;
-            double lastAngle = previous.Angle.Value;
+            double angleDifferenceAdjusted = Math.Cos(2 * Math.Min(double.DegreesToRadians(45), OsuDifficultyHitObject.AngleDifference(current, previous) * stackFactor));
 
-            double angleDifferenceAdjusted = Math.Cos(2 * Math.Min(double.DegreesToRadians(45), Math.Abs(currAngle - lastAngle) * stackFactor));
+            // A previous angle without a direction repeats the current one, and if neither has a direction, any angle.
+            double lastAcuteness = (previous.Angle ?? current.Angle) is double lastAngle ? CalcAngleAcuteness(lastAngle) : 1;
 
-            double baseNerf = 1 - maximum_repetition_nerf * CalcAngleAcuteness(lastAngle) * angleDifferenceAdjusted;
+            double baseNerf = 1 - maximum_repetition_nerf * lastAcuteness * angleDifferenceAdjusted;
 
             return DiffUtils.Pow(baseNerf + (1 - baseNerf) * vectorRepetition * maximum_vector_influence * stackFactor, 2);
         }

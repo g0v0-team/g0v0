@@ -88,16 +88,47 @@ namespace osu.Game.Rulesets.Osu.Tests
             Assert.That(current.TravelDistance > 0, Is.EqualTo(requiresTravel));
         }
 
-        private static Slider createSlider(int length, double beatLength, int repeats = 0)
+        // 6 px/ms: the tail is judged halfway, 120 px out, within one radius plus the follow area.
+        [TestCase(240, 1000 / 3.0, true)]
+        // The same speed judged 200 px out has to be followed.
+        [TestCase(400, 1000 / 3.0, false)]
+        // A slow slider is judged near its end.
+        [TestCase(220, 4000, false)]
+        public void TestRelaxStationarySlider(int length, double beatLength, bool stationary)
+        {
+            var slider = createSlider(length, beatLength);
+            var current = new OsuDifficultyHitObject(slider, new HitCircle(), 1, new List<DifficultyHitObject>(), 0);
+
+            Assert.That(current.TravelDistance, Is.Positive);
+            Assert.That(current.RelaxSliderStationary, Is.EqualTo(stationary));
+            Assert.That(current.RelaxFollowsSlider, Is.Not.EqualTo(stationary));
+            Assert.That(current.RelaxTravelDistance, stationary ? Is.Zero : Is.EqualTo(current.TravelDistance));
+        }
+
+        [Test]
+        public void TestRelaxStationaryFoldedSlider()
+        {
+            // The path is longer than a radius plus the follow area, but folds back within reach.
+            // A tick at the far end makes the lazy cursor travel towards it.
+            var slider = createSlider(0, 1000, path: new[] { Vector2.Zero, new Vector2(110, 0), Vector2.Zero, new Vector2(0, 30) }, velocity: 0.55, ticks: true);
+            var current = new OsuDifficultyHitObject(slider, new HitCircle(), 1, new List<DifficultyHitObject>(), 0);
+
+            Assert.That(slider.Distance, Is.GreaterThan(slider.Radius * 3.4));
+            Assert.That(slider.NestedHitObjects, Has.Some.TypeOf<SliderTick>());
+            Assert.That(current.TravelDistance, Is.Positive);
+            Assert.That(current.RelaxSliderStationary, Is.True);
+        }
+
+        private static Slider createSlider(int length, double beatLength, int repeats = 0, Vector2[]? path = null, double velocity = 10, bool ticks = false)
         {
             var points = new ControlPointInfo();
             points.Add(0, new TimingControlPoint { BeatLength = beatLength });
             var slider = new Slider
             {
                 Position = centre,
-                Path = new SliderPath(PathType.LINEAR, new[] { Vector2.Zero, new Vector2(length, 0) }),
-                SliderVelocityMultiplier = 10,
-                GenerateTicks = false,
+                Path = new SliderPath(PathType.LINEAR, path ?? new[] { Vector2.Zero, new Vector2(length, 0) }),
+                SliderVelocityMultiplier = velocity,
+                GenerateTicks = ticks,
                 RepeatCount = repeats,
             };
             slider.ApplyDefaults(points, difficulty);

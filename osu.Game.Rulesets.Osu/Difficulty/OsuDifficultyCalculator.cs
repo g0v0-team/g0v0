@@ -21,7 +21,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty
 {
     public class OsuDifficultyCalculator : DifficultyCalculator
     {
-        public override int Version => 20261214;
+        public override int Version => 20261216;
 
         public OsuDifficultyCalculator(IRulesetInfo ruleset, IWorkingBeatmap beatmap)
             : base(ruleset, beatmap)
@@ -114,9 +114,8 @@ namespace osu.Game.Rulesets.Osu.Difficulty
                 ? aimNoSlidersRating / aimRating
                 : 1;
 
-            // Dropping a slider must never increase relax aim pp.
-            if (aim is Relax)
-                sliderFactor = Math.Min(1, sliderFactor);
+            // Dropping a slider must never increase aim pp, in any mode.
+            sliderFactor = Math.Min(1, sliderFactor);
 
             double speedRating = calculateDifficultyRating(speedDifficultyValue);
             double readingRating = calculateDifficultyRating(readingDifficultyValue);
@@ -168,7 +167,8 @@ namespace osu.Game.Rulesets.Osu.Difficulty
                 SpinnerCount = spinnerCount,
                 NestedScorePerObject = sliderNestedScorePerObject,
                 LegacyScoreBaseMultiplier = legacyScoreBaseMultiplier,
-                MaximumLegacyComboScore = scoreAttributes.ComboScore
+                MaximumLegacyComboScore = scoreAttributes.ComboScore,
+                RelaxMovementCount = aim is Relax relax ? relax.MovementCount : null,
             };
 
             return attributes;

@@ -30,6 +30,8 @@ namespace osu.Game.Rulesets.Osu.Difficulty
     {
         public const double RELAX_MULTIPLIER = 1.18;
 
+        private static readonly ScoreProcessor score_processor = new OsuScoreProcessor();
+
         private bool usingClassicSliderAccuracy;
         private bool usingScoreV2;
 
@@ -98,6 +100,18 @@ namespace osu.Game.Rulesets.Osu.Difficulty
             countSliderEndsDropped = Math.Max(0, osuAttributes.SliderCount - score.Statistics.GetValueOrDefault(HitResult.SliderTailHit));
             countSliderTickMiss = score.Statistics.GetValueOrDefault(HitResult.LargeTickMiss);
 
+            // Spun Out applies to the share of spinners among all judgements.
+            int allJudgements = totalHits;
+
+            // Relax gets spinners too short to need spinning as free greats. Count only circles and sliders, taking every spinner
+            // to be a great, so that padding a map with such spinners can neither dilute misses nor raise accuracy.
+            if (isRelax)
+            {
+                int spinners = Math.Min(osuAttributes.SpinnerCount, countGreat);
+                accuracy = accuracyWithout(score, spinners);
+                countGreat -= spinners;
+            }
+
             aimEstimatedSliderBreaks = speedEstimatedSliderBreaks = 0;
 
             var difficulty = OsuPerformanceCalculator.GetModdedDifficulty(score, mods);
@@ -149,8 +163,8 @@ namespace osu.Game.Rulesets.Osu.Difficulty
             if (mods.Any(m => m is OsuModNoFail))
                 multiplier *= Math.Max(0.90, 1.0 - 0.02 * effectiveMissCount);
 
-            if (mods.Any(m => m is OsuModSpunOut) && totalHits > 0)
-                multiplier *= 1.0 - DiffUtils.Pow((double)osuAttributes.SpinnerCount / totalHits, 0.85);
+            if (mods.Any(m => m is OsuModSpunOut) && allJudgements > 0)
+                multiplier *= 1.0 - DiffUtils.Pow((double)osuAttributes.SpinnerCount / allJudgements, 0.85);
 
             if (isRelax)
                 multiplier *= RELAX_MULTIPLIER;
@@ -172,7 +186,8 @@ namespace osu.Game.Rulesets.Osu.Difficulty
 
             if (isRelax && (countMiss > 0 || countOk > 0 || countMeh > 0))
             {
-                double route = RelaxRoute.Fraction(osuAttributes.RelaxMotionCurve, Math.Max(0, countMiss - osuAttributes.SpinnerCount), countOk, countMeh);
+                // Spinners too short to need spinning are free greats, so never let them absorb misses.
+                double route = RelaxRoute.Fraction(osuAttributes.RelaxMotionCurve, countMiss, countOk, countMeh);
                 aimValue *= route;
                 flashlightValue *= route;
                 readingValue *= route;
@@ -229,12 +244,13 @@ namespace osu.Game.Rulesets.Osu.Difficulty
 
             double lengthBonusBase = isRelax ? 0.88 : 0.95;
             double hitMultiple = isRelax ? 0.4 : 0.35;
-            double lengthBonus = lengthBonusBase + hitMultiple * Math.Min(1.0, totalHits / 2000.0) +
-                                 (totalHits > 2000 ? Math.Log10(totalHits / 2000.0) * 0.5 : 0.0);
+            int lengthHits = isRelax ? relaxLength(attributes) : totalHits;
+            double lengthBonus = lengthBonusBase + hitMultiple * Math.Min(1.0, lengthHits / 2000.0) +
+                                 (lengthHits > 2000 ? Math.Log10(lengthHits / 2000.0) * 0.5 : 0.0);
             aimValue *= lengthBonus;
 
             if (isRelax)
-                aimValue *= relaxAimScale(attributes, OsuPerformanceCalculator.DifficultyToPerformance(attributes.AimDifficulty) * lengthBonus);
+                aimValue *= relaxAimScale(attributes, OsuPerformanceCalculator.DifficultyToPerformance(attributes.AimDifficulty) * lengthBonus, lengthHits);
 
             if (effectiveMissCount > 0)
             {
@@ -308,7 +324,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty
 
         // Calibrated on SS. Use the unpenalised aim as the reference so a miss or slider
         // break cannot increase the multiplier. The entire bonus follows aim penalties.
-        private double relaxAimScale(OsuDifficultyAttributes attributes, double baseAim)
+        private double relaxAimScale(OsuDifficultyAttributes attributes, double baseAim, int moving)
         {
             int targets = attributes.HitCircleCount + attributes.SliderCount;
             if (targets == 0 || baseAim <= 0)
@@ -316,7 +332,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty
 
             double movement = DiffUtils.Smootherstep(attributes.AimDifficulty, 0, 0.5)
                               * DiffUtils.Smootherstep(attributes.AimDifficultStrainCount / targets, 0, 0.05);
-            double length = DiffUtils.Pow(targets / 1000.0, targets < 1000 ? 0.3 : 0.1);
+            double length = DiffUtils.Pow(moving / 1000.0, moving < 1000 ? 0.3 : 0.1);
             double reference = baseAim * (clockRate <= 1 ? 1.2 : 1);
             double ratio = 205 * Math.Exp(0.415 * (overallDifficulty - 10)) * length / reference;
             return 1 + movement * Math.Min(24, 0.87 * DiffUtils.Pow(ratio, 1.05));
@@ -603,5 +619,40 @@ namespace osu.Game.Rulesets.Osu.Difficulty
         private int totalHits => countGreat + countOk + countMeh + countMiss;
         private int totalSuccessfulHits => countGreat + countOk + countMeh;
         private int totalImperfectHits => countOk + countMeh + countMiss;
+
+        /// <summary>
+        /// The accuracy of the score without the given number of greats.
+        /// </summary>
+        private double accuracyWithout(IScoreInfo score, int greats)
+        {
+            if (greats == 0)
+                return accuracy;
+
+            // The base score of the best judgements that count towards accuracy, as the score processor adds it up.
+            // ScoreV1 and ScoreV2 count only basic judgements (see ScoreProcessor.ResultAffectsAccuracy).
+            bool basicOnly = usingScoreV2 || mods.Any(m => m is ModScoreV1);
+            double maximum = score.MaximumStatistics.Where(s => basicOnly ? s.Key.IsBasic() : s.Key.AffectsAccuracy())
+                                  .Sum(s => (double)s.Value * score_processor.GetBaseScoreForResult(s.Key));
+
+            // Without maximum statistics, take the accuracy to be over judgement counts.
+            if (maximum <= 0)
+                maximum = score_processor.GetBaseScoreForResult(HitResult.Great) * (double)totalHits;
+
+            double removed = score_processor.GetBaseScoreForResult(HitResult.Great) * (double)greats;
+
+            if (maximum <= removed)
+                return accuracy;
+
+            return Math.Clamp((accuracy * maximum - removed) / (maximum - removed), 0, 1);
+        }
+
+        // Length counts objects that need the cursor to move. Ranked maps weight 76-100% of their
+        // circles and sliders as movement, mostly partial moves, so allow a quarter on top: padding
+        // with objects hit from a parked cursor then adds little. Older cached attributes without
+        // the movement count fall back to every circle and slider.
+        private const double relax_length_allowance = 1.25;
+
+        private int relaxLength(OsuDifficultyAttributes attributes)
+            => attributes.RelaxMovementCount is double movement ? (int)Math.Round(Math.Min(totalHits, relax_length_allowance * movement)) : totalHits;
     }
 }

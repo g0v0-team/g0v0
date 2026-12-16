@@ -75,10 +75,10 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators
 
                     flashlightDifficulty += stackNerf * opacityBonus * scalingFactor * jumpDistance / cumulativeStrainTime;
 
-                    if (currentObj.Angle != null && osuCurrent.Angle != null)
+                    if (currentObj.HasAnglePoints && osuCurrent.HasAnglePoints)
                     {
                         // Objects further back in time should count less for the nerf.
-                        if (Math.Abs(currentObj.Angle.Value - osuCurrent.Angle.Value) < 0.02)
+                        if (OsuDifficultyHitObject.AngleDifference(currentObj, osuCurrent) < 0.02)
                             angleRepeatCount += Math.Max(1.0 - 0.1 * i, 0.0);
                     }
                 }

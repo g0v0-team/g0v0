@@ -7,6 +7,7 @@ using System.Linq;
 using osu.Game.Rulesets.Difficulty.Preprocessing;
 using osu.Game.Rulesets.Difficulty.Utils;
 using osu.Game.Rulesets.Objects;
+using osu.Game.Rulesets.Objects.Types;
 using osu.Game.Rulesets.Osu.Mods;
 using osu.Game.Rulesets.Osu.Objects;
 using osu.Game.Rulesets.Osu.UI;
@@ -25,6 +26,12 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
         public const int NORMALISED_DIAMETER = NORMALISED_RADIUS * 2;
 
         public const int MIN_DELTA_TIME = 25;
+
+        /// <summary>
+        /// Rate changes and fractional offsets can round a whole-millisecond time a little either way.
+        /// Comparisons that must treat such times as exact allow this much.
+        /// </summary>
+        internal const double TIME_ROUNDING_MARGIN = 1e-6;
 
         private const float maximum_slider_radius = NORMALISED_RADIUS * 2.4f;
 
@@ -148,11 +155,48 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
         /// </summary>
         internal bool TrackingInterrupted { get; private set; }
 
+        private bool? relaxSliderStationary;
+
+        /// <summary>
+        /// Whether Relax can hit this <see cref="Slider"/>'s head and keep tracking it until its last judgement
+        /// without moving the cursor. The head accepts any point within one radius and tracking then keeps the
+        /// expanded follow area, so fast short sliders are often collected from inside the head.
+        /// </summary>
+        internal bool RelaxSliderStationary => relaxSliderStationary ??= BaseObject is Slider slider && canHoldStill(slider);
+
+        /// <summary>
+        /// Whether Relax has to move the cursor to track this <see cref="Slider"/> to its last judgement.
+        /// </summary>
+        internal bool RelaxFollowsSlider => BaseObject is Slider && !TrackingInterrupted && !RelaxSliderStationary;
+
+        /// <summary>
+        /// <see cref="TravelDistance"/> as Relax plays it: none when the slider can be tracked from a single point.
+        /// </summary>
+        internal double RelaxTravelDistance => RelaxSliderStationary ? 0 : TravelDistance;
+
+        /// <summary>
+        /// <see cref="LazyJumpDistance"/> as Relax plays it: from the previous slider's head when that slider is tracked from a single point.
+        /// </summary>
+        internal double RelaxLazyJumpDistance => Previous(0) is OsuDifficultyHitObject { RelaxSliderStationary: true } ? JumpDistance : LazyJumpDistance;
+
         /// <summary>
         /// Angle the player has to take to hit this <see cref="OsuDifficultyHitObject"/>.
         /// Calculated as the angle between the circles (current-2, current-1, current).
+        /// Null without <see cref="HasAnglePoints"/>, or when either leg has no length and so no direction.
         /// </summary>
         public double? Angle { get; private set; }
+
+        /// <summary>
+        /// Whether this object and the two before it are positions an <see cref="Angle"/> is taken at.
+        /// </summary>
+        internal bool HasAnglePoints { get; private set; }
+
+        /// <summary>
+        /// How far apart the angles of two objects with <see cref="HasAnglePoints"/> are. An angle without a direction belongs
+        /// to a repeated position, which repeats any angle, so it differs from nothing. It gets no angle bonus either.
+        /// </summary>
+        internal static double AngleDifference(OsuDifficultyHitObject first, OsuDifficultyHitObject second)
+            => first.Angle is double a && second.Angle is double b ? Math.Abs(a - b) : 0;
 
         /// <summary>
         /// Angle of the vector created between current and current-1
@@ -324,8 +368,9 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
             for (int k = 0; k <= count; k++)
             {
                 hit[k] = time[k];
+                // Compare with a margin: rate changes and offsets round a gap of exactly 25 ms either way.
                 free[k] = latest[k] > earliest[k]
-                          && ((k > 0 && time[k] - time[k - 1] < MIN_DELTA_TIME) || (k < count && time[k + 1] - time[k] < MIN_DELTA_TIME));
+                          && ((k > 0 && time[k] - time[k - 1] < MIN_DELTA_TIME - TIME_ROUNDING_MARGIN) || (k < count && time[k + 1] - time[k] < MIN_DELTA_TIME - TIME_ROUNDING_MARGIN));
                 any |= free[k];
             }
 
@@ -457,10 +502,8 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
 
             // The cursor can start up to one radius along the path and stay there
             // through every reversal if the rest fits inside the follow circle.
-            bool followSlider = includeSliders && LastObject is Slider slider
-                                               && slider.Distance * NORMALISED_RADIUS > slider.Radius * (maximum_slider_radius + NORMALISED_RADIUS);
-            double travel = followSlider && Previous() is OsuDifficultyHitObject last ? last.TravelDistance : 0;
-            double jump = followSlider ? LazyJumpDistance : JumpDistance;
+            double travel = includeSliders && Previous() is OsuDifficultyHitObject last ? last.RelaxTravelDistance : 0;
+            double jump = includeSliders ? RelaxLazyJumpDistance : JumpDistance;
 
             if (jump + travel == 0)
                 return 0;
@@ -558,13 +601,15 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
 
                 Vector2 lastLastCursorPosition = getEndCursorPosition(lastLastDifficultyObject);
 
-                double angle = calculateAngle(BaseObject.StackedPosition, lastCursorPosition, lastLastCursorPosition);
-                double sliderAngle = calculateSliderAngle(lastDifficultyObject, lastLastCursorPosition);
+                double? angle = calculateAngle(BaseObject.StackedPosition, lastCursorPosition, lastLastCursorPosition);
+                var (sliderLast, sliderLastLast) = sliderAnglePoints(lastDifficultyObject, lastLastCursorPosition);
+                double? sliderAngle = calculateAngle(BaseObject.StackedPosition, sliderLast, sliderLastLast);
 
                 Vector2 v = BaseObject.StackedPosition - lastCursorPosition;
                 NormalisedVectorAngle = Math.Atan2(Math.Abs(v.Y), Math.Abs(v.X));
 
-                Angle = Math.Min(angle, sliderAngle);
+                Angle = angle is double a && sliderAngle is double b ? Math.Min(a, b) : angle ?? sliderAngle;
+                HasAnglePoints = true;
             }
         }
 
@@ -698,6 +743,102 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
             }
         }
 
+        // Tracking is continuous: once the ball leaves the expanded follow area it must be
+        // caught again within the ball itself. Sample the ball through the tracked interval
+        // and minimise the largest distance to it over the head's hit area.
+        private bool canHoldStill(Slider slider)
+        {
+            if (LazyTravelTime <= 0 || slider.Duration <= 0)
+                return true;
+
+            double radius = slider.Radius;
+            double follow = radius * maximum_slider_radius / NORMALISED_RADIUS;
+            Vector2 head = slider.StackedPosition;
+
+            double travelled = slider.Distance * slider.SpanCount() * Math.Min(1, LazyTravelTime / slider.Duration);
+            int count = Math.Clamp((int)Math.Ceiling(travelled / (radius / 4)), 1, 256);
+            var ball = new Vector2[count + 1];
+
+            for (int i = 0; i <= count; i++)
+            {
+                double progress = Math.Min(1, LazyTravelTime * i / count / slider.Duration);
+                ball[i] = clampToPlayfield(slider.StackedPositionAt(progress));
+
+                if ((ball[i] - head).Length > radius + follow)
+                    return false;
+            }
+
+            // The largest distance from the point to the ball, and the offset to the first position that far.
+            // Stops early once the distance reaches the bound, since the point then cannot beat it.
+            (double distance, Vector2 offset) farthest(Vector2 point, double bound)
+            {
+                double distance = 0;
+                Vector2 offset = Vector2.Zero;
+
+                foreach (var position in ball)
+                {
+                    double d = (position - point).Length;
+
+                    if (d > distance)
+                    {
+                        distance = d;
+                        offset = position - point;
+
+                        if (distance >= bound)
+                            break;
+                    }
+                }
+
+                return (distance, offset);
+            }
+
+            Vector2 project(Vector2 point)
+            {
+                Vector2 offset = point - head;
+                float length = offset.Length;
+                return length <= radius ? point : head + offset * (float)(radius / length);
+            }
+
+            // The largest distance is convex in the cursor position, so a shrinking
+            // pattern search inside the head converges to the best stationary point.
+            Vector2 best = head;
+            var (value, farthestOffset) = farthest(best, double.PositiveInfinity);
+            double step = radius / 2;
+
+            while (value > follow && step > 0.05)
+            {
+                bool improved = false;
+
+                // Also step straight towards the farthest point, the descent direction
+                // whenever a single point determines the distance.
+                Vector2 towards = farthestOffset;
+                double distance = value;
+
+                for (int direction = 0; direction <= 8; direction++)
+                {
+                    double angle = direction * Math.PI / 4;
+                    Vector2 offset = direction == 8
+                        ? towards * (float)(step / Math.Max(distance, 1e-6))
+                        : new Vector2((float)(step * Math.Cos(angle)), (float)(step * Math.Sin(angle)));
+                    Vector2 candidate = project(best + offset);
+                    var (candidateValue, candidateOffset) = farthest(candidate, value);
+
+                    if (candidateValue < value)
+                    {
+                        best = candidate;
+                        value = candidateValue;
+                        farthestOffset = candidateOffset;
+                        improved = true;
+                    }
+                }
+
+                if (!improved)
+                    step /= 2;
+            }
+
+            return value <= follow;
+        }
+
         private static Vector2 clampToPlayfield(Vector2 position)
         {
             // Leave room for the stack offset on objects along the edge.
@@ -705,7 +846,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
             return Vector2.Clamp(position, -margin, OsuPlayfield.BASE_SIZE + margin);
         }
 
-        private double calculateSliderAngle(OsuDifficultyHitObject lastDifficultyObject, Vector2 lastLastCursorPosition)
+        private (Vector2 last, Vector2 lastLast) sliderAnglePoints(OsuDifficultyHitObject lastDifficultyObject, Vector2 lastLastCursorPosition)
         {
             Vector2 lastCursorPosition = getEndCursorPosition(lastDifficultyObject);
 
@@ -715,13 +856,22 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
                 lastLastCursorPosition = clampToPlayfield(secondLastNestedObject.StackedPosition);
             }
 
-            return calculateAngle(BaseObject.StackedPosition, lastCursorPosition, lastLastCursorPosition);
+            return (lastCursorPosition, lastLastCursorPosition);
         }
 
-        private double calculateAngle(Vector2 currentPosition, Vector2 lastPosition, Vector2 lastLastPosition)
+        /// <summary>
+        /// The angle at <paramref name="lastPosition"/>, or null when either leg is too short to have a direction.
+        /// With a leg of no length the signs of zero products would decide it, so it would flip with the other leg's direction.
+        /// </summary>
+        private static double? calculateAngle(Vector2 currentPosition, Vector2 lastPosition, Vector2 lastLastPosition)
         {
+            const float min_leg = 1e-3f;
+
             Vector2 v1 = lastLastPosition - lastPosition;
             Vector2 v2 = currentPosition - lastPosition;
+
+            if (v1.Length < min_leg || v2.Length < min_leg)
+                return null;
 
             float dot = Vector2.Dot(v1, v2);
             float det = v1.X * v2.Y - v1.Y * v2.X;

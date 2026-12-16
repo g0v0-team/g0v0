@@ -4,7 +4,6 @@
 using System;
 using System.Linq;
 using osu.Game.Rulesets.Difficulty.Preprocessing;
-using osu.Game.Rulesets.Difficulty.Skills;
 using osu.Game.Rulesets.Difficulty.Utils;
 using osu.Game.Rulesets.Mods;
 using osu.Game.Rulesets.Osu.Difficulty.Evaluators;
@@ -16,7 +15,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
     /// <summary>
     /// Represents the skill required to memorise and hit every object in a map with the Flashlight mod enabled.
     /// </summary>
-    public class Flashlight : StrainSkill
+    public class Flashlight : TrailingPeakSkill
     {
         private readonly int totalObjects;
 
@@ -28,9 +27,11 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
 
         private double currentStrain;
 
-        private double strainDecay(double ms) => DiffUtils.Pow(0.15, ms / 1000);
+        private const double strain_decay_base = 0.15;
 
-        protected override double CalculateInitialStrain(double time, DifficultyHitObject current) => currentStrain * strainDecay(time - current.Previous().StartTime);
+        protected override double StrainDecayBase => strain_decay_base;
+
+        private double strainDecay(double ms) => DiffUtils.Pow(strain_decay_base, ms / 1000);
 
         protected override double StrainValueAt(DifficultyHitObject current)
         {
@@ -77,7 +78,9 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
 
         public override double DifficultyValue()
         {
-            double sum = GetCurrentStrainPeaks().Sum();
+            // The sum of section peaks averaged over every alignment of the sections, so that it
+            // does not depend on where the map's objects fall against absolute time.
+            double sum = AverageSum();
 
             // Account for shorter maps having a higher ratio of 0 combo/100 combo flashlight radius.
             sum *= 0.7 + 0.1 * Math.Min(1.0, totalObjects / 200.0) +
