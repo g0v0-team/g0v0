@@ -237,7 +237,36 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
         /// <summary>
         /// Selective bonus for maps with higher circle size.
         /// </summary>
-        public double SmallCircleBonus => Math.Max(1.0, 1.0 + (30 - BaseObject.Radius) / 70);
+        public double SmallCircleBonus => Math.Max(1.0, 1.0 + (30 - AimRadius(BaseObject.Radius)) / 70);
+
+        /// <summary>
+        /// The radius of a circle at circle size 7. Aim scales distances as if circles were no smaller than this;
+        /// below it, a jump keeps getting harder only by Fitts' law (see <see cref="ScaleJump"/>).
+        /// </summary>
+        public const double FITTS_RADIUS = OsuHitObject.OBJECT_RADIUS * (1.0 - 0.7f * (7 - 5) / 5.0) / 2 * 1.00041;
+
+        public static double AimRadius(double radius) => Math.Max(radius, FITTS_RADIUS);
+
+        /// <summary>
+        /// Normalises a jump of <paramref name="rawDistance"/> osu! pixels onto circles of radius <paramref name="radius"/>.
+        /// At circle size 7 and above this is the plain scaling. On smaller circles the jump counts as the same jump at circle size 7,
+        /// times the ratio of the two Fitts indices of difficulty log2(D / W + 1), so tiny circles stay harder without blowing up.
+        /// </summary>
+        public static float ScaleJump(float rawDistance, double radius)
+        {
+            if (radius >= FITTS_RADIUS || rawDistance <= 0)
+                return rawDistance * (NORMALISED_RADIUS / (float)radius);
+
+            double reference = rawDistance / (2 * FITTS_RADIUS);
+
+            // For very short moves the ratio of the two indices tends to FITTS_RADIUS / radius, the plain scaling,
+            // and computing it directly would divide zero by zero.
+            if (reference < 1e-6)
+                return rawDistance * (NORMALISED_RADIUS / (float)radius);
+
+            double fitts = Math.Log2(rawDistance / (2 * radius) + 1) / Math.Log2(reference + 1);
+            return (float)(rawDistance * NORMALISED_RADIUS / FITTS_RADIUS * fitts);
+        }
 
         /// <summary>
         /// Object's immediate OverallDifficulty value calculated from the raw hitwindow.
@@ -611,15 +640,15 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
                 return;
 
             // We will scale distances by this factor, so we can assume a uniform CircleSize among beatmaps.
-            float scalingFactor = NORMALISED_RADIUS / (float)BaseObject.Radius;
+            float scalingFactor = NORMALISED_RADIUS / (float)AimRadius(BaseObject.Radius);
 
             var lastDifficultyObject = Previous() as OsuDifficultyHitObject;
             var lastLastDifficultyObject = Previous(1) as OsuDifficultyHitObject;
 
             Vector2 lastCursorPosition = lastDifficultyObject != null ? getEndCursorPosition(lastDifficultyObject) : LastObject.StackedPosition;
 
-            JumpDistance = (LastObject.StackedPosition - BaseObject.StackedPosition).Length * scalingFactor;
-            LazyJumpDistance = (BaseObject.StackedPosition - lastCursorPosition).Length * scalingFactor;
+            JumpDistance = ScaleJump((LastObject.StackedPosition - BaseObject.StackedPosition).Length, BaseObject.Radius);
+            LazyJumpDistance = ScaleJump((BaseObject.StackedPosition - lastCursorPosition).Length, BaseObject.Radius);
             MinimumJumpDistance = LazyJumpDistance;
 
             if (LastObject is Slider && lastDifficultyObject != null)
@@ -649,7 +678,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
                 // Thus, the player is assumed to jump the minimum of these two distances in all cases.
                 //
 
-                float tailJumpDistance = Vector2.Subtract(lastDifficultyObject.EndPosition, BaseObject.StackedPosition).Length * scalingFactor;
+                float tailJumpDistance = ScaleJump(Vector2.Subtract(lastDifficultyObject.EndPosition, BaseObject.StackedPosition).Length, BaseObject.Radius);
                 MinimumJumpDistance = Math.Max(0, Math.Min(LazyJumpDistance - (maximum_slider_radius - assumed_slider_radius), tailJumpDistance - maximum_slider_radius));
             }
 
@@ -756,7 +785,10 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
 
             Vector2 currCursorPosition = slider.StackedPosition;
 
-            double scalingFactor = NORMALISED_RADIUS / slider.Radius; // lazySliderDistance is coded to be sensitive to scaling, this makes the maths easier with the thresholds being used.
+            // lazySliderDistance is coded to be sensitive to scaling, this makes the maths easier with the thresholds being used.
+            // The follow circle is as large as the slider really is, so the cursor path uses the real radius.
+            // Only the distance it travels is eased by Fitts' law on small circles (see ScaleJump).
+            double scalingFactor = NORMALISED_RADIUS / slider.Radius;
 
             for (int i = 1; i < nestedObjects.Count; i++)
             {
@@ -795,7 +827,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
                     // this finds the positional delta from the required radius and the current position, and updates the currCursorPosition accordingly, as well as rewarding distance.
                     currCursorPosition = Vector2.Add(currCursorPosition, Vector2.Multiply(currMovement, (float)((currMovementLength - requiredMovement) / currMovementLength)));
                     currMovementLength *= (currMovementLength - requiredMovement) / currMovementLength;
-                    LazyTravelDistance += currMovementLength;
+                    LazyTravelDistance += slider.Radius >= FITTS_RADIUS ? currMovementLength : ScaleJump((float)(currMovementLength / scalingFactor), slider.Radius);
                 }
             }
 
