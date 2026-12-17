@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using osu.Game.Rulesets.Difficulty.Utils;
 using osu.Game.Rulesets.Osu.Mods;
 using osu.Game.Rulesets.Osu.Objects;
@@ -30,25 +31,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
                 return Array.Empty<double>();
 
             int n = objects.Count + 1;
-            Vector2[] centres = new Vector2[n];
-            double[] time = new double[n];
-            double[] early = new double[n];
-            double[] late = new double[n];
-            double[] radius = new double[n];
-
-            for (int i = 0; i < n; i++)
-            {
-                var head = (OsuHitObject)(i == 0 ? objects[0].LastObject : objects[i - 1].BaseObject);
-                centres[i] = head.StackedPosition;
-
-                // Spinners separate independent routes. Keeping them costs nothing.
-                radius[i] = head is Spinner ? 0 : head.Radius;
-                var obj = objects[Math.Max(0, i - 1)];
-                double start = obj.ToPlayTime(head.StartTime);
-                time[i] = i == 0 ? start : Math.Max(start, time[i - 1] + 0.001);
-                early[i] = Math.Min(OsuModRelax.RELAX_LENIENCY / obj.ClockRate, i == 0 ? double.PositiveInfinity : time[i] - time[i - 1]);
-                late[i] = obj.HitWindowGreat / 2;
-            }
+            readHeads(objects, out var centres, out double[] time, out double[] early, out double[] late, out double[] radius);
 
             // Approximate edges are only used to choose subsequences. Independently
             // overlapping pairs need not have one common cursor position.
@@ -378,6 +361,93 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
 
                     result[offset + j] = Math.Min(1, sum / full);
                 }
+            }
+        }
+
+        /// <summary>
+        /// On a touch device either of two fingers can tap each head. Returns the least head-to-head motion two fingers need,
+        /// as a fraction of the motion one cursor needs. Each finger pays squared distance over time between its own taps,
+        /// measured edge to edge with the same Relax timing slack as <see cref="Calculate"/>.
+        /// Alternating between two spots needs no motion, while a stream needs as much as with one cursor.
+        /// </summary>
+        public static double TouchMotion(IReadOnlyList<OsuDifficultyHitObject> objects)
+        {
+            int n = objects.Count + 1;
+            if (n < 3)
+                return 1;
+
+            readHeads(objects, out var centres, out double[] time, out double[] early, out double[] late, out double[] radius);
+
+            double edge(int i, int j)
+            {
+                if (radius[i] == 0 || radius[j] == 0)
+                    return 0;
+
+                double distance = Math.Max(0, (centres[j] - centres[i]).Length - radius[i] - radius[j]);
+                return distance * distance / (time[j] - time[i] + early[i] + late[j]);
+            }
+
+            double single = 0;
+            for (int j = 1; j < n; j++)
+                single += edge(j - 1, j);
+
+            if (single <= 0)
+                return 1;
+
+            // State: the idle finger last tapped head j - m (m = 1..window). Slot 0 means it is free,
+            // either because it has not tapped yet or because its last tap is too far back to matter.
+            int window = Math.Min(n, max_lookback);
+            double[] cost = new double[window + 1];
+            double[] next = new double[window + 1];
+            Array.Fill(cost, double.PositiveInfinity);
+            cost[0] = 0;
+
+            for (int j = 0; j + 1 < n; j++)
+            {
+                Array.Fill(next, double.PositiveInfinity);
+                double move = edge(j, j + 1);
+
+                for (int m = 0; m <= window; m++)
+                {
+                    if (double.IsPositiveInfinity(cost[m]))
+                        continue;
+
+                    // The finger on j also taps j + 1, and the idle finger ages by one head.
+                    int aged = m == 0 || m + 1 > window ? 0 : m + 1;
+                    next[aged] = Math.Min(next[aged], cost[m] + move);
+
+                    // The idle finger taps j + 1, and the finger on j becomes idle.
+                    next[1] = Math.Min(next[1], cost[m] + (m == 0 ? 0 : edge(j - m, j + 1)));
+                }
+
+                (cost, next) = (next, cost);
+            }
+
+            return Math.Clamp(cost.Min() / single, 0, 1);
+        }
+
+        private static void readHeads(IReadOnlyList<OsuDifficultyHitObject> objects, out Vector2[] centres, out double[] time, out double[] early, out double[] late,
+                                      out double[] radius)
+        {
+            int n = objects.Count + 1;
+            centres = new Vector2[n];
+            time = new double[n];
+            early = new double[n];
+            late = new double[n];
+            radius = new double[n];
+
+            for (int i = 0; i < n; i++)
+            {
+                var head = (OsuHitObject)(i == 0 ? objects[0].LastObject : objects[i - 1].BaseObject);
+                centres[i] = head.StackedPosition;
+
+                // Spinners separate independent routes. Keeping them costs nothing.
+                radius[i] = head is Spinner ? 0 : head.Radius;
+                var obj = objects[Math.Max(0, i - 1)];
+                double start = obj.ToPlayTime(head.StartTime);
+                time[i] = i == 0 ? start : Math.Max(start, time[i - 1] + 0.001);
+                early[i] = Math.Min(OsuModRelax.RELAX_LENIENCY / obj.ClockRate, i == 0 ? double.PositiveInfinity : time[i] - time[i - 1]);
+                late[i] = obj.HitWindowGreat / 2;
             }
         }
 

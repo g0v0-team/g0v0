@@ -95,6 +95,12 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
         /// </summary>
         public double FreezeFrameExtension { get; internal set; }
 
+        /// <summary>Under Touch Device without Relax, this jump's speed for the finger that taps it directly, as a share of the cursor's.</summary>
+        public double TouchDirectFactor { get; internal set; } = 1;
+
+        /// <summary>Under Touch Device without Relax, the share of objects on screen covered by the dragging hand.</summary>
+        public double TouchOcclusion { get; internal set; }
+
         /// <summary>
         /// Time (in ms) the approach circle takes to close, adjusted by clock rate.
         /// Equal to <see cref="Preempt"/> except under <see cref="OsuModFreezeFrame"/>, which only lengthens the time the object is visible.

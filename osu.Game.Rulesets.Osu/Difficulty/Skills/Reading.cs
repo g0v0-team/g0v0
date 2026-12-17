@@ -57,7 +57,10 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
         {
             double difficulty = ReadingEvaluator.EvaluateDifficultyOf(current, hasHiddenMod);
 
-            if (Mods.Any(m => m is OsuModTouchDevice))
+            // Without Relax, the touch model replaces the flat Touch Device nerf.
+            if (TouchModel.AppliesTo(Mods))
+                difficulty *= 1 + TouchModel.OCCLUSION_WEIGHT * ((OsuDifficultyHitObject)current).TouchOcclusion;
+            else if (Mods.Any(m => m is OsuModTouchDevice))
                 difficulty = DiffUtils.Pow(difficulty, 0.89);
 
             if (Mods.Any(m => m is OsuModMagnetised))

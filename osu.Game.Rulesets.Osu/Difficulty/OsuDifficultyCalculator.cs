@@ -58,6 +58,9 @@ namespace osu.Game.Rulesets.Osu.Difficulty
             {
                 int length = beatmap.HitObjects.Count - 1;
                 attributes.PendingRelaxMotion = new Lazy<double[]>(() => RelaxRoute.Calculate(source.Take(length).Cast<OsuDifficultyHitObject>().ToArray()));
+
+                if (mods.Any(m => m is OsuModTouchDevice))
+                    attributes.RelaxTouchMotion = RelaxRoute.TouchMotion(source.Take(length).Cast<OsuDifficultyHitObject>().ToArray());
             }
 
             return attributes;
@@ -229,6 +232,9 @@ namespace osu.Game.Rulesets.Osu.Difficulty
 
             if (relax)
                 OsuDifficultyHitObject.CalculateRelaxTiming(objects);
+
+            if (TouchModel.AppliesTo(mods))
+                TouchModel.Apply(objects.Cast<OsuDifficultyHitObject>().ToList());
 
             relaxObjects = relax ? objects : null;
 

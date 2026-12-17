@@ -67,7 +67,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
             double agilityDifficulty = AgilityEvaluator.EvaluateDifficultyOf(current) * skill_multiplier_agility;
             double flowDifficulty = FlowAimEvaluator.EvaluateDifficultyOf(current, IncludeSliders) * skill_multiplier_flow;
 
-            double totalDifficulty = calculateTotalValue(snapDifficulty, agilityDifficulty, flowDifficulty);
+            double totalDifficulty = calculateTotalValue(snapDifficulty, agilityDifficulty, flowDifficulty, ((OsuDifficultyHitObject)current).TouchDirectFactor);
 
             if (Mods.Any(m => m is OsuModRelax))
                 totalDifficulty *= ((OsuDifficultyHitObject)current).RelaxMovementFactor(IncludeSliders);
@@ -83,7 +83,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
             return totalDifficulty;
         }
 
-        private double calculateTotalValue(double snapDifficulty, double agilityDifficulty, double flowDifficulty)
+        private double calculateTotalValue(double snapDifficulty, double agilityDifficulty, double flowDifficulty, double touchDirectFactor)
         {
             const double skill_multiplier_total = 1.12;
             const double combined_snap_norm_exponent = 1.2;
@@ -96,7 +96,9 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
             double pSnap = calculateSnapFlowProbability(flowDifficulty / combinedSnapDifficulty);
             double pFlow = 1 - pSnap;
 
-            if (Mods.Any(m => m is OsuModTouchDevice))
+            bool touchModel = TouchModel.AppliesTo(Mods);
+
+            if (Mods.Any(m => m is OsuModTouchDevice) && !touchModel)
             {
                 // we don't adjust agility here since agility represents TD difficulty in a decent enough way
                 snapDifficulty = DiffUtils.Pow(snapDifficulty, 0.89);
@@ -110,6 +112,14 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
             }
 
             double totalDifficulty = combinedSnapDifficulty * pSnap + flowDifficulty * pFlow;
+
+            // On a touch device a jump can also be tapped directly by whichever finger is free.
+            // Only jumps that two fingers reach more easily than the cursor are tapped directly; streams and flow stay dragged.
+            if (touchModel)
+            {
+                double directDifficulty = DiffUtils.Norm(combined_snap_norm_exponent, snapDifficulty, agilityDifficulty) * Math.Pow(touchDirectFactor, TouchModel.DIRECT_EXPONENT);
+                totalDifficulty -= TouchModel.DirectShare(touchDirectFactor) * Math.Max(0, totalDifficulty - directDifficulty);
+            }
 
             double totalStrain = totalDifficulty * skill_multiplier_total;
 

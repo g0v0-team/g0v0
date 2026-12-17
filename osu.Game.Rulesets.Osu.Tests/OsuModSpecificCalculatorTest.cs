@@ -579,6 +579,69 @@ namespace osu.Game.Rulesets.Osu.Tests
         }
 
         [Test]
+        public void TestTouchDeviceRelaxPaysOnlyForTwoFingerMotion()
+        {
+            // Like 5325430, two opposite corners alternate. Two fingers can each stay on one corner.
+            var corners = createPattern(i => new HitCircle { Position = i % 2 == 0 ? new Vector2(0, 384) : new Vector2(512, 0) }, i => i * 100);
+            var relax = new Mod[] { new OsuModRelax() };
+            var touch = new Mod[] { new OsuModRelax(), new OsuModTouchDevice() };
+
+            var mouse = (OsuDifficultyAttributes)CreateDifficultyCalculator(corners).Calculate(relax);
+            var fingers = (OsuDifficultyAttributes)CreateDifficultyCalculator(corners).Calculate(touch);
+
+            Assert.That(mouse.RelaxTouchMotion, Is.Null);
+            Assert.That(fingers.RelaxTouchMotion, Is.LessThan(0.01));
+            Assert.That(perfectScore(corners, fingers, touch).Total, Is.LessThan(perfectScore(corners, mouse, relax).Total * 0.1));
+
+            var onlineInfo = new APIBeatmap { CircleCount = fingers.HitCircleCount, SliderCount = fingers.SliderCount, SpinnerCount = fingers.SpinnerCount };
+            var copy = new OsuDifficultyAttributes();
+            copy.FromDatabaseAttributes(fingers.ToDatabaseAttributes().ToDictionary(v => v.attributeId, v => Convert.ToDouble(v.value)), onlineInfo);
+            Assert.That(copy.RelaxTouchMotion, Is.EqualTo(fingers.RelaxTouchMotion));
+
+            // Around a ring every head is new, so the second finger saves only part of the motion.
+            var ring = createPattern(i => new HitCircle { Position = new Vector2(256 + 170 * MathF.Cos(i * 0.9f), 192 + 170 * MathF.Sin(i * 0.9f)) }, i => i * 100);
+            var ringFingers = (OsuDifficultyAttributes)CreateDifficultyCalculator(ring).Calculate(touch);
+            Assert.That(ringFingers.RelaxTouchMotion, Is.InRange(0.3, 1));
+        }
+
+        [Test]
+        public void TestRelaxDatabaseIdsDoNotOverlap()
+        {
+            // A motion curve of the longest length used to share its last ID with the touch motion.
+            var attributes = new OsuDifficultyAttributes
+            {
+                Mods = new Mod[] { new OsuModRelax(), new OsuModTouchDevice() },
+                RelaxMotionCurve = new double[2 * RelaxRoute.MAX_POINTS + RelaxRoute.TIMING_SIZE],
+                RelaxMovementCount = 3,
+                RelaxTouchMotion = 0.5,
+            };
+
+            var ids = attributes.ToDatabaseAttributes().Select(v => v.attributeId).ToList();
+            Assert.That(ids, Is.Unique);
+        }
+
+        [Test]
+        public void TestTouchDeviceEasesOnlyJumpsAFingerCanTapDirectly()
+        {
+            var touch = new Mod[] { new OsuModTouchDevice() };
+            double aimShare(IWorkingBeatmap map) => ((OsuDifficultyAttributes)CreateDifficultyCalculator(map).Calculate(touch)).AimDifficulty
+                                             / ((OsuDifficultyAttributes)CreateDifficultyCalculator(map).Calculate(Array.Empty<Mod>())).AimDifficulty;
+
+            // Two corners alternate: each of two fingers stays on its corner, so there is almost no aim left.
+            var corners = createPattern(i => new HitCircle { Position = i % 2 == 0 ? new Vector2(0, 384) : new Vector2(512, 0) }, i => i * 200);
+            Assert.That(aimShare(corners), Is.LessThan(0.1));
+
+            // When both corners wander, the tapping finger still has to travel and land, though less far than the cursor.
+            var wandering = createPattern(i => new HitCircle { Position = new Vector2((i % 2 == 0 ? 40 : 472), 192 + 150 * MathF.Sin(i * 0.8f)) }, i => i * 200);
+            Assert.That(aimShare(wandering), Is.InRange(0.1, 0.9));
+            Assert.That(aimShare(wandering), Is.GreaterThan(aimShare(corners)));
+
+            // A stream is dragged, so it keeps its aim instead of taking the flat Touch Device nerf.
+            var stream = createPattern(i => new HitCircle { Position = new Vector2(100 + Math.Abs(i % 80 - 40) * 8, 192 + 30 * MathF.Sin(i * 0.3f)) }, i => i * 75);
+            Assert.That(aimShare(stream), Is.GreaterThan(0.9));
+        }
+
+        [Test]
         public void TestRelaxRouteRoundTrip()
         {
             var beatmap = createPattern(i => new HitCircle { Position = new Vector2(i < 30 ? i % 2 == 0 ? 160 : 352 : i % 2 == 0 ? 32 : 480, 192) }, i => i < 30 ? i * 80 : 2400 + (i - 30) * 20);

@@ -30,6 +30,8 @@ namespace osu.Game.Rulesets.Osu.Difficulty
     {
         public const double RELAX_MULTIPLIER = 1.18;
 
+        public const double RELAX_TOUCH_MOTION_EXPONENT = 0.5;
+
         private static readonly ScoreProcessor score_processor = new OsuScoreProcessor();
 
         private bool usingClassicSliderAccuracy;
@@ -192,6 +194,17 @@ namespace osu.Game.Rulesets.Osu.Difficulty
                 flashlightValue *= route;
                 readingValue *= route;
                 totalValue *= route;
+            }
+
+            // On a touch device Relax only needs the motion two fingers still need. The square root keeps ordinary
+            // jump maps at roughly the share upstream leaves for Touch Device, while removing two-spot alternation.
+            if (isRelax && osuAttributes.RelaxTouchMotion is double touchMotion && mods.Any(m => m is OsuModTouchDevice))
+            {
+                double touch = Math.Pow(touchMotion, RELAX_TOUCH_MOTION_EXPONENT);
+                aimValue *= touch;
+                flashlightValue *= touch;
+                readingValue *= touch;
+                totalValue *= touch;
             }
 
             return new OsuPerformanceAttributes

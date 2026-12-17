@@ -50,7 +50,8 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
         {
             double difficulty = FlashlightEvaluator.EvaluateDifficultyOf(current, Mods);
 
-            if (Mods.Any(m => m is OsuModTouchDevice))
+            // Without Relax, the touch model replaces the flat Touch Device nerf.
+            if (Mods.Any(m => m is OsuModTouchDevice) && !TouchModel.AppliesTo(Mods))
                 difficulty = DiffUtils.Pow(difficulty, 0.9);
 
             if (Mods.Any(m => m is OsuModMagnetised))

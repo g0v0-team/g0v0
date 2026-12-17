@@ -132,10 +132,19 @@ namespace osu.Game.Rulesets.Osu.Difficulty
         [JsonProperty("relax_movement_count", NullValueHandling = NullValueHandling.Ignore)]
         public double? RelaxMovementCount { get; set; }
 
+        /// <summary>
+        /// For Relax with Touch Device, the head-to-head motion two fingers need as a fraction of one cursor's.
+        /// </summary>
+        [JsonProperty("relax_touch_motion", NullValueHandling = NullValueHandling.Ignore)]
+        public double? RelaxTouchMotion { get; set; }
+
         // Kept well clear of upstream attribute IDs.
         private const int attrib_id_relax_motion_length = 2050;
         private const int attrib_id_relax_motion_start = 2051;
         private const int attrib_id_relax_movement_count = 2099;
+
+        // The motion curve takes up to 2 * RelaxRoute.MAX_POINTS + RelaxRoute.TIMING_SIZE IDs from 2051, ending at 2098.
+        private const int attrib_id_relax_touch_motion = 2100;
 
         public override IEnumerable<(int attributeId, object value)> ToDatabaseAttributes()
         {
@@ -165,6 +174,9 @@ namespace osu.Game.Rulesets.Osu.Difficulty
 
             if (RelaxMovementCount is double movementCount)
                 yield return (attrib_id_relax_movement_count, movementCount);
+
+            if (RelaxTouchMotion is double touchMotion)
+                yield return (attrib_id_relax_touch_motion, touchMotion);
 
             if (RelaxMotionCurve is { Length: > 0 } curve)
             {
@@ -201,6 +213,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty
 
             RelaxMotionCurve = null;
             RelaxMovementCount = values.TryGetValue(attrib_id_relax_movement_count, out double relaxMovementCount) ? relaxMovementCount : null;
+            RelaxTouchMotion = values.TryGetValue(attrib_id_relax_touch_motion, out double relaxTouchMotion) ? relaxTouchMotion : null;
 
             if (values.TryGetValue(attrib_id_relax_motion_length, out double length) &&
                 length is >= 4 + RelaxRoute.TIMING_SIZE and <= 2 * RelaxRoute.MAX_POINTS + RelaxRoute.TIMING_SIZE && length % 2 == 0)
