@@ -85,6 +85,17 @@ namespace osu.Game.Rulesets.Osu.Difficulty
         protected override PerformanceAttributes CreatePerformanceAttributes(IScoreInfo score, Mod[] mods, DifficultyAttributes attributes)
         {
             var osuAttributes = (OsuDifficultyAttributes)attributes;
+            var full = calculate(score, mods, osuAttributes);
+
+            // Relax rates misses by its own route.
+            if (mods.Any(m => m is OsuModRelax))
+                return full;
+
+            return OsuThinning.Apply(score, osuAttributes, full, (s, a) => calculate(s, mods, a));
+        }
+
+        private OsuPerformanceAttributes calculate(IScoreInfo score, Mod[] mods, OsuDifficultyAttributes osuAttributes)
+        {
 
             this.mods = mods;
 
@@ -161,6 +172,9 @@ namespace osu.Game.Rulesets.Osu.Difficulty
             }
 
             double multiplier = OsuPerformanceCalculator.PERFORMANCE_BASE_MULTIPLIER;
+
+            if (!isRelax)
+                multiplier *= OsuPerformanceCalculator.AccuracyCurveMultiplier(accuracy);
 
             if (mods.Any(m => m is OsuModNoFail))
                 multiplier *= Math.Max(0.90, 1.0 - 0.02 * effectiveMissCount);

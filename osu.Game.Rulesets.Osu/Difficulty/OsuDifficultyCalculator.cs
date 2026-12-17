@@ -10,6 +10,7 @@ using osu.Game.Rulesets.Difficulty.Preprocessing;
 using osu.Game.Rulesets.Difficulty.Skills;
 using osu.Game.Rulesets.Difficulty.Utils;
 using osu.Game.Rulesets.Mods;
+using osu.Game.Rulesets.Objects;
 using osu.Game.Rulesets.Osu.Difficulty.Preprocessing;
 using osu.Game.Rulesets.Osu.Difficulty.Skills;
 using osu.Game.Rulesets.Osu.Difficulty.Utils;
@@ -21,7 +22,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty
 {
     public class OsuDifficultyCalculator : DifficultyCalculator
     {
-        public override int Version => 20261216;
+        public override int Version => 20261217;
 
         public OsuDifficultyCalculator(IRulesetInfo ruleset, IWorkingBeatmap beatmap)
             : base(ruleset, beatmap)
@@ -63,10 +64,41 @@ namespace osu.Game.Rulesets.Osu.Difficulty
                     attributes.RelaxTouchMotion = RelaxRoute.TouchMotion(source.Take(length).Cast<OsuDifficultyHitObject>().ToArray());
             }
 
+            // Thinned difficulties rate scores with misses (see OsuThinning). Relax rates misses by its own route.
+            if (!mods.Any(m => m is OsuModRelax))
+            {
+                // CalculateTimed passes a list that keeps growing; read only the objects of this prefix.
+                var objects = beatmap.HitObjects;
+                int length = objects.Count;
+                int[] keep = OsuThinning.KeptCounts(attributes.HitCircleCount + attributes.SliderCount);
+
+                if (keep.Length > 0)
+                    attributes.PendingThinnedDifficulty = keep.Select(k => new Lazy<OsuDifficultyAttributes>(() => calculateThinned(beatmap, objects.Take(length), mods, k))).ToArray();
+            }
+
             return attributes;
         }
 
-        private OsuDifficultyAttributes createAttributes(IBeatmap beatmap, Mod[] mods, Skill[] skills)
+        /// <summary>
+        /// The difficulty of <paramref name="beatmap"/> with only <paramref name="keep"/> of its circles and sliders, spread evenly.
+        /// </summary>
+        private OsuDifficultyAttributes calculateThinned(IBeatmap beatmap, IEnumerable<HitObject> objects, Mod[] mods, int keep)
+        {
+            var thinned = new ProgressiveCalculationBeatmap(beatmap);
+            thinned.HitObjects.AddRange(OsuThinning.Thin(objects, keep));
+
+            var skills = CreateSkills(thinned, mods);
+
+            foreach (var hitObject in SortObjects(createDifficultyHitObjects(thinned, mods)))
+            {
+                foreach (var skill in skills)
+                    skill.Process(hitObject);
+            }
+
+            return createAttributes(thinned, mods, skills, false);
+        }
+
+        private OsuDifficultyAttributes createAttributes(IBeatmap beatmap, Mod[] mods, Skill[] skills, bool includeLegacyScore = true)
         {
             var aim = skills.OfType<IAimSkill>().Single(a => a.IncludeSliders);
             var aimWithoutSliders = skills.OfType<IAimSkill>().Single(a => !a.IncludeSliders);
@@ -128,11 +160,10 @@ namespace osu.Game.Rulesets.Osu.Difficulty
             if (flashlight is not null)
                 flashlightRating = calculateDifficultyRating(flashlight.DifficultyValue());
 
-            double sliderNestedScorePerObject = LegacyScoreUtils.CalculateNestedScorePerObject(beatmap, totalHits);
-            double legacyScoreBaseMultiplier = LegacyScoreUtils.CalculateDifficultyPeppyStars(WorkingBeatmap.Beatmap);
-
-            var simulator = new OsuLegacyScoreSimulator();
-            var scoreAttributes = simulator.Simulate(WorkingBeatmap, beatmap);
+            // Thinned difficulties rate scores with no legacy total score, so they skip the legacy score simulation.
+            double sliderNestedScorePerObject = includeLegacyScore ? LegacyScoreUtils.CalculateNestedScorePerObject(beatmap, totalHits) : 0;
+            double legacyScoreBaseMultiplier = includeLegacyScore ? LegacyScoreUtils.CalculateDifficultyPeppyStars(WorkingBeatmap.Beatmap) : 0;
+            double maximumLegacyComboScore = includeLegacyScore ? new OsuLegacyScoreSimulator().Simulate(WorkingBeatmap, beatmap).ComboScore : 0;
 
             double baseAimPerformance = OsuPerformanceCalculator.DifficultyToPerformance(aimRating);
             double baseSpeedPerformance = HarmonicSkill.DifficultyToPerformance(speedRating);
@@ -170,7 +201,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty
                 SpinnerCount = spinnerCount,
                 NestedScorePerObject = sliderNestedScorePerObject,
                 LegacyScoreBaseMultiplier = legacyScoreBaseMultiplier,
-                MaximumLegacyComboScore = scoreAttributes.ComboScore,
+                MaximumLegacyComboScore = maximumLegacyComboScore,
                 RelaxMovementCount = aim is Relax relax ? relax.MovementCount : null,
             };
 
@@ -199,6 +230,13 @@ namespace osu.Game.Rulesets.Osu.Difficulty
         }
 
         protected override IEnumerable<DifficultyHitObject> CreateDifficultyHitObjects(IBeatmap beatmap, Mod[] mods)
+        {
+            var objects = createDifficultyHitObjects(beatmap, mods);
+            relaxObjects = mods.Any(m => m is OsuModRelax) ? objects : null;
+            return objects;
+        }
+
+        private List<DifficultyHitObject> createDifficultyHitObjects(IBeatmap beatmap, Mod[] mods)
         {
             List<DifficultyHitObject> objects = new List<DifficultyHitObject>(beatmap.HitObjects.Count);
 
@@ -235,8 +273,6 @@ namespace osu.Game.Rulesets.Osu.Difficulty
 
             if (TouchModel.AppliesTo(mods))
                 TouchModel.Apply(objects.Cast<OsuDifficultyHitObject>().ToList());
-
-            relaxObjects = relax ? objects : null;
 
             return objects;
         }

@@ -74,6 +74,17 @@ namespace osu.Game.Rulesets.Osu.Difficulty
         protected override PerformanceAttributes CreatePerformanceAttributes(IScoreInfo score, Mod[] mods, DifficultyAttributes attributes)
         {
             var osuAttributes = (OsuDifficultyAttributes)attributes;
+            var full = calculate(score, mods, osuAttributes);
+
+            // Relax rates misses its own way.
+            if (mods.Any(m => m is OsuModRelax))
+                return full;
+
+            return OsuThinning.Apply(score, osuAttributes, full, (s, a) => calculate(s, mods, a));
+        }
+
+        private OsuPerformanceAttributes calculate(IScoreInfo score, Mod[] mods, OsuDifficultyAttributes osuAttributes)
+        {
 
             usingClassicSliderAccuracy = mods.OfType<OsuModClassic>().Any(m => m.NoSliderHeadAccuracy.Value);
             usingScoreV2 = mods.Any(m => m is ModScoreV2);
@@ -130,6 +141,9 @@ namespace osu.Game.Rulesets.Osu.Difficulty
             }
 
             double multiplier = PERFORMANCE_BASE_MULTIPLIER;
+
+            if (!mods.Any(m => m is OsuModRelax))
+                multiplier *= AccuracyCurveMultiplier(accuracy);
 
             if (mods.Any(m => m is OsuModNoFail))
                 multiplier *= Math.Max(0.90, 1.0 - 0.02 * effectiveMissCount);
@@ -538,6 +552,20 @@ namespace osu.Game.Rulesets.Osu.Difficulty
         // to make it more punishing on maps with lower amount of hard sections.
         private double calculateMissPenalty(double missCount, double difficultStrainCount) => 0.93 / (missCount / (4 * Math.Log(Math.Max(1, difficultStrainCount))) + 1);
         private double getComboScalingFactor(OsuDifficultyAttributes attributes) => attributes.MaxCombo <= 0 ? 1.0 : Math.Min(DiffUtils.Pow(scoreMaxCombo, 0.8) / DiffUtils.Pow(attributes.MaxCombo, 0.8), 1.0);
+
+        /// <summary>
+        /// Below this accuracy, total pp falls steeply (see <see cref="AccuracyCurveMultiplier"/>).
+        /// </summary>
+        public const double ACCURACY_CURVE_START = 0.6;
+
+        public const double ACCURACY_CURVE_EXPONENT = 4;
+
+        /// <summary>
+        /// Scales total pp by (accuracy / <see cref="ACCURACY_CURVE_START"/>)^<see cref="ACCURACY_CURVE_EXPONENT"/> below that accuracy.
+        /// A score that hits so little of a map is not a play of it, however hard the map is. Not applied to Relax.
+        /// </summary>
+        public static double AccuracyCurveMultiplier(double accuracy)
+            => accuracy >= ACCURACY_CURVE_START ? 1 : Math.Pow(Math.Max(0, accuracy) / ACCURACY_CURVE_START, ACCURACY_CURVE_EXPONENT);
 
         internal static BeatmapDifficulty GetModdedDifficulty(IScoreInfo score, Mod[] mods)
         {

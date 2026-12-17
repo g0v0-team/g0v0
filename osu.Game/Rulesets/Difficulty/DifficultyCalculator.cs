@@ -300,8 +300,9 @@ namespace osu.Game.Rulesets.Difficulty
 
         /// <summary>
         /// Used to calculate timed difficulty attributes, where only a subset of hitobjects should be visible at any point in time.
+        /// Rulesets may also use it to calculate the difficulty of a subset of a beatmap's hitobjects.
         /// </summary>
-        private class ProgressiveCalculationBeatmap : IBeatmap
+        protected class ProgressiveCalculationBeatmap : IBeatmap
         {
             private readonly IBeatmap baseBeatmap;
 
