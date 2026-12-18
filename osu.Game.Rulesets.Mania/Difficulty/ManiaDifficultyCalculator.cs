@@ -26,7 +26,7 @@ namespace osu.Game.Rulesets.Mania.Difficulty
     {
         private readonly bool isForCurrentRuleset;
 
-        public override int Version => 20261216;
+        public override int Version => 20261218;
 
         public ManiaDifficultyCalculator(IRulesetInfo ruleset, IWorkingBeatmap beatmap)
             : base(ruleset, beatmap)
@@ -47,6 +47,9 @@ namespace osu.Game.Rulesets.Mania.Difficulty
                 Variety = sunny.VarietyValue(),
                 AccScalar = sunny.AccScalarValue(),
                 TotalNotes = beatmap.HitObjects.Count,
+                FlooredStarRating = sunny.FlooredStarRatingValue(),
+                ReferenceWindowRatio = referenceWindowRatio(beatmap.Difficulty.OverallDifficulty),
+                MashCurve = sunny.MashCurveValue(),
                 Mods = mods,
                 MaxCombo = beatmap.HitObjects.Sum(maxComboForObject),
             };
@@ -62,8 +65,24 @@ namespace osu.Game.Rulesets.Mania.Difficulty
             return 1;
         }
 
-        protected override Mod CreatePlayableMod(Mod mod) =>
-            mod is ModDifficultyAdjust adjust ? adjust.CreateWithinNormalLimits() : base.CreatePlayableMod(mod);
+        protected override Mod CreatePlayableMod(Mod mod)
+        {
+            if (mod is not ModDifficultyAdjust adjust)
+                return base.CreatePlayableMod(mod);
+
+            var within = adjust.CreateWithinNormalLimits();
+
+            // An overall difficulty below the normal limit widens the hit windows and makes the beatmap easier, so it is rated as set.
+            // Above the limit it is rated at the limit.
+            if (adjust is ManiaModDifficultyAdjust maniaAdjust && within is ManiaModDifficultyAdjust maniaWithin
+                && maniaAdjust.OverallDifficulty.Value is float od && maniaWithin.OverallDifficulty.Value is float limit && od < limit)
+            {
+                maniaWithin.ExtendedLimits.Value = true;
+                maniaWithin.OverallDifficulty.Value = od;
+            }
+
+            return within;
+        }
 
         protected override IEnumerable<DifficultyHitObject> CreateDifficultyHitObjects(IBeatmap beatmap, Mod[] mods)
         {
@@ -106,8 +125,27 @@ namespace osu.Game.Rulesets.Mania.Difficulty
 
         protected override Skill[] CreateSkills(IBeatmap beatmap, Mod[] mods) => new Skill[]
         {
-            new SunnySkill(mods, ((ManiaBeatmap)beatmap).TotalColumns, beatmap.HitObjects.Count, greatHitWindow(beatmap, mods), mods.Any(m => m is ModClassic))
+            new SunnySkill(mods, ((ManiaBeatmap)beatmap).TotalColumns, beatmap.HitObjects.Count, greatHitWindow(beatmap, mods), mods.Any(m => m is ModClassic),
+                referenceWindowRatio(beatmap.Difficulty.OverallDifficulty))
         };
+
+        /// <summary>
+        /// The overall difficulty below which mashing is accounted for. At and above it, hit windows are tight enough that mashing gains nothing.
+        /// </summary>
+        public const double MASH_REFERENCE_OVERALL_DIFFICULTY = 8;
+
+        /// <summary>
+        /// The great window at <see cref="MASH_REFERENCE_OVERALL_DIFFICULTY"/> over the one at this overall difficulty, both without mods, at most 1.
+        /// Mods scale both windows alike, so the ratio holds for the window the player has.
+        /// </summary>
+        private static double referenceWindowRatio(double overallDifficulty)
+        {
+            var atReference = new ManiaHitWindows();
+            atReference.SetDifficulty(MASH_REFERENCE_OVERALL_DIFFICULTY);
+            var atBeatmap = new ManiaHitWindows();
+            atBeatmap.SetDifficulty(overallDifficulty);
+            return Math.Min(1, atReference.WindowFor(HitResult.Great) / atBeatmap.WindowFor(HitResult.Great));
+        }
 
         /// <summary>
         /// The great hit window in real time, as the first note is judged with every mod applied.

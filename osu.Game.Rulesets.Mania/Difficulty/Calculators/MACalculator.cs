@@ -42,7 +42,8 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Calculators
         /// <param name="noteSeq">List of Note objects.</param>
         /// <param name="keyCount">Number of keys (columns).</param>
         /// <returns>The computed difficulty (Level) as an int.</returns>
-        public static SRParams Calculate(List<Note> noteSeq, List<List<Note>> noteSeqByColumn, int keyCount, double x, bool ContainsCL, bool releaseJudged = true)
+        // sameColumnFloor: the shortest gap, in seconds, that two notes in one column are rated at.
+        public static SRParams Calculate(List<Note> noteSeq, List<List<Note>> noteSeqByColumn, int keyCount, double x, bool ContainsCL, bool releaseJudged = true, double sameColumnFloor = 0)
         {
             // Fixed tuning constants.
             const double lambda_n = 5;
@@ -307,7 +308,7 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Calculators
                 {
                     int start = notes[i].Head;
                     int end = notes[i + 1].Head;
-                    double delta = 0.001 * (end - start);
+                    double delta = Math.Max(0.001 * (end - start), sameColumnFloor);
                     double val = (1.0 / delta) * (1.0 / (delta + lambda_1 * Math.Pow(x, 0.25)));
                     double J_val = val * jackNerfer(delta);
 

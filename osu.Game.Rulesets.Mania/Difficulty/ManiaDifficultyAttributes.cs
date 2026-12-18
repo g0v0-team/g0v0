@@ -28,6 +28,26 @@ namespace osu.Game.Rulesets.Mania.Difficulty
         [JsonProperty("total_notes")]
         public double TotalNotes { get; set; }
 
+        /// <summary>
+        /// The star rating with gaps in one column shorter than the great window raised to it.
+        /// Below overall difficulty 8 the difference to <see cref="DifficultyAttributes.StarRating"/> is taken out of accuracy.
+        /// </summary>
+        [JsonProperty("floored_star_rating")]
+        public double FlooredStarRating { get; set; }
+
+        /// <summary>
+        /// The great window at overall difficulty 8 over the great window this beatmap is played at, at most 1.
+        /// </summary>
+        [JsonProperty("reference_window_ratio")]
+        public double ReferenceWindowRatio { get; set; } = 1;
+
+        /// <summary>
+        /// The summed mashing advantage of the most mashable notes over the note count, at each whole percent of the notes, from 0% to 100%.
+        /// All zero at overall difficulty 8 and above.
+        /// </summary>
+        [JsonProperty("mash_curve")]
+        public double[] MashCurve { get; set; } = new double[101];
+
         public override IEnumerable<(int attributeId, object value)> ToDatabaseAttributes()
         {
             foreach (var v in base.ToDatabaseAttributes())
