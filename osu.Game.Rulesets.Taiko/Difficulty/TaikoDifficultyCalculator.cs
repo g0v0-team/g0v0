@@ -162,36 +162,10 @@ namespace osu.Game.Rulesets.Taiko.Difficulty
         }
 
         /// <summary>
-        /// Returns the combined star rating of the beatmap, calculated using peak strains from all sections of the map.
+        /// Combines the trailing peaks of all skills at each instant and integrates them in rank order.
         /// </summary>
-        /// <remarks>
-        /// For each section, the peak strains of all separate skills are combined into a single peak strain for the section.
-        /// The resulting partial rating of the beatmap is a weighted sum of the combined peaks (higher peaks are weighted more).
-        /// </remarks>
         private double combinedDifficultyValue(Rhythm rhythm, Reading reading, Colour colour, Stamina stamina, out double consistencyFactor)
         {
-            List<double> peaks = combinePeaks(
-                rhythm.GetCurrentStrainPeaks().ToList(),
-                reading.GetCurrentStrainPeaks().ToList(),
-                colour.GetCurrentStrainPeaks().ToList(),
-                stamina.GetCurrentStrainPeaks().ToList()
-            );
-
-            if (peaks.Count == 0)
-            {
-                consistencyFactor = 0;
-                return 0;
-            }
-
-            double difficulty = 0;
-            double weight = 1;
-
-            foreach (double strain in peaks.OrderDescending())
-            {
-                difficulty += strain * weight;
-                weight *= 0.9;
-            }
-
             List<double> hitObjectStrainPeaks = combinePeaks(
                 rhythm.GetObjectDifficulties(),
                 reading.GetObjectDifficulties(),
@@ -212,28 +186,83 @@ namespace osu.Game.Rulesets.Taiko.Difficulty
             // The top average strain is used instead of the very hardest to prevent exceptionally hard objects lowering the factor.
             consistencyFactor = hitObjectStrainPeaks.Sum() / (topAverageHitObjectStrain * hitObjectStrainPeaks.Count);
 
-            return difficulty;
+            // Combine simultaneous peaks before ranking. Each skill can switch between a plateau and
+            // exponential decay at a different instant, so split at every boundary of all four curves.
+            using var r = rhythm.GetStrainPeaks().GetEnumerator();
+            using var v = reading.GetStrainPeaks().GetEnumerator();
+            using var c = colour.GetStrainPeaks().GetEnumerator();
+            using var s = stamina.GetStrainPeaks().GetEnumerator();
+
+            if (!r.MoveNext() || !v.MoveNext() || !c.MoveNext() || !s.MoveNext())
+                return 0;
+
+            var curve = new DecreasingRearrangement();
+            double start = r.Current.Start;
+
+            while (true)
+            {
+                double end = Math.Min(Math.Min(r.Current.End, v.Current.End), Math.Min(c.Current.End, s.Current.End));
+
+                if (end > start)
+                    addInterval(start, end, valueAt(start), valueAt(end));
+
+                if ((r.Current.End <= end && !r.MoveNext()) || (v.Current.End <= end && !v.MoveNext()) ||
+                    (c.Current.End <= end && !c.MoveNext()) || (s.Current.End <= end && !s.MoveNext()))
+                    break;
+
+                start = end;
+            }
+
+            return rhythm.RatePeakCurve(curve);
+
+            double valueAt(double t) => combine(r.Current.ValueAt(t), v.Current.ValueAt(t), c.Current.ValueAt(t), s.Current.ValueAt(t));
+
+            // A norm of different exponentials is not itself exponential. Interpolate in log space,
+            // subdividing only where the midpoint differs by more than one part per million.
+            void addInterval(double from, double to, double top, double bottom)
+            {
+                if (top <= 0)
+                    return;
+
+                if (top - bottom <= top * 1e-7)
+                {
+                    curve.AddConstant((top + bottom) / 2, to - from);
+                    return;
+                }
+
+                double mid = (from + to) / 2;
+                double middle = valueAt(mid);
+
+                if (mid > from && mid < to && Math.Abs(middle - Math.Sqrt(top * bottom)) > top * 1e-6)
+                {
+                    addInterval(from, mid, top, middle);
+                    addInterval(mid, to, middle, bottom);
+                    return;
+                }
+
+                curve.AddDecaying(top, to - from, (to - from) / Math.Log(top / bottom));
+            }
         }
 
-        /// <summary>
-        /// Combines lists of peak strains from multiple skills into a list of single peak strains for each section.
-        /// </summary>
+        private double combine(double rhythm, double reading, double colour, double stamina)
+        {
+            double rhythmPeak = rhythm * rhythm_skill_multiplier * patternMultiplier;
+            double readingPeak = reading * reading_skill_multiplier;
+            double colourPeak = isRelax ? 0 : colour * colour_skill_multiplier;
+            double staminaPeak = stamina * stamina_skill_multiplier * strainLengthBonus;
+            staminaPeak /= isConvert || isRelax ? 1.5 : 1.0;
+
+            return DiffUtils.Norm(2, DiffUtils.Norm(1.5, colourPeak, staminaPeak), rhythmPeak, readingPeak);
+        }
+
         private List<double> combinePeaks(IReadOnlyList<double> rhythmPeaks, IReadOnlyList<double> readingPeaks, IReadOnlyList<double> colourPeaks, IReadOnlyList<double> staminaPeaks)
         {
             var combinedPeaks = new List<double>();
 
             for (int i = 0; i < colourPeaks.Count; i++)
             {
-                double rhythmPeak = rhythmPeaks[i] * rhythm_skill_multiplier * patternMultiplier;
-                double readingPeak = readingPeaks[i] * reading_skill_multiplier;
-                double colourPeak = isRelax ? 0 : colourPeaks[i] * colour_skill_multiplier; // There is no colour difficulty in relax.
-                double staminaPeak = staminaPeaks[i] * stamina_skill_multiplier * strainLengthBonus;
-                staminaPeak /= isConvert || isRelax ? 1.5 : 1.0; // Available finger count is increased by 150%, thus we adjust accordingly.
+                double peak = combine(rhythmPeaks[i], readingPeaks[i], colourPeaks[i], staminaPeaks[i]);
 
-                double peak = DiffUtils.Norm(2, DiffUtils.Norm(1.5, colourPeak, staminaPeak), rhythmPeak, readingPeak);
-
-                // Sections with 0 strain are excluded to avoid worst-case time complexity of the following sort (e.g. /b/2351871).
-                // These sections will not contribute to the difficulty.
                 if (peak > 0)
                     combinedPeaks.Add(peak);
             }
