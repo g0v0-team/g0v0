@@ -41,7 +41,7 @@ namespace osu.Game.Rulesets.Taiko.Difficulty.Preprocessing
         public readonly int NoteIndex;
 
         /// <summary>
-        /// Rhythm data used by <see cref="RhythmEvaluator"/>.
+        /// Rhythm data used by <see cref="ColourEvaluator"/>.
         /// This is populated via <see cref="TaikoRhythmDifficultyPreprocessor"/>.
         /// </summary>
         public readonly TaikoRhythmData RhythmData;

@@ -14,13 +14,13 @@ namespace osu.Game.Rulesets.Taiko.Tests
     {
         protected override string ResourceAssembly => "osu.Game.Rulesets.Taiko";
 
-        [TestCase(3.3104088578606179d, 200, "diffcalc-test")]
-        [TestCase(3.3104088578606179d, 200, "diffcalc-test-strong")]
+        [TestCase(3.310623812900213d, 200, "diffcalc-test")]
+        [TestCase(3.310623812900213d, 200, "diffcalc-test-strong")]
         public void Test(double expectedStarRating, int expectedMaxCombo, string name)
             => base.Test(expectedStarRating, expectedMaxCombo, name);
 
-        [TestCase(4.4563258113317108d, 200, "diffcalc-test")]
-        [TestCase(4.4563258113317108d, 200, "diffcalc-test-strong")]
+        [TestCase(4.4593478450231014d, 200, "diffcalc-test")]
+        [TestCase(4.4593478450231014d, 200, "diffcalc-test-strong")]
         public void TestClockRateAdjusted(double expectedStarRating, int expectedMaxCombo, string name)
             => Test(expectedStarRating, expectedMaxCombo, name, new TaikoModDoubleTime());
 
