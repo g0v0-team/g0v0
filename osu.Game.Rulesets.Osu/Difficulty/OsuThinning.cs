@@ -15,12 +15,12 @@ using osu.Game.Users;
 namespace osu.Game.Rulesets.Osu.Difficulty
 {
     /// <summary>
-    /// Rates a score with misses as a full combo on the beatmap made of the objects that were hit.
+    /// Caps a score with misses at a perfect play of a beatmap thinned to the number of objects hit.
     /// </summary>
     /// <remarks>
     /// A player who misses half of a map that is hard all the way through has in effect played an easier map: the half they hit.
     /// As many objects as were missed are removed, the ones that leave the easiest map (see <see cref="Thin"/>), and the
-    /// remaining map is rated with no misses.
+    /// remaining map is rated with perfect judgements.
     /// The difficulty of such thinned maps is calculated ahead of time for a few kept fractions (<see cref="KEEP_FRACTIONS"/>),
     /// and a score's pp is interpolated between the two nearest. A score is never worth more than it is on the full map.
     /// Relax rates misses by its own route and does not use this.
@@ -182,7 +182,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty
             }
 
             var high = attributes.GetThinnedDifficulty(upper);
-            T highRating = rateThinned(score, attributes, high, keep, rate);
+            T highRating = rateThinned(score, high, rate);
             T result;
 
             if (kept(high) == keep || upper == 0)
@@ -190,7 +190,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty
             else
             {
                 var low = attributes.GetThinnedDifficulty(upper - 1);
-                T lowRating = rateThinned(score, attributes, low, keep, rate);
+                T lowRating = rateThinned(score, low, rate);
                 double t = (double)(keep - kept(low)) / (kept(high) - kept(low));
 
                 result = t >= 0.5 ? highRating : lowRating;
@@ -207,7 +207,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty
             for (int i = kept(high) == keep || upper == 0 ? upper + 1 : upper; i < points; i++)
             {
                 // Rated afresh: the interpolation above may have written into the high rating.
-                var other = rateThinned(score, attributes, attributes.GetThinnedDifficulty(i), keep, rate);
+                var other = rateThinned(score, attributes.GetThinnedDifficulty(i), rate);
 
                 if (other.Total < result.Total)
                     result = other;
@@ -228,64 +228,37 @@ namespace osu.Game.Rulesets.Osu.Difficulty
         }
 
         /// <summary>
-        /// Rates the score's hits as a full combo on a thinned beatmap, with its hit counts scaled to the objects that beatmap kept.
+        /// Caps the full score at a perfect play of the easier map. The cap at a given size must not
+        /// improve when a poor hit becomes a miss. The full rating already accounts for judgement quality.
         /// </summary>
-        private static T rateThinned<T>(IScoreInfo score, OsuDifficultyAttributes full, OsuDifficultyAttributes thinned, int keep, Func<IScoreInfo, OsuDifficultyAttributes, T> rate)
+        private static T rateThinned<T>(IScoreInfo score, OsuDifficultyAttributes thinned, Func<IScoreInfo, OsuDifficultyAttributes, T> rate)
+            where T : OsuPerformanceAttributes
         {
-            int count = full.HitCircleCount + full.SliderCount;
-            int thinnedKept = kept(thinned);
-
-            var statistics = new Dictionary<HitResult, int>(score.Statistics);
-
-            int great = statistics.GetValueOrDefault(HitResult.Great);
-            int ok = statistics.GetValueOrDefault(HitResult.Ok);
-            int meh = statistics.GetValueOrDefault(HitResult.Meh);
-            int hits = great + ok + meh;
-
-            if (hits > 0)
+            var statistics = new Dictionary<HitResult, int>
             {
-                // The hits fill the objects kept, spinners included.
-                double scale = (double)(thinnedKept + full.SpinnerCount) / (keep + full.SpinnerCount);
-                int target = Math.Max(1, (int)Math.Round(hits * scale));
-                int scaledOk = (int)Math.Round(ok * (double)target / hits);
-                int scaledMeh = Math.Min(target - scaledOk, (int)Math.Round(meh * (double)target / hits));
+                [HitResult.Great] = kept(thinned) + thinned.SpinnerCount,
+                [HitResult.SliderTailHit] = thinned.SliderCount,
+            };
 
-                statistics[HitResult.Great] = target - scaledOk - scaledMeh;
-                statistics[HitResult.Ok] = scaledOk;
-                statistics[HitResult.Meh] = scaledMeh;
-            }
-
-            statistics[HitResult.Miss] = 0;
-
-            if (statistics.TryGetValue(HitResult.SliderTailHit, out int tails))
-                statistics[HitResult.SliderTailHit] = Math.Min(tails, thinned.SliderCount);
-
-            if (statistics.TryGetValue(HitResult.LargeTickMiss, out int tickMisses))
-                statistics[HitResult.LargeTickMiss] = (int)Math.Round((double)tickMisses * thinnedKept / count);
-
-            // Dropping the misses can only raise accuracy. Keep the score's own accuracy, which counts slider ticks, as a floor.
-            double hitAccuracy = hits == 0 ? 0 : (300.0 * great + 100.0 * ok + 50.0 * meh) / (300.0 * hits);
-
-            return rate(new ThinnedScore(score, statistics, thinned.MaxCombo, Math.Max(score.Accuracy, hitAccuracy)), thinned);
+            return rate(new ThinnedScore(score, statistics, thinned.MaxCombo), thinned);
         }
 
         private class ThinnedScore : IScoreInfo
         {
             private readonly IScoreInfo score;
 
-            public ThinnedScore(IScoreInfo score, IReadOnlyDictionary<HitResult, int> statistics, int maxCombo, double accuracy)
+            public ThinnedScore(IScoreInfo score, IReadOnlyDictionary<HitResult, int> statistics, int maxCombo)
             {
                 this.score = score;
                 Statistics = statistics;
                 MaxCombo = maxCombo;
-                Accuracy = accuracy;
             }
 
             public long OnlineID => score.OnlineID;
             public IUser User => score.User;
             public long TotalScore => score.TotalScore;
             public int MaxCombo { get; }
-            public double Accuracy { get; }
+            public double Accuracy => 1;
             public long LegacyOnlineID => score.LegacyOnlineID;
 
             // The legacy total score belongs to the full map, so the thinned rating estimates combo breaks from combo alone.

@@ -235,6 +235,44 @@ namespace osu.Game.Rulesets.Osu.Tests
             Assert.That(aim(0.001), Is.EqualTo(centre).Within(0.001));
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void TestReplacingMehWithMissCannotIncreaseRating(bool modSpecific)
+        {
+            var beatmap = alternatingJumps(80, 64, 0);
+            var attributes = calculate(beatmap);
+            PerformanceCalculator calculator = modSpecific ? new OsuModSpecificPerformanceCalculator() : new OsuPerformanceCalculator();
+
+            double total(int great, int meh)
+            {
+                int misses = 12 - great - meh;
+                var score = new ScoreInfo(beatmap.Beatmap.BeatmapInfo, new OsuRuleset().RulesetInfo)
+                {
+                    Accuracy = (6 * great + meh) / 72.0,
+                    MaxCombo = great + meh,
+                    Statistics =
+                    {
+                        [HitResult.Great] = great,
+                        [HitResult.Meh] = meh,
+                        [HitResult.Miss] = misses,
+                    },
+                };
+
+                return calculator.Calculate(score, attributes).Total;
+            }
+
+            for (int great = 0; great < 12; great++)
+            {
+                double previous = total(great, 0);
+                for (int meh = 1; meh <= 12 - great; meh++)
+                {
+                    double current = total(great, meh);
+                    Assert.That(current, Is.GreaterThanOrEqualTo(previous - 1e-6), $"{great} great, {meh} meh");
+                    previous = current;
+                }
+            }
+        }
+
         private static IWorkingBeatmap alternatingJumps(int longer, int shorter, double offset)
         {
             var beatmap = new Beatmap { BeatmapInfo = { Ruleset = new OsuRuleset().RulesetInfo } };
