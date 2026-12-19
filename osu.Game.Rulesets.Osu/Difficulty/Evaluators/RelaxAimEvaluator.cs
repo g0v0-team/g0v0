@@ -77,13 +77,11 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators
             double streamNerf = currDistance * 0.0006 + 0.86;
             aimStrain *= Math.Clamp(streamNerf, 0.92, 0.98);
 
-            // If rhythms are the same. A ratio of exactly 1.25 counts as different, also after rounding.
             // An angle with a zero-length leg has no direction, so it gets no bonus.
-            if (Math.Max(current.RelaxDeltaTime, last.RelaxDeltaTime) < 1.25 * Math.Min(current.RelaxDeltaTime, last.RelaxDeltaTime) - OsuDifficultyHitObject.TIME_ROUNDING_MARGIN
-                && current.Angle is double currAngle
+            if (current.Angle is double currAngle
                 && last.HasAnglePoints)
             {
-                double angleBonus = Math.Min(currVelocity, prevVelocity);
+                double angleBonus = Math.Min(currVelocity, prevVelocity) * OsuDifficultyHitObject.AngleRhythmWeight(current.RelaxDeltaTime, last.RelaxDeltaTime);
 
                 wideAngleBonus = calcWideAngleBonus(currAngle);
                 acuteAngleBonus = calcAcuteAngleBonus(currAngle);

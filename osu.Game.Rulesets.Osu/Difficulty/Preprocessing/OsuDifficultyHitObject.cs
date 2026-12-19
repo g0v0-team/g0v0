@@ -33,6 +33,10 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
         /// </summary>
         internal const double TIME_ROUNDING_MARGIN = 1e-6;
 
+        // Blend the angle bonuses around the old 5:4 cutoff, independently of clock rate.
+        internal static double AngleRhythmWeight(double a, double b)
+            => DiffUtils.Smootherstep(Math.Max(a, b) / Math.Min(a, b), 1.4, 1.1);
+
         private const float maximum_slider_radius = NORMALISED_RADIUS * 2.4f;
 
         private const float assumed_slider_radius = NORMALISED_RADIUS * 1.8f;

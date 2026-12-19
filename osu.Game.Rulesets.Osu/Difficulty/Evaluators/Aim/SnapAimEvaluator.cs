@@ -70,20 +70,15 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators.Aim
                 // Rewarding angles, take the smaller velocity as base.
                 double velocityInfluence = Math.Min(currVelocity, prevVelocity);
 
-                double acuteAngleBonus = 0;
+                double rhythmWeight = OsuDifficultyHitObject.AngleRhythmWeight(osuCurrObj.AdjustedDeltaTime, osuLastObj.AdjustedDeltaTime);
+                double acuteAngleBonus = CalcAngleAcuteness(currAngle);
 
-                // If rhythms are the same. An exact 1.25 ratio counts as different, also when rate changes round it either way.
-                if (Math.Max(osuCurrObj.AdjustedDeltaTime, osuLastObj.AdjustedDeltaTime) < 1.25 * Math.Min(osuCurrObj.AdjustedDeltaTime, osuLastObj.AdjustedDeltaTime) - OsuDifficultyHitObject.TIME_ROUNDING_MARGIN)
-                {
-                    acuteAngleBonus = CalcAngleAcuteness(currAngle);
+                // Penalize angle repetition. It is important to do it _before_ multiplying by anything because we compare raw acuteness here
+                acuteAngleBonus *= 0.08 + 0.92 * (1 - Math.Min(acuteAngleBonus, DiffUtils.Pow(CalcAngleAcuteness(lastAngle), 3)));
 
-                    // Penalize angle repetition. It is important to do it _before_ multiplying by anything because we compare raw acuteness here
-                    acuteAngleBonus *= 0.08 + 0.92 * (1 - Math.Min(acuteAngleBonus, DiffUtils.Pow(CalcAngleAcuteness(lastAngle), 3)));
-
-                    // Apply acute angle bonus for BPM above 300 1/2 and distance more than one diameter
-                    acuteAngleBonus *= velocityInfluence * DiffUtils.Smootherstep(DiffUtils.MillisecondsToBPM(osuCurrObj.AdjustedDeltaTime, 2), 300, 400) *
-                                       DiffUtils.Smootherstep(currDistance, 0, diameter * 2);
-                }
+                // Apply acute angle bonus for BPM above 300 1/2 and distance more than one diameter
+                acuteAngleBonus *= rhythmWeight * velocityInfluence * DiffUtils.Smootherstep(DiffUtils.MillisecondsToBPM(osuCurrObj.AdjustedDeltaTime, 2), 300, 400) *
+                                   DiffUtils.Smootherstep(currDistance, 0, diameter * 2);
 
                 double wideAngleBonus = calcAngleWideness(currAngle);
 
@@ -187,6 +182,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators.Aim
             const double maximum_vector_influence = 0.5;
 
             double constantAngleCount = 0;
+            double sectionWeight = 1;
 
             for (int index = 0; index < note_limit; index++)
             {
@@ -195,9 +191,10 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators.Aim
                 if (prevObj == null)
                     break;
 
-                // Only consider vectors in the same jump section, stopping to change rhythm ruins momentum
-                // An exact 1.1 ratio stays in the section, as it does for whole-millisecond timings without a rate change.
-                if (Math.Max(current.AdjustedDeltaTime, prevObj.AdjustedDeltaTime) > 1.1 * Math.Min(current.AdjustedDeltaTime, prevObj.AdjustedDeltaTime) + OsuDifficultyHitObject.TIME_ROUNDING_MARGIN)
+                // A change of rhythm gradually cuts off this vector and all earlier ones.
+                double ratio = Math.Max(current.AdjustedDeltaTime, prevObj.AdjustedDeltaTime) / Math.Min(current.AdjustedDeltaTime, prevObj.AdjustedDeltaTime);
+                sectionWeight = Math.Min(sectionWeight, DiffUtils.Smootherstep(ratio, 1.17, 1.03));
+                if (sectionWeight == 0)
                     break;
 
                 if (prevObj.NormalisedVectorAngle != null && current.NormalisedVectorAngle != null)
@@ -205,11 +202,11 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators.Aim
                     double angleDifference = Math.Abs(current.NormalisedVectorAngle.Value - prevObj.NormalisedVectorAngle.Value);
                     // Refer to this desmos for tuning, constants need to be precise so that values stay within the range of 0 and 1.
                     // https://www.desmos.com/calculator/a8jesv5sv2
-                    constantAngleCount += Math.Cos(8 * Math.Min(double.DegreesToRadians(11.25), angleDifference));
+                    constantAngleCount += sectionWeight * Math.Cos(8 * Math.Min(double.DegreesToRadians(11.25), angleDifference));
                 }
             }
 
-            double vectorRepetition = DiffUtils.Pow(Math.Min(0.5 / constantAngleCount, 1), 2);
+            double vectorRepetition = DiffUtils.Pow(0.5 / Math.Max(0.5, constantAngleCount), 2);
 
             double stackFactor = DiffUtils.Smootherstep(current.LazyJumpDistance, 0, OsuDifficultyHitObject.NORMALISED_DIAMETER);
 

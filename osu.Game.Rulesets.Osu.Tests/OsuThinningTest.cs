@@ -221,6 +221,39 @@ namespace osu.Game.Rulesets.Osu.Tests
             }
         }
 
+        [TestCase(false, 80, 64)]
+        [TestCase(true, 80, 64)]
+        [TestCase(false, 88, 80)]
+        public void TestAngleBonusContinuity(bool relax, int longer, int shorter)
+        {
+            Mod[] mods = relax ? [new OsuModRelax()] : [];
+            double aim(double offset) => calculate(alternatingJumps(longer, shorter, offset), mods).AimDifficulty;
+
+            double centre = aim(0);
+            Assert.That(centre, Is.Positive);
+            Assert.That(aim(-0.001), Is.EqualTo(centre).Within(0.001));
+            Assert.That(aim(0.001), Is.EqualTo(centre).Within(0.001));
+        }
+
+        private static IWorkingBeatmap alternatingJumps(int longer, int shorter, double offset)
+        {
+            var beatmap = new Beatmap { BeatmapInfo = { Ruleset = new OsuRuleset().RulesetInfo } };
+            int[] x = { 30, 220, 465, 180 };
+            double time = 1000;
+
+            for (int i = 0; i < 12; i++)
+            {
+                time += i % 2 == 0 ? longer : shorter;
+                beatmap.HitObjects.Add(new HitCircle
+                {
+                    StartTime = time + (i == 5 ? offset : 0),
+                    Position = new Vector2(x[i % 4], 70 + i % 3 * 70),
+                });
+            }
+
+            return new TestWorkingBeatmap(beatmap);
+        }
+
         [Test]
         public void TestThinnedDifficultiesRoundTrip()
         {
