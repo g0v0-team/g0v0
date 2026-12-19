@@ -22,7 +22,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty
 {
     public class OsuDifficultyCalculator : DifficultyCalculator
     {
-        public override int Version => 20261217;
+        public override int Version => 20261219;
 
         public OsuDifficultyCalculator(IRulesetInfo ruleset, IWorkingBeatmap beatmap)
             : base(ruleset, beatmap)
@@ -55,9 +55,12 @@ namespace osu.Game.Rulesets.Osu.Difficulty
 
             // CalculateTimed shares the source across prefixes. Solve a prefix only if
             // its route is actually requested, without reading any later objects.
-            if (relaxObjects is { Count: > 0 } source && skills.OfType<Relax>().Any() && beatmap.HitObjects.Count > 1)
+            if (relaxObjects is { Count: > 0 } source && skills.OfType<Relax>().Any())
             {
-                int length = beatmap.HitObjects.Count - 1;
+                int length = beatmap.HitObjects.Count(requiresInput) - 1;
+                if (length <= 0)
+                    return attributes;
+
                 attributes.PendingRelaxMotion = new Lazy<double[]>(() => RelaxRoute.Calculate(source.Take(length).Cast<OsuDifficultyHitObject>().ToArray()));
 
                 if (mods.Any(m => m is OsuModTouchDevice))
@@ -236,6 +239,8 @@ namespace osu.Game.Rulesets.Osu.Difficulty
             return objects;
         }
 
+        private static bool requiresInput(HitObject obj) => obj is not Spinner { IsAutoCompleted: true };
+
         private List<DifficultyHitObject> createDifficultyHitObjects(IBeatmap beatmap, Mod[] mods)
         {
             List<DifficultyHitObject> objects = new List<DifficultyHitObject>(beatmap.HitObjects.Count);
@@ -251,14 +256,26 @@ namespace osu.Game.Rulesets.Osu.Difficulty
             // so the extra time on screen counts only towards reading and the approach rate stays the beatmap's.
             double[]? freezeFrameExtensions = mods.Any(m => m is OsuModFreezeFrame) ? OsuModFreezeFrame.PreemptExtensions(beatmap) : null;
 
-            // The first jump is formed by the first two hitobjects of the map.
-            // If the map has less than two OsuHitObjects, the enumerator will not return anything.
-            for (int i = 1; i < beatmap.HitObjects.Count; i++)
+            // Keep original indices for Freeze Frame and original timestamps for the gap across skipped spinners.
+            var hits = beatmap.HitObjects;
+
+            int nextIndex(int index)
             {
-                var next = i + 1 < beatmap.HitObjects.Count ? (OsuHitObject)beatmap.HitObjects[i + 1] : null;
+                index++;
+                while (index < hits.Count && !requiresInput(hits[index]))
+                    index++;
+
+                return index;
+            }
+
+            int previous = nextIndex(-1);
+            for (int i = nextIndex(previous); i < hits.Count;)
+            {
+                int following = nextIndex(i);
+                var next = following < hits.Count ? (OsuHitObject)hits[following] : null;
                 var current = ramp == null
-                    ? new OsuDifficultyHitObject(beatmap.HitObjects[i], beatmap.HitObjects[i - 1], clockRate, objects, objects.Count, next)
-                    : new OsuDifficultyHitObject(beatmap.HitObjects[i], beatmap.HitObjects[i - 1], ramp.ApplyToRate(beatmap.HitObjects[i].StartTime), ramp.ToPlayTime, objects, objects.Count, next);
+                    ? new OsuDifficultyHitObject(hits[i], hits[previous], clockRate, objects, objects.Count, next)
+                    : new OsuDifficultyHitObject(hits[i], hits[previous], ramp.ApplyToRate(hits[i].StartTime), ramp.ToPlayTime, objects, objects.Count, next);
                 if (freezeFrameExtensions != null)
                     current.FreezeFrameExtension = freezeFrameExtensions[i];
 
@@ -266,6 +283,8 @@ namespace osu.Game.Rulesets.Osu.Difficulty
                     current.CalculateRelaxOverlapFlow();
 
                 objects.Add(current);
+                previous = i;
+                i = following;
             }
 
             if (relax)

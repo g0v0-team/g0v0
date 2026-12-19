@@ -90,6 +90,11 @@ namespace osu.Game.Rulesets.Osu.Objects
 
         public int LegacyHalfSpinsRequired { get; private set; }
 
+        /// <summary>
+        /// Whether zero rotation earns a Great under the active judgement rules.
+        /// </summary>
+        public bool IsAutoCompleted => ClassicSpinnerBehaviour || LegacySpinnerScoring ? LegacyHalfSpinsRequired == 0 : SpinsRequired == 0;
+
         public void ApplyLegacyScoreV1(ControlPointInfo controlPointInfo, IBeatmapDifficultyInfo difficulty)
         {
             LegacyScoreV1 = true;

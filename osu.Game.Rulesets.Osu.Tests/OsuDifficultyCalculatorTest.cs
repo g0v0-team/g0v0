@@ -6,9 +6,13 @@ using System.Linq;
 using NUnit.Framework;
 using osu.Game.Beatmaps;
 using osu.Game.Rulesets.Difficulty;
+using osu.Game.Rulesets.Mods;
+using osu.Game.Rulesets.Osu.Beatmaps;
 using osu.Game.Rulesets.Osu.Difficulty;
 using osu.Game.Rulesets.Osu.Mods;
+using osu.Game.Rulesets.Osu.Objects;
 using osu.Game.Tests.Beatmaps;
+using osuTK;
 
 namespace osu.Game.Rulesets.Osu.Tests
 {
@@ -36,6 +40,87 @@ namespace osu.Game.Rulesets.Osu.Tests
         [TestCase(0.40867325147697559d, 4, "very-fast-slider")]
         public void TestClassicMod(double expectedStarRating, int expectedMaxCombo, string name)
             => Test(expectedStarRating, expectedMaxCombo, name, new OsuModClassic());
+
+        [TestCase(199, 1, true)]
+        [TestCase(200, 1, false)]
+        [TestCase(199, 2, true)]
+        [TestCase(200, 2, false)]
+        [TestCase(399, 3, true)]
+        [TestCase(400, 3, false)]
+        [TestCase(250, 0, false)]
+        public void TestSpinnerContinuity(int duration, int version, bool automatic)
+        {
+            Mod[] mods = version switch
+            {
+                1 => [new OsuModClassic(), new OsuModScoreV1()],
+                2 => [new OsuModClassic(), new OsuModScoreV2()],
+                3 => [],
+                _ => [new OsuModClassic()]
+            };
+
+            var expected = (OsuDifficultyAttributes)spinnerMap().Calculate(mods);
+            var actual = (OsuDifficultyAttributes)spinnerMap(duration).Calculate(mods);
+            Assert.That(actual.MaxCombo, Is.EqualTo(expected.MaxCombo + 1));
+            Assert.That(actual.SpinnerCount, Is.EqualTo(1));
+            if (automatic)
+            {
+                Assert.That(actual.AimDifficulty, Is.EqualTo(expected.AimDifficulty).Within(CHECK_PRECISION));
+                Assert.That(actual.SpeedDifficulty, Is.EqualTo(expected.SpeedDifficulty).Within(CHECK_PRECISION));
+            }
+            else
+                Assert.That(actual.AimDifficulty, Is.Not.EqualTo(expected.AimDifficulty).Within(CHECK_PRECISION));
+        }
+
+        [Test]
+        public void TestOnlyAutomaticSpinners()
+        {
+            var ruleset = new OsuRuleset().RulesetInfo;
+            var map = new OsuBeatmap { BeatmapInfo = { Ruleset = ruleset } };
+            for (int i = 0; i < 3; i++)
+                map.HitObjects.Add(new Spinner { StartTime = 1000 + i * 100, Duration = 50 });
+
+            var calculator = new OsuModSpecificDifficultyCalculator(ruleset, new TestWorkingBeatmap(map));
+            var timed = calculator.CalculateTimed([new OsuModRelax(), new OsuModTouchDevice()]);
+            Assert.That(timed, Has.Count.EqualTo(3));
+            Assert.That(timed.Last().Attributes.MaxCombo, Is.EqualTo(3));
+            Assert.That(timed.Last().Attributes.StarRating, Is.Zero.Within(CHECK_PRECISION));
+        }
+
+        [Test]
+        public void TestRelaxSpinnerPrefix()
+        {
+            Mod[] mods = [new OsuModRelax()];
+            var expected = spinnerMap().CalculateTimed(mods);
+            var actual = spinnerMap(250).CalculateTimed(mods);
+            Assert.That(actual, Has.Count.EqualTo(expected.Count + 1));
+            for (int i = 5; i < actual.Count; i++)
+            {
+                var before = (OsuDifficultyAttributes)expected[i - 1].Attributes;
+                var after = (OsuDifficultyAttributes)actual[i].Attributes;
+                Assert.That(after.AimDifficulty, Is.EqualTo(before.AimDifficulty).Within(CHECK_PRECISION));
+                Assert.That(after.RelaxMotionCurve, Is.EqualTo(before.RelaxMotionCurve));
+            }
+        }
+
+        private static OsuDifficultyCalculator spinnerMap(int? duration = null)
+        {
+            var ruleset = new OsuRuleset().RulesetInfo;
+            var map = new OsuBeatmap { BeatmapInfo = { Ruleset = ruleset }, Difficulty = { OverallDifficulty = 5 } };
+
+            for (int i = 0; i < 12; i++)
+            {
+                if (i == 5 && duration.HasValue)
+                    map.HitObjects.Add(new Spinner { StartTime = 1700, Duration = duration.Value });
+
+                map.HitObjects.Add(new HitCircle
+                {
+                    StartTime = 1000 + i * 150 + (i >= 5 ? 400 : 0),
+                    Position = new Vector2(i < 5 ? 60 : 440, 80 + i % 3 * 60)
+                });
+            }
+
+            return new OsuModSpecificDifficultyCalculator(ruleset, new TestWorkingBeatmap(map));
+        }
 
         [Test]
         public void TestTimedExtended()
