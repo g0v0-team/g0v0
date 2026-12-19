@@ -27,6 +27,24 @@ namespace osu.Game.Rulesets.Osu.Tests
     {
         protected override string ResourceAssembly => "osu.Game.Rulesets.Osu.Tests";
 
+        [TestCase(0)]
+        [TestCase(12.5)]
+        [TestCase(100)]
+        public void TestSpeedDeviationCannotImproveWhenReplacingMehWithMiss(double speedNotes)
+        {
+            double? deviation(int meh, int miss) =>
+                OsuPerformanceCalculator.CalculateSpeedDeviation(speedNotes, 100, 0, meh, miss, 32, 76, 120);
+
+            for (int mistakes = 1; mistakes < 100; mistakes++)
+            {
+                double? before = deviation(1, mistakes - 1);
+                Assert.That(before, Is.Positive);
+                Assert.That(deviation(0, mistakes), Is.EqualTo(before));
+            }
+
+            Assert.That(deviation(0, 100), Is.Null);
+        }
+
         [TestCase(0.1)]
         [TestCase(1.0)]
         [TestCase(5.0)]

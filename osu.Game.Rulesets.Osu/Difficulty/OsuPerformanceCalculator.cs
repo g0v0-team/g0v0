@@ -163,7 +163,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty
                 effectiveMissCount = Math.Min(effectiveMissCount + countOk * okMultiplier + countMeh * mehMultiplier, totalHits);
             }
 
-            speedDeviation = calculateSpeedDeviation(osuAttributes);
+            speedDeviation = CalculateSpeedDeviation(osuAttributes.SpeedNoteCount, totalHits, countOk, countMeh, countMiss, greatHitWindow, okHitWindow, mehHitWindow);
 
             double aimValue = computeAimValue(mods, osuAttributes);
             double speedValue = computeSpeedValue(mods, osuAttributes);
@@ -426,36 +426,19 @@ namespace osu.Game.Rulesets.Osu.Difficulty
             return Math.Min(extra, imperfectHits - effectiveMisses);
         }
 
-        /// <summary>
-        /// Estimates player's deviation on speed notes using <see cref="calculateDeviation"/>, assuming worst-case.
-        /// Treats all speed notes as hit circles.
-        /// </summary>
-        private double? calculateSpeedDeviation(OsuDifficultyAttributes attributes)
+        // Assign mistakes to speed notes first. Keep misses in the same variance bucket as 50s
+        // so missing a late hit cannot improve the estimated timing precision.
+        internal static double? CalculateSpeedDeviation(double speedNoteCount, int totalHits, int countOk, int countMeh, int countMiss,
+                                                        double greatHitWindow, double okHitWindow, double mehHitWindow)
         {
-            if (totalSuccessfulHits == 0)
+            if (totalHits <= countMiss)
                 return null;
 
-            // Calculate accuracy assuming the worst case scenario
-            double speedNoteCount = attributes.SpeedNoteCount;
-            speedNoteCount += (totalHits - attributes.SpeedNoteCount) * 0.1;
+            speedNoteCount += (totalHits - speedNoteCount) * 0.1;
+            double relevantCountMeh = Math.Min(countMeh + countMiss, speedNoteCount);
+            double relevantCountOk = Math.Min(countOk, speedNoteCount - relevantCountMeh);
+            double relevantCountGreat = Math.Max(0, speedNoteCount - relevantCountMeh - relevantCountOk);
 
-            // Assume worst case: all mistakes were on speed notes
-            double relevantCountMiss = Math.Min(countMiss, speedNoteCount);
-            double relevantCountMeh = Math.Min(countMeh, speedNoteCount - relevantCountMiss);
-            double relevantCountOk = Math.Min(countOk, speedNoteCount - relevantCountMiss - relevantCountMeh);
-            double relevantCountGreat = Math.Max(0, speedNoteCount - relevantCountMiss - relevantCountMeh - relevantCountOk);
-
-            return calculateDeviation(relevantCountGreat, relevantCountOk, relevantCountMeh);
-        }
-
-        /// <summary>
-        /// Estimates the player's tap deviation based on the OD, given number of greats, oks, mehs and misses,
-        /// assuming the player's mean hit error is 0. The estimation is consistent in that two SS scores on the same map with the same settings
-        /// will always return the same deviation. Misses are ignored because they are usually due to misaiming.
-        /// Greats and oks are assumed to follow a normal distribution, whereas mehs are assumed to follow a uniform distribution.
-        /// </summary>
-        private double? calculateDeviation(double relevantCountGreat, double relevantCountOk, double relevantCountMeh)
-        {
             if (relevantCountGreat + relevantCountOk + relevantCountMeh <= 0)
                 return null;
 
@@ -588,7 +571,6 @@ namespace osu.Game.Rulesets.Osu.Difficulty
         }
 
         private int totalHits => countGreat + countOk + countMeh + countMiss;
-        private int totalSuccessfulHits => countGreat + countOk + countMeh;
         private int totalImperfectHits => countOk + countMeh + countMiss;
     }
 }
