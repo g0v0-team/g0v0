@@ -27,6 +27,29 @@ namespace osu.Game.Rulesets.Osu.Tests
     {
         protected override string ResourceAssembly => "osu.Game.Rulesets.Osu.Tests";
 
+        [TestCase(0.1)]
+        [TestCase(1.0)]
+        [TestCase(5.0)]
+        public void TestSliderBreakPenaltyIsMonotone(double sliderFactor)
+        {
+            const int imperfectHits = 24;
+            double previous = 0;
+
+            for (int combo = 725; combo > 0; combo--)
+            {
+                double misses = Math.Min(imperfectHits, 697.5 / combo);
+                double extra = OsuPerformanceCalculator.EstimateExtraSliderBreaks(imperfectHits, misses, sliderFactor, combo, 725);
+                double penaltyCount = misses + extra;
+
+                Assert.That(penaltyCount, Is.InRange(previous - 1e-9, imperfectHits + 1e-9));
+                previous = penaltyCount;
+            }
+
+            Assert.That(OsuPerformanceCalculator.EstimateExtraSliderBreaks(imperfectHits, 4, sliderFactor, 180, 725), Is.Positive);
+            Assert.That(OsuPerformanceCalculator.EstimateExtraSliderBreaks(4, 4, sliderFactor, 180, 725), Is.Zero);
+            Assert.That(OsuPerformanceCalculator.EstimateExtraSliderBreaks(4, 2, sliderFactor, 0, 0), Is.Zero);
+        }
+
         [Test]
         public void TestRulesetUsesRequestedCalculators()
         {

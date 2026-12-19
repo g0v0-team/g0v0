@@ -505,24 +505,9 @@ namespace osu.Game.Rulesets.Osu.Difficulty
         }
 
         private double calculateEstimatedSliderBreaks(double topWeightedSliderFactor, OsuDifficultyAttributes attributes)
-        {
-            int nonMissMistakes = countOk + countMeh;
-
-            if ((!usingClassicSliderAccuracy && !usingScoreV2) || nonMissMistakes == 0)
-                return 0;
-
-            double missedComboPercent = 1.0 - (double)scoreMaxCombo / attributes.MaxCombo;
-            double estimatedSliderBreaks = Math.Min(nonMissMistakes, effectiveMissCount * topWeightedSliderFactor);
-
-            // Scores with more Oks and Mehs are more likely to have slider breaks.
-            // We add an arbitrary value to both sides of the division to make it more stable on extreme ends.
-            double nonMissMistakeAdjustment = (nonMissMistakes - estimatedSliderBreaks + 4.5) / (nonMissMistakes + 4);
-
-            // There is a low probability of extra slider breaks on effective miss counts close to 1, as score based calculations are good at indicating if only a single break occurred.
-            estimatedSliderBreaks *= DiffUtils.Smoothstep(effectiveMissCount, 1, 2);
-
-            return estimatedSliderBreaks * nonMissMistakeAdjustment * DiffUtils.Logistic(missedComboPercent, 0.33, 15);
-        }
+            => usingClassicSliderAccuracy || usingScoreV2
+                ? OsuPerformanceCalculator.EstimateExtraSliderBreaks(totalImperfectHits, effectiveMissCount, topWeightedSliderFactor, scoreMaxCombo, attributes.MaxCombo)
+                : 0;
 
         /// <summary>
         /// Estimates player's deviation on speed notes using <see cref="calculateDeviation"/>, assuming worst-case.

@@ -406,23 +406,24 @@ namespace osu.Game.Rulesets.Osu.Difficulty
         }
 
         private double calculateEstimatedSliderBreaks(double topWeightedSliderFactor, OsuDifficultyAttributes attributes)
-        {
-            int nonMissMistakes = countOk + countMeh;
+            => usingClassicSliderAccuracy
+                ? EstimateExtraSliderBreaks(totalImperfectHits, effectiveMissCount, topWeightedSliderFactor, scoreMaxCombo, attributes.MaxCombo)
+                : 0;
 
-            if (!usingClassicSliderAccuracy || nonMissMistakes == 0)
+        internal static double EstimateExtraSliderBreaks(int imperfectHits, double effectiveMisses, double sliderFactor, int combo, int maxCombo)
+        {
+            if (maxCombo <= 0 || effectiveMisses <= 1 || effectiveMisses >= imperfectHits)
                 return 0;
 
-            double missedComboPercent = 1.0 - (double)scoreMaxCombo / attributes.MaxCombo;
-            double estimatedSliderBreaks = Math.Min(nonMissMistakes, effectiveMissCount * topWeightedSliderFactor);
+            // A 50 becoming a miss must not shrink the pool of possible breaks.
+            // Stop x * (imperfectHits + 4.5 - x) at its vertex so losing combo cannot reduce the penalty.
+            double x = Math.Clamp(effectiveMisses * sliderFactor, 0, (imperfectHits + 4.5) / 2);
+            double adjustment = Math.Min(1, (imperfectHits + 4.5 - x) / (imperfectHits + 4.0));
+            double extra = x * adjustment * DiffUtils.Smoothstep(effectiveMisses, 1, 2)
+                           * DiffUtils.Logistic(1 - (double)combo / maxCombo, 0.33, 15);
 
-            // Scores with more Oks and Mehs are more likely to have slider breaks.
-            // We add an arbitrary value to both sides of the division to make it more stable on extreme ends.
-            double nonMissMistakeAdjustment = (nonMissMistakes - estimatedSliderBreaks + 4.5) / (nonMissMistakes + 4);
-
-            // There is a low probability of extra slider breaks on effective miss counts close to 1, as score based calculations are good at indicating if only a single break occurred.
-            estimatedSliderBreaks *= DiffUtils.Smoothstep(effectiveMissCount, 1, 2);
-
-            return estimatedSliderBreaks * nonMissMistakeAdjustment * DiffUtils.Logistic(missedComboPercent, 0.33, 15);
+            // Only the remaining imperfect judgements can account for additional breaks.
+            return Math.Min(extra, imperfectHits - effectiveMisses);
         }
 
         /// <summary>
