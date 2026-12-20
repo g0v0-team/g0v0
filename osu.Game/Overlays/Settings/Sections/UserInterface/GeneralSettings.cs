@@ -24,6 +24,15 @@ namespace osu.Game.Overlays.Settings.Sections.UserInterface
         {
             Children = new Drawable[]
             {
+                new SettingsItemV2(new FormEnumDropdown<Configuration.InterfaceStyle>
+                {
+                    Caption = UserInterfaceStrings.InterfaceStyle,
+                    HintText = UserInterfaceStrings.InterfaceStyleDescription,
+                    Current = config.GetBindable<Configuration.InterfaceStyle>(OsuSetting.InterfaceStyle),
+                })
+                {
+                    Keywords = new[] { @"theme", @"style", @"glass", @"classic", @"appearance", @"interface" },
+                },
                 new SettingsItemV2(new FormCheckBox
                 {
                     Caption = UserInterfaceStrings.CursorRotation,

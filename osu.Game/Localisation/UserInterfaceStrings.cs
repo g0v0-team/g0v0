@@ -496,6 +496,166 @@ namespace osu.Game.Localisation
         public static LocalisableString LegacyModsDescription => new TranslatableString(getKey(@"legacy_mods_description"), @"Mods provide different ways to enjoy gameplay. Some have an effect on the score you can achieve during ranked play. Others are just for fun.");
 
         /// <summary>
+        /// "Interface style"
+        /// </summary>
+        public static LocalisableString InterfaceStyle => new TranslatableString(getKey(@"interface_style"), @"Interface style");
+
+        /// <summary>
+        /// "Choose the overall look of the interface. The glass style applies to supported screens; other screens keep the classic look. Takes effect after restarting the game."
+        /// </summary>
+        public static LocalisableString InterfaceStyleDescription => new TranslatableString(getKey(@"interface_style_description"), @"Choose the overall look of the interface. The glass style applies to supported screens; other screens keep the classic look. Takes effect after restarting the game.");
+
+        /// <summary>
+        /// "Classic"
+        /// </summary>
+        public static LocalisableString InterfaceStyleClassic => new TranslatableString(getKey(@"interface_style_classic"), @"Classic");
+
+        /// <summary>
+        /// "Glass"
+        /// </summary>
+        public static LocalisableString InterfaceStyleGlass => new TranslatableString(getKey(@"interface_style_glass"), @"Glass");
+
+        /// <summary>
+        /// "Start playing"
+        /// </summary>
+        public static LocalisableString GlassMenuStart => new TranslatableString(getKey(@"glass_menu_start"), @"Start playing");
+
+        /// <summary>
+        /// "Solo"
+        /// </summary>
+        public static LocalisableString GlassHubSolo => new TranslatableString(getKey(@"glass_hub_solo"), @"Solo");
+
+        /// <summary>
+        /// "Multiplayer"
+        /// </summary>
+        public static LocalisableString GlassHubMultiplayer => new TranslatableString(getKey(@"glass_hub_multiplayer"), @"Multiplayer");
+
+        /// <summary>
+        /// "Playlists"
+        /// </summary>
+        public static LocalisableString GlassHubPlaylists => new TranslatableString(getKey(@"glass_hub_playlists"), @"Playlists");
+
+        /// <summary>
+        /// "Ranked"
+        /// </summary>
+        public static LocalisableString GlassHubRanked => new TranslatableString(getKey(@"glass_hub_ranked"), @"Ranked");
+
+        /// <summary>
+        /// "Daily Challenge"
+        /// </summary>
+        public static LocalisableString GlassHubDailyChallenge => new TranslatableString(getKey(@"glass_hub_daily_challenge"), @"Daily Challenge");
+
+        /// <summary>
+        /// "Global rank"
+        /// </summary>
+        public static LocalisableString GlassPlayerRank => new TranslatableString(getKey(@"glass_player_rank"), @"Global rank");
+
+        /// <summary>
+        /// "Not signed in"
+        /// </summary>
+        public static LocalisableString GlassPlayerGuest => new TranslatableString(getKey(@"glass_player_guest"), @"Not signed in");
+
+        /// <summary>
+        /// "Lv. {0}"
+        /// </summary>
+        public static LocalisableString GlassPlayerLevel(int level) => new TranslatableString(getKey(@"glass_player_level"), @"Lv. {0}", level);
+
+        /// <summary>
+        /// "{0}pp"
+        /// </summary>
+        public static LocalisableString GlassPlayerPP(decimal pp) => new TranslatableString(getKey(@"glass_player_pp"), @"{0}pp", pp.ToString("N0"));
+
+        /// <summary>
+        /// "Back to lobby"
+        /// </summary>
+        public static LocalisableString GlassMenuCollapse => new TranslatableString(getKey(@"glass_menu_collapse"), @"Back to lobby");
+
+        /// <summary>
+        /// "Friends"
+        /// </summary>
+        public static LocalisableString GlassMenuFriends => new TranslatableString(getKey(@"glass_menu_friends"), @"Friends");
+
+        /// <summary>
+        /// "Chat"
+        /// </summary>
+        public static LocalisableString GlassMenuChat => new TranslatableString(getKey(@"glass_menu_chat"), @"Chat");
+
+        /// <summary>
+        /// "Notifications"
+        /// </summary>
+        public static LocalisableString GlassMenuNotifications => new TranslatableString(getKey(@"glass_menu_notifications"), @"Notifications");
+
+        /// <summary>
+        /// "Settings"
+        /// </summary>
+        public static LocalisableString GlassMenuSettings => new TranslatableString(getKey(@"glass_menu_settings"), @"Settings");
+
+        /// <summary>
+        /// "Exit game"
+        /// </summary>
+        public static LocalisableString GlassMenuExit => new TranslatableString(getKey(@"glass_menu_exit"), @"Exit game");
+
+        /// <summary>
+        /// "Toggle fullscreen"
+        /// </summary>
+        public static LocalisableString GlassMenuFullscreen => new TranslatableString(getKey(@"glass_menu_fullscreen"), @"Toggle fullscreen");
+
+        /// <summary>
+        /// "Cycle play colour"
+        /// </summary>
+        public static LocalisableString GlassMenuAccentCycle => new TranslatableString(getKey(@"glass_menu_accent_cycle"), @"Cycle play colour (restart to apply)");
+
+        /// <summary>
+        /// "News"
+        /// </summary>
+        public static LocalisableString GlassMenuNews => new TranslatableString(getKey(@"glass_menu_news"), @"News");
+
+        /// <summary>
+        /// "See the latest news and announcements"
+        /// </summary>
+        public static LocalisableString GlassMenuNewsHeadline => new TranslatableString(getKey(@"glass_menu_news_headline"), @"See the latest news and announcements");
+
+        /// <summary>
+        /// "Loop track"
+        /// </summary>
+        public static LocalisableString GlassMenuLoop => new TranslatableString(getKey(@"glass_menu_loop"), @"Loop track");
+
+        /// <summary>
+        /// "Pause"
+        /// </summary>
+        public static LocalisableString GlassMenuPause => new TranslatableString(getKey(@"glass_menu_pause"), @"Pause");
+
+        /// <summary>
+        /// "Resume"
+        /// </summary>
+        public static LocalisableString GlassMenuPlay => new TranslatableString(getKey(@"glass_menu_play"), @"Resume");
+
+        /// <summary>
+        /// "Previous background"
+        /// </summary>
+        public static LocalisableString GlassMenuPreviousBackground => new TranslatableString(getKey(@"glass_menu_previous_background"), @"Previous background");
+
+        /// <summary>
+        /// "Next background"
+        /// </summary>
+        public static LocalisableString GlassMenuNextBackground => new TranslatableString(getKey(@"glass_menu_next_background"), @"Next background");
+
+        /// <summary>
+        /// "New content"
+        /// </summary>
+        public static LocalisableString GlassMenuNewContent => new TranslatableString(getKey(@"glass_menu_new_content"), @"New content");
+
+        /// <summary>
+        /// "Not completed"
+        /// </summary>
+        public static LocalisableString GlassHubDailyUnfinished => new TranslatableString(getKey(@"glass_hub_daily_unfinished"), @"Not completed");
+
+        /// <summary>
+        /// "View profile"
+        /// </summary>
+        public static LocalisableString GlassMenuProfile => new TranslatableString(getKey(@"glass_menu_profile"), @"View profile");
+
+        /// <summary>
         /// "Guest"
         /// </summary>
         public static LocalisableString LegacyGuest => new TranslatableString(getKey(@"legacy_guest"), @"Guest");

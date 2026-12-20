@@ -97,6 +97,8 @@ namespace osu.Game.Configuration
             SetDefault(OsuSetting.SongSelectBackgroundBlur, false);
             SetDefault(OsuSetting.UseV2ResultsScreen, false);
             SetDefault(OsuSetting.ResultsScreenStyle, ResultsScreenStyle.V2);
+            SetDefault(OsuSetting.InterfaceStyle, InterfaceStyle.Classic);
+            SetDefault(OsuSetting.InterfaceStyleAccent, 1);
             SetDefault(OsuSetting.LegacyFooterUseSkin, false);
             SetDefault(OsuSetting.LegacySongSelectFooter, false);
             SetDefault(OsuSetting.LegacyStableResults, false);
@@ -578,6 +580,8 @@ namespace osu.Game.Configuration
         UseV2ResultsScreen,
 
         ResultsScreenStyle,
+        InterfaceStyle,
+        InterfaceStyleAccent,
         LegacyMainMenu,
         LegacyFooterUseSkin,
         LegacySongSelectFooter,
