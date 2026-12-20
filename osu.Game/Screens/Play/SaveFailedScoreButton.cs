@@ -1,5 +1,5 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
-// See the LICENCE-OSU file in the repository root for full licence text.
+﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh> & GooGuTeam. Licensed under the MIT Licence.
+// See the LICENCE & LICENCE-OSU file in the repository root for full licence text.
 
 using System;
 using System.Threading.Tasks;
@@ -16,6 +16,9 @@ using osu.Game.Graphics.UserInterface;
 using osu.Game.Input.Bindings;
 using osu.Game.Online;
 using osu.Game.Online.Multiplayer;
+using osu.Game.Localisation;
+using osu.Game.Overlays.InterfaceStyle.Components;
+using osu.Framework.Graphics.Sprites;
 using osuTK;
 
 namespace osu.Game.Screens.Play
@@ -35,18 +38,20 @@ namespace osu.Game.Screens.Play
         private Live<ScoreInfo>? importedScore;
 
         private DownloadButton button = null!;
+        private readonly bool glass;
 
-        public SaveFailedScoreButton(Func<Task<ScoreInfo>>? importFailedScore)
+        public SaveFailedScoreButton(Func<Task<ScoreInfo>>? importFailedScore, bool glass = false)
         {
             Size = new Vector2(50, 30);
 
             this.importFailedScore = importFailedScore;
+            this.glass = glass;
         }
 
         [BackgroundDependencyLoader]
         private void load(OsuGame? game, Player? player)
         {
-            InternalChild = button = new DownloadButton
+            button = new DownloadButton
             {
                 RelativeSizeAxes = Axes.Both,
                 State = { BindTarget = state },
@@ -74,6 +79,22 @@ namespace osu.Game.Screens.Play
                     }
                 }
             };
+
+            var glassButton = glass ? new GlassButton
+            {
+                RelativeSizeAxes = Axes.Both,
+                Style = GlassButtonStyle.Secondary,
+                Icon = FontAwesome.Solid.Download,
+                Action = () => button.TriggerClick(),
+            } : null;
+
+            if (glassButton != null)
+            {
+                button.Alpha = 0;
+                InternalChildren = new Drawable[] { button, glassButton };
+            }
+            else
+                InternalChild = button;
 
             if (player != null)
             {
@@ -109,6 +130,17 @@ namespace osu.Game.Screens.Play
 
                         break;
                 }
+
+                if (glassButton == null)
+                    return;
+
+                glassButton.Text = state.NewValue switch
+                {
+                    DownloadState.LocallyAvailable => SongSelectStrings.WatchReplay,
+                    DownloadState.Importing => ManageScreenStrings.Loading,
+                    _ => GlobalActionKeyBindingStrings.SaveReplay,
+                };
+                glassButton.Enabled.Value = button.Enabled.Value;
             }, true);
         }
 

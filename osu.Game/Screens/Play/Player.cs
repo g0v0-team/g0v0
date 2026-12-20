@@ -27,6 +27,7 @@ using osu.Game.Graphics.Containers;
 using osu.Game.IO.Archives;
 using osu.Game.Online.API;
 using osu.Game.Overlays;
+using osu.Game.Overlays.InterfaceStyle;
 using osu.Game.Rulesets;
 using osu.Game.Rulesets.Mods;
 using osu.Game.Rulesets.Scoring;
@@ -161,6 +162,9 @@ namespace osu.Game.Screens.Play
         /// Whether to show the legacy skip button and break display, as chosen when gameplay loads.
         /// </summary>
         private bool legacyGameplayScreens;
+
+        [Resolved(canBeNull: true)]
+        private InterfaceStyleManager interfaceStyles { get; set; }
 
         protected ScoreProcessor ScoreProcessor { get; private set; }
 
@@ -1205,6 +1209,21 @@ namespace osu.Game.Screens.Play
                 b.StoryboardReplacesBackground.BindTo(storyboardReplacesBackground);
 
                 failAnimationContainer.Background = b;
+
+                if (interfaceStyles?.IsGlass == true && !legacyGameplayScreens)
+                {
+                    PauseOverlay.State.BindValueChanged(_ => updateMenuBlur());
+                    FailOverlay.State.BindValueChanged(_ => updateMenuBlur());
+                }
+
+                void updateMenuBlur()
+                {
+                    if (!this.IsCurrentScreen())
+                        return;
+
+                    b.BlurAmount.Value = FailOverlay.State.Value == Visibility.Visible ? 8
+                        : PauseOverlay.State.Value == Visibility.Visible ? 10 : 0;
+                }
             });
 
             HUDOverlay.IsPlaying.BindTo(localUserPlaying);

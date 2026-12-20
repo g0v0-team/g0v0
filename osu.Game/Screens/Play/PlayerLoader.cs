@@ -30,6 +30,8 @@ using osu.Game.Localisation;
 using osu.Game.Online.API;
 using osu.Game.Online.Leaderboards;
 using osu.Game.Overlays;
+using osu.Game.Overlays.InterfaceStyle;
+using osu.Game.Overlays.InterfaceStyle.Components;
 using osu.Game.Overlays.Notifications;
 using osu.Game.Overlays.Volume;
 using osu.Game.Performance;
@@ -99,6 +101,7 @@ namespace osu.Game.Screens.Play
         private FillFlowContainer disclaimers = null!;
         private GridContainer sideContent = null!;
         private OsuScrollContainer settingsScroll = null!;
+        private bool glass;
         private ScreenFooterContent? defaultFooterContent;
 
         /// <summary>
@@ -232,7 +235,7 @@ namespace osu.Game.Screens.Play
         }
 
         [BackgroundDependencyLoader]
-        private void load(SessionStatics sessionStatics, OsuConfigManager config, IAPIProvider api)
+        private void load(SessionStatics sessionStatics, OsuConfigManager config, IAPIProvider api, InterfaceStyleManager? interfaceStyles)
         {
             muteWarningShownOnce = sessionStatics.GetBindable<bool>(Static.MutedAudioNotificationShownOnce);
             batteryWarningShownOnce = sessionStatics.GetBindable<bool>(Static.LowBatteryNotificationShownOnce);
@@ -243,10 +246,12 @@ namespace osu.Game.Screens.Play
             const float padding = 25;
 
             bool legacy = UsesLegacyPresentation;
+            glass = interfaceStyles?.IsGlass == true && !legacy;
 
             InternalChildren = new Drawable[]
             {
                 new ScrollAdjustsVolume(),
+                glass ? new GlassBackgroundWash() : Empty(),
                 (content = new LogoTrackingContainer
                 {
                     Anchor = Anchor.Centre,
@@ -256,9 +261,11 @@ namespace osu.Game.Screens.Play
                 {
                     MetadataInfo = new BeatmapMetadataDisplay(Beatmap.Value, Mods, content.LogoFacade)
                     {
+                        Glass = glass,
                         Alpha = 0,
-                        Anchor = Anchor.Centre,
-                        Origin = Anchor.Centre,
+                        Anchor = glass ? Anchor.CentreLeft : Anchor.Centre,
+                        Origin = glass ? Anchor.CentreLeft : Anchor.Centre,
+                        X = glass ? 38 : 0,
                     },
                 }),
                 disclaimers = new FillFlowContainer
@@ -428,7 +435,12 @@ namespace osu.Game.Screens.Play
             const double metadata_delay = 500;
 
             if (!UsesLegacyPresentation)
-                MetadataInfo.Delay(metadata_delay).FadeIn(500, Easing.OutQuint);
+            {
+                if (glass)
+                    MetadataInfo.MoveToX(-18).Delay(120).MoveToX(38, 400, Easing.OutQuint).FadeIn(350, Easing.OutQuint);
+                else
+                    MetadataInfo.Delay(metadata_delay).FadeIn(500, Easing.OutQuint);
+            }
             contentIn(metadata_delay + 250);
 
             // after an initial delay, start the debounced load check.
@@ -508,7 +520,7 @@ namespace osu.Game.Screens.Play
 
             osuLogo = logo;
 
-            if (UsesLegacyPresentation)
+            if (UsesLegacyPresentation || glass)
             {
                 logo.FadeOut(100);
                 return;
@@ -705,7 +717,7 @@ namespace osu.Game.Screens.Play
                         sideContent.FadeIn(250, Easing.Out).MoveToX(0, 250, Easing.OutQuint);
                         disclaimers.FadeIn(250, Easing.Out).MoveToX(0, 250, Easing.OutQuint);
 
-                        if (osuLogo != null)
+                        if (osuLogo != null && !glass)
                         {
                             osuLogo.ScaleTo(new Vector2(0.15f), 250, Easing.OutQuint).FadeIn(250);
                             logoTracking = content.StartTracking(osuLogo, 0, Easing.InOutExpo);

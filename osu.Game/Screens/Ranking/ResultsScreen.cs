@@ -23,6 +23,7 @@ using osu.Game.Graphics;
 using osu.Game.Input.Bindings;
 using osu.Game.Online.API;
 using osu.Game.Overlays;
+using osu.Game.Overlays.InterfaceStyle;
 using osu.Game.Scoring;
 using osu.Game.Screens.Footer;
 using osu.Game.Screens.Play;
@@ -105,6 +106,7 @@ namespace osu.Game.Screens.Ranking
 
         private ClassicResultsBody? directBody;
         private SkinnableResultsView? skinnableView;
+        private GlassResultsDisplay? glassView;
         private bool hasEntered;
 
         private ClassicResultsBody classicBody => directBody ?? throw new InvalidOperationException($"{GetType().Name} is laid out by the skin and has no default layout of its own.");
@@ -179,7 +181,7 @@ namespace osu.Game.Screens.Ranking
         }
 
         [BackgroundDependencyLoader]
-        private void load(AudioManager audio, OsuConfigManager config)
+        private void load(AudioManager audio, OsuConfigManager config, InterfaceStyleManager? interfaceStyles)
         {
             allowRetryBindable.Value = player != null && AllowRetry;
             allowWatchingReplayBindable.Value = AllowWatchingReplay;
@@ -200,7 +202,9 @@ namespace osu.Game.Screens.Ranking
             InternalChild = new PopoverContainer
             {
                 RelativeSizeAxes = Axes.Both,
-                Child = UsesSkinLayout
+                Child = this is SoloResultsScreen && UsesSkinLayout && interfaceStyles?.IsGlass == true && style != ResultsScreenStyle.Legacy
+                    ? glassView = new GlassResultsDisplay()
+                    : UsesSkinLayout
                     ? skinnableView = new SkinnableResultsView(animateOnLoad: player != null && !(player is ReplayPlayer && presentation.Value == ResultsPresentation.Legacy))
                     {
                         Presentation = { BindTarget = presentation },
@@ -356,7 +360,9 @@ namespace osu.Game.Screens.Ranking
         /// </summary>
         private void updateChrome()
         {
-            if (skinnableView?.HasArgonFooter != true)
+            if (glassView != null)
+                SetFooterContent(ScreenFooterContent.None);
+            else if (skinnableView?.HasArgonFooter != true)
             {
                 bool showsGlobalBackButton = presentation.Value is not (ResultsPresentation.V2 or ResultsPresentation.Legacy);
                 SetFooterContent(ScreenFooterContent.Legacy(showBackButton: showsGlobalBackButton));
@@ -366,7 +372,7 @@ namespace osu.Game.Screens.Ranking
                 ApplyToBackground(b => b.BlurAmount.Value = backgroundBlur);
         }
 
-        private float backgroundBlur => presentation.Value is ResultsPresentation.Default or ResultsPresentation.Legacy ? BACKGROUND_BLUR : 0;
+        private float backgroundBlur => glassView != null || presentation.Value is ResultsPresentation.Default or ResultsPresentation.Legacy ? BACKGROUND_BLUR : 0;
 
         #region Applause
 
@@ -584,6 +590,9 @@ namespace osu.Game.Screens.Ranking
 
         public override bool OnBackButton()
         {
+            if (glassView != null)
+                return glassView.OnBack();
+
             if (skinnableView != null)
                 return skinnableView.Back();
 
@@ -607,7 +616,9 @@ namespace osu.Game.Screens.Ranking
                     break;
 
                 case GlobalAction.Select:
-                    if (skinnableView != null)
+                    if (glassView != null)
+                        glassView.OnSelect();
+                    else if (skinnableView != null)
                         skinnableView.Select();
                     else
                         directBody?.OnSelect();

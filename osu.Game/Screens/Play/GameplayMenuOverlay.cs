@@ -8,9 +8,13 @@ using System.Threading.Tasks;
 using osu.Framework.Allocation;
 using osu.Framework.Audio;
 using osu.Framework.Bindables;
+using osu.Framework.Extensions.Color4Extensions;
 using osu.Framework.Graphics;
 using osu.Framework.Graphics.Containers;
+using osu.Framework.Graphics.Colour;
+using osu.Framework.Graphics.Lines;
 using osu.Framework.Graphics.Shapes;
+using osu.Framework.Graphics.Sprites;
 using osu.Framework.Input.Bindings;
 using osu.Framework.Input.Events;
 using osu.Framework.Localisation;
@@ -22,10 +26,14 @@ using osu.Game.Graphics;
 using osu.Game.Graphics.Containers;
 using osu.Game.Graphics.Sprites;
 using osu.Game.Graphics.UserInterface;
+using osu.Game.Beatmaps.Drawables;
 using osu.Game.Input.Bindings;
 using osu.Game.Localisation;
+using osu.Game.Overlays.InterfaceStyle;
+using osu.Game.Overlays.InterfaceStyle.Components;
 using osu.Game.Resources.Localisation.Web;
 using osu.Game.Scoring;
+using osu.Game.Rulesets.Scoring;
 using osu.Game.Skinning;
 using osu.Game.Utils;
 using osuTK;
@@ -102,10 +110,21 @@ namespace osu.Game.Screens.Play
             RelativeSizeAxes = Axes.Both;
         }
 
+        [Resolved(canBeNull: true)]
+        private InterfaceStyleManager? interfaceStyles { get; set; }
+
+        private bool useGlass;
+        private GlassPanel? glassPanel;
+        private Container? glassVeil;
+        private Container? failureGraph;
+
+        protected bool UsesGlassContent => useGlass;
+
         [BackgroundDependencyLoader]
         private void load(OsuColour colours, GameHost? host, OsuConfigManager? config)
         {
             config?.BindWith(OsuSetting.LegacyGameplayScreens, legacyEnabled);
+            useGlass = interfaceStyles?.IsGlass == true && (this is PauseOverlay || IsFailScreen);
 
             Children = new Drawable[]
             {
@@ -119,73 +138,7 @@ namespace osu.Game.Screens.Play
                 {
                     RelativeSizeAxes = Axes.Both,
                     Alpha = 0,
-                    Children = new Drawable[]
-                    {
-                        new Box
-                        {
-                            RelativeSizeAxes = Axes.Both,
-                            Colour = Color4.Black,
-                            Alpha = background_alpha,
-                        },
-                        new GridContainer
-                        {
-                            RelativeSizeAxes = Axes.Both,
-                            RowDimensions = new[]
-                            {
-                                new Dimension(),
-                                new Dimension(GridSizeMode.AutoSize),
-                                new Dimension(),
-                                new Dimension(GridSizeMode.AutoSize),
-                            },
-                            Content = new[]
-                            {
-                                new Drawable[]
-                                {
-                                    new OsuSpriteText
-                                    {
-                                        Text = Header,
-                                        Font = OsuFont.GetFont(typeface: Typeface.Figtree, size: 48, weight: FontWeight.SemiBold),
-                                        Spacing = new Vector2(5),
-                                        Origin = Anchor.Centre,
-                                        Anchor = Anchor.Centre,
-                                        Colour = colours.Yellow,
-                                    },
-                                },
-                                new Drawable[]
-                                {
-                                    InternalButtons = new SelectionCycleFillFlowContainer<DialogButton>
-                                    {
-                                        Origin = Anchor.Centre,
-                                        Anchor = Anchor.Centre,
-                                        RelativeSizeAxes = Axes.X,
-                                        Padding = new MarginPadding { Horizontal = 50 },
-                                        AutoSizeAxes = Axes.Y,
-                                        Direction = FillDirection.Vertical,
-                                        Spacing = new Vector2(2),
-                                        Masking = true,
-                                    },
-                                },
-                                new Drawable[]
-                                {
-                                    playInfoText = new OsuTextFlowContainer(cp => cp.Font = OsuFont.GetFont(size: 18))
-                                    {
-                                        Anchor = Anchor.Centre,
-                                        Origin = Anchor.Centre,
-                                        TextAnchor = Anchor.Centre,
-                                        AutoSizeAxes = Axes.Both,
-                                    }
-                                },
-                                new Drawable[]
-                                {
-                                    FooterContent = new Container
-                                    {
-                                        AutoSizeAxes = Axes.Y,
-                                        RelativeSizeAxes = Axes.X,
-                                    },
-                                }
-                            }
-                        }
-                    }
+                    Child = useGlass ? createGlassContent() : createClassicContent(colours),
                 },
             };
 
@@ -198,14 +151,28 @@ namespace osu.Game.Screens.Play
                 Alpha = 0,
             });
 
-            if (OnResume != null)
-                AddButton(GameplayMenuOverlayStrings.Continue, colours.Green, () => OnResume.Invoke());
+            if (useGlass)
+            {
+                if (OnResume != null)
+                    addGlassButton(GameplayMenuOverlayStrings.Continue, FontAwesome.Solid.Play, true, () => OnResume.Invoke());
 
-            if (OnRetry != null)
-                AddButton(GameplayMenuOverlayStrings.Retry, colours.YellowDark, () => OnRetry.Invoke());
+                if (OnRetry != null)
+                    addGlassButton(GameplayMenuOverlayStrings.Retry, FontAwesome.Solid.Redo, OnResume == null, () => OnRetry.Invoke());
 
-            if (OnQuit != null)
-                AddButton(GameplayMenuOverlayStrings.Quit, new Color4(170, 27, 39, 255), () => OnQuit.Invoke());
+                if (OnQuit != null)
+                    addGlassButton(GameplayMenuOverlayStrings.Quit, FontAwesome.Solid.SignOutAlt, false, () => OnQuit.Invoke());
+            }
+            else
+            {
+                if (OnResume != null)
+                    AddButton(GameplayMenuOverlayStrings.Continue, colours.Green, () => OnResume.Invoke());
+
+                if (OnRetry != null)
+                    AddButton(GameplayMenuOverlayStrings.Retry, colours.YellowDark, () => OnRetry.Invoke());
+
+                if (OnQuit != null)
+                    AddButton(GameplayMenuOverlayStrings.Quit, new Color4(170, 27, 39, 255), () => OnQuit.Invoke());
+            }
 
             State.ValueChanged += _ => InternalButtons.Deselect();
 
@@ -213,6 +180,229 @@ namespace osu.Game.Screens.Play
 
             if (host != null)
                 windowActive.BindTo(host.IsActive);
+        }
+
+        private Drawable createClassicContent(OsuColour colours)
+        {
+            return new Container
+            {
+                RelativeSizeAxes = Axes.Both,
+                Children = new Drawable[]
+                {
+                    new Box { RelativeSizeAxes = Axes.Both, Colour = Color4.Black, Alpha = background_alpha },
+                    createClassicLayout(colours),
+                },
+            };
+        }
+
+        private Drawable createClassicLayout(OsuColour colours)
+        {
+            return new GridContainer
+            {
+                RelativeSizeAxes = Axes.Both,
+                RowDimensions = new[]
+                {
+                    new Dimension(),
+                    new Dimension(GridSizeMode.AutoSize),
+                    new Dimension(),
+                    new Dimension(GridSizeMode.AutoSize),
+                },
+                Content = new[]
+                {
+                    new Drawable[]
+                    {
+                        new OsuSpriteText
+                        {
+                            Text = Header,
+                            Font = OsuFont.GetFont(typeface: Typeface.Figtree, size: 48, weight: FontWeight.SemiBold),
+                            Spacing = new Vector2(5),
+                            Origin = Anchor.Centre,
+                            Anchor = Anchor.Centre,
+                            Colour = colours.Yellow,
+                        },
+                    },
+                    new Drawable[]
+                    {
+                        InternalButtons = new SelectionCycleFillFlowContainer<DialogButton>
+                        {
+                            Origin = Anchor.Centre,
+                            Anchor = Anchor.Centre,
+                            RelativeSizeAxes = Axes.X,
+                            Padding = new MarginPadding { Horizontal = 50 },
+                            AutoSizeAxes = Axes.Y,
+                            Direction = FillDirection.Vertical,
+                            Spacing = new Vector2(2),
+                            Masking = true,
+                        },
+                    },
+                    new Drawable[]
+                    {
+                        playInfoText = new OsuTextFlowContainer(cp => cp.Font = OsuFont.GetFont(size: 18))
+                        {
+                            Anchor = Anchor.Centre,
+                            Origin = Anchor.Centre,
+                            TextAnchor = Anchor.Centre,
+                            AutoSizeAxes = Axes.Both,
+                        }
+                    },
+                    new Drawable[]
+                    {
+                        FooterContent = new Container
+                        {
+                            AutoSizeAxes = Axes.Y,
+                            RelativeSizeAxes = Axes.X,
+                        },
+                    }
+                }
+            };
+        }
+
+        private Drawable createGlassContent()
+        {
+            var title = new OsuSpriteText
+            {
+                Text = Header,
+                Font = GlassTheme.Font(30, FontWeight.Bold),
+                Colour = IsFailScreen ? GlassTheme.DANGER_DARK : GlassTheme.INK,
+                Shadow = false,
+            };
+
+            LocalisableString subtitle = string.Empty;
+            var beatmapInfo = gameplayState?.Beatmap.BeatmapInfo;
+
+            if (beatmapInfo != null)
+                subtitle = LocalisableString.Interpolate($@"{new RomanisableString(beatmapInfo.Metadata.TitleUnicode, beatmapInfo.Metadata.Title)} · {beatmapInfo.DifficultyName}");
+
+            var panel = glassPanel = new GlassPanel
+            {
+                Anchor = Anchor.Centre,
+                Origin = Anchor.Centre,
+                Size = IsFailScreen ? new Vector2(720, 460) : new Vector2(680, 420),
+                PanelRadius = GlassMetrics.RADIUS_LARGE,
+                ContentPadding = new MarginPadding(0),
+                ShowShadow = true,
+                Shear = GlassTheme.PANEL_SHEAR,
+                SurfaceColour = IsFailScreen ? ColourInfo.GradientHorizontal(GlassTheme.SURFACE_TOP, GlassTheme.FAIL_SURFACE) : GlassTheme.SurfaceGradient,
+            };
+
+            panel.Content.Shear = GlassTheme.SHEAR;
+            panel.Content.AddRange(new Drawable[]
+            {
+                IsFailScreen ? new Box
+                {
+                    RelativeSizeAxes = Axes.X,
+                    Height = 5,
+                    Colour = ColourInfo.GradientHorizontal(GlassTheme.DANGER, GlassTheme.DANGER.Opacity(0)),
+                } : Empty(),
+                new Container
+                {
+                    Anchor = Anchor.CentreRight,
+                    Origin = Anchor.CentreRight,
+                    RelativeSizeAxes = Axes.Y,
+                    Width = 340,
+                    Masking = true,
+                    Child = new UpdateableBeatmapBackgroundSprite
+                    {
+                        RelativeSizeAxes = Axes.Both,
+                        BackgroundLoadDelay = 0,
+                        Beatmap = { Value = beatmapInfo },
+                        Colour = ColourInfo.GradientHorizontal(GlassTheme.WHITE.Opacity(0), GlassTheme.WHITE.Opacity(0.65f)),
+                    },
+                },
+                new Container
+                {
+                    RelativeSizeAxes = Axes.Both,
+                    Padding = new MarginPadding { Top = 34, Left = 72, Right = 40, Bottom = 30 },
+                    Children = new Drawable[]
+                    {
+                        new FillFlowContainer
+                        {
+                            RelativeSizeAxes = Axes.X,
+                            AutoSizeAxes = Axes.Y,
+                            Direction = FillDirection.Vertical,
+                            Spacing = new Vector2(0, 4),
+                            Children = new Drawable[]
+                            {
+                                title,
+                                new GlassMarquee
+                                {
+                                    Text = subtitle,
+                                    Weight = FontWeight.SemiBold,
+                                    TextColour = GlassTheme.INK_SECONDARY,
+                                },
+                            },
+                        },
+                        IsFailScreen ? failureGraph = new Container
+                        {
+                            Position = new Vector2(0, 87),
+                            Size = new Vector2(320, 72),
+                            CornerRadius = GlassMetrics.RADIUS_SMALL,
+                            Masking = true,
+                        } : Empty(),
+                        InternalButtons = new SelectionCycleFillFlowContainer<DialogButton>
+                        {
+                            AutoSizeAxes = Axes.Y,
+                            Width = 300,
+                            Position = new Vector2(0, IsFailScreen ? 180 : 92),
+                            Direction = FillDirection.Vertical,
+                            Spacing = new Vector2(0, 12),
+                        },
+                        playInfoText = new OsuTextFlowContainer(cp => cp.Font = GlassTheme.Font(13, FontWeight.SemiBold))
+                        {
+                            Anchor = Anchor.BottomLeft,
+                            Origin = Anchor.BottomLeft,
+                            Position = new Vector2(16, 0),
+                            TextAnchor = Anchor.BottomLeft,
+                            AutoSizeAxes = Axes.Both,
+                            Colour = GlassTheme.INK_SECONDARY,
+                        },
+                        FooterContent = new Container
+                        {
+                            Y = 313,
+                            Width = 300,
+                            AutoSizeAxes = Axes.Y,
+                        },
+                    },
+                },
+            });
+
+            return new Container
+            {
+                RelativeSizeAxes = Axes.Both,
+                Children = new Drawable[]
+                {
+                    glassVeil = new Container
+                    {
+                        RelativeSizeAxes = Axes.Both,
+                        Children = new Drawable[]
+                        {
+                            new Box { RelativeSizeAxes = Axes.Both, Colour = IsFailScreen ? GlassTheme.DANGER_DARK : GlassTheme.INK, Alpha = 0.32f },
+                            new GlassBackgroundWash { WashAlpha = 0.75f },
+                        },
+                    },
+                    panel,
+                },
+            };
+        }
+
+        private void addGlassButton(LocalisableString text, IconUsage icon, bool primary, Action? action)
+        {
+            var button = new GlassDialogButton
+            {
+                Text = text,
+                Icon = icon,
+                Primary = primary,
+                RetryPrimary = IsFailScreen && primary,
+                Dangerous = icon.Equals(FontAwesome.Solid.SignOutAlt),
+                Height = IsFailScreen ? (primary ? 58 : 50) : (primary ? 62 : 56),
+                Action = delegate
+                {
+                    action?.Invoke();
+                    Hide();
+                },
+            };
+
+            InternalButtons.Add(button);
         }
 
         private int retries;
@@ -247,10 +437,24 @@ namespace osu.Game.Screens.Play
                 legacyMenu?.Disappear();
                 legacyMenu?.FadeOut();
                 modernContent.FadeIn();
-                this.FadeIn(TRANSITION_DURATION, Easing.In);
+                if (glassPanel != null && glassVeil != null)
+                {
+                    this.FadeIn();
+                    glassVeil.FadeInFromZero(250, Easing.OutSine);
+                    glassPanel.ClearTransforms();
+                    glassPanel.MoveToY(IsFailScreen ? -24 : 16).ScaleTo(IsFailScreen ? 1 : 0.97f).FadeOut();
+                    glassPanel.Delay(50).FadeIn(350, Easing.OutQuint).ScaleTo(1, 350, Easing.OutQuint);
+                    if (IsFailScreen)
+                        glassPanel.Delay(50).MoveToY(4, 210, Easing.OutQuint).Then().MoveToY(0, 140, Easing.OutQuint);
+                    else
+                        glassPanel.Delay(50).MoveToY(0, 350, Easing.OutQuint);
+                }
+                else
+                    this.FadeIn(TRANSITION_DURATION, Easing.In);
             }
 
             updateInfoText();
+            updateFailureGraph();
 
             startPauseLoop();
         }
@@ -358,6 +562,21 @@ namespace osu.Game.Screens.Play
         private void updateInfoText()
         {
             playInfoText.Clear();
+            if (useGlass)
+            {
+                if (gameplayClock != null && gameplayState != null)
+                {
+                    (_, double end) = gameplayState.Beatmap.CalculatePlayableBounds();
+                    playInfoText.AddText(GameplayMenuOverlayStrings.SongProgress);
+                    playInfoText.AddText($@"{formatTime(Math.Clamp(gameplayClock.CurrentTime, 0, Math.Max(0, end)))} / {formatTime(end)}", cp => cp.Font = GlassTheme.NumericFont(13, FontWeight.Bold));
+                    playInfoText.AddText(@"    ·    ");
+                }
+
+                playInfoText.AddText(GameplayMenuOverlayStrings.RetryCount);
+                playInfoText.AddText(retries.ToString(), cp => cp.Font = GlassTheme.NumericFont(13, FontWeight.Bold));
+                return;
+            }
+
             playInfoText.AddText(GameplayMenuOverlayStrings.RetryCount);
             playInfoText.AddText(retries.ToString(), cp => cp.Font = cp.Font.With(weight: FontWeight.Bold));
 
@@ -375,6 +594,47 @@ namespace osu.Game.Screens.Play
                 playInfoText.AddText(": ");
                 playInfoText.AddText(gameplayState!.ScoreProcessor.Accuracy.Value.FormatAccuracy(), cp => cp.Font = cp.Font.With(weight: FontWeight.Bold));
             }
+        }
+
+        private void updateFailureGraph()
+        {
+            if (failureGraph == null || gameplayState == null)
+                return;
+
+            var snapshot = new ScoreInfo();
+            gameplayState.HealthProcessor.PopulateScore(snapshot);
+            var points = snapshot.HealthGraph.Where(p => double.IsFinite(p.Time) && double.IsFinite(p.Health)).ToArray();
+            if (points.Length < 2)
+                return;
+
+            (double start, double end) = gameplayState.Beatmap.CalculatePlayableBounds();
+            if (end <= start)
+                return;
+
+            var line = new SmoothPath { PathRadius = 1.8f, Colour = GlassTheme.DANGER };
+            Vector2 endPoint = default;
+
+            foreach (HealthValue point in points)
+            {
+                endPoint = new Vector2(4 + 312 * (float)Math.Clamp((point.Time - start) / (end - start), 0, 1),
+                    4 + 64 * (1 - (float)Math.Clamp(point.Health, 0, 1)));
+                line.AddVertex(endPoint);
+            }
+
+            line.OriginPosition = line.PositionInBoundingBox(Vector2.Zero);
+            failureGraph.Children = new Drawable[]
+            {
+                new Box { RelativeSizeAxes = Axes.Both, Colour = GlassTheme.INK.Opacity(0.05f) },
+                new Box { X = endPoint.X, Width = 1, RelativeSizeAxes = Axes.Y, Colour = GlassTheme.DANGER.Opacity(0.5f) },
+                line,
+                new Circle { Position = endPoint, Origin = Anchor.Centre, Size = new Vector2(8), Colour = GlassTheme.DANGER_DARK },
+            };
+        }
+
+        private static string formatTime(double milliseconds)
+        {
+            int seconds = (int)Math.Max(0, milliseconds / 1000);
+            return $@"{seconds / 60}:{seconds % 60:00}";
         }
 
         private int? getSongProgress()

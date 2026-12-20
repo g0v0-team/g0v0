@@ -29,6 +29,12 @@ namespace osu.Game.Screens.Play
         [BackgroundDependencyLoader]
         private void load()
         {
+            if (UsesGlassContent)
+            {
+                FooterContent.Add(new SaveFailedScoreButton(SaveReplay, glass: true) { Size = new Vector2(300, 48) });
+                return;
+            }
+
             // Always populate FooterContent even if legacy mode is initially active; modernContent hides it while
             // legacy mode is enabled, and toggling LegacyGameplayScreens off mid-play reveals it intact.
             // from #10339 maybe this is a better visual effect

@@ -1,10 +1,11 @@
-// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
-// See the LICENCE-OSU file in the repository root for full licence text.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh> & GooGuTeam. Licensed under the MIT Licence.
+// See the LICENCE & LICENCE-OSU file in the repository root for full licence text.
 
 #nullable disable
 
 using System.Collections.Generic;
 using osu.Framework.Allocation;
+using osu.Framework.Extensions.Color4Extensions;
 using osu.Framework.Bindables;
 using osu.Framework.Graphics;
 using osu.Framework.Graphics.Containers;
@@ -15,12 +16,15 @@ using osu.Game.Beatmaps;
 using osu.Game.Beatmaps.Drawables;
 using osu.Game.Graphics;
 using osu.Game.Graphics.Sprites;
+using osu.Game.Overlays.InterfaceStyle;
+using osu.Game.Overlays.InterfaceStyle.Components;
 using osu.Game.Graphics.UserInterface;
 using osu.Game.Localisation;
 using osu.Game.Resources.Localisation.Web;
 using osu.Game.Rulesets.Mods;
 using osu.Game.Screens.Play.HUD;
 using osuTK;
+using osuTK.Graphics;
 using CommonStrings = osu.Game.Localisation.CommonStrings;
 
 namespace osu.Game.Screens.Play
@@ -92,10 +96,20 @@ namespace osu.Game.Screens.Play
         private FillFlowContainer versionFlow;
         private StarRatingDisplay starRatingDisplay;
 
+        internal bool Glass { get; init; }
+
         [BackgroundDependencyLoader]
         private void load(BeatmapDifficultyCache difficultyCache, OsuColour colours)
         {
             var metadata = beatmap.BeatmapInfo.Metadata;
+
+            if (Glass)
+            {
+                loadGlassMetadata();
+                starDifficulty = difficultyCache.GetBindableDifficulty(beatmap.BeatmapInfo);
+                Loading = true;
+                return;
+            }
 
             AutoSizeAxes = Axes.Both;
             Children = new Drawable[]
@@ -241,6 +255,58 @@ namespace osu.Game.Screens.Play
             starDifficulty = difficultyCache.GetBindableDifficulty(beatmap.BeatmapInfo);
 
             Loading = true;
+        }
+
+        private void loadGlassMetadata()
+        {
+            Size = new Vector2(650, 210);
+            var metadata = beatmap.BeatmapInfo.Metadata;
+            var panel = new GlassPanel
+            {
+                RelativeSizeAxes = Axes.Both,
+                Shear = GlassTheme.PANEL_SHEAR,
+                ShowBlade = true,
+                ContentPadding = new MarginPadding { Left = 26, Right = 32, Top = 24, Bottom = 16 },
+            };
+            panel.Content.Shear = GlassTheme.SHEAR;
+            panel.Content.AddRange(new Drawable[]
+            {
+                new Sprite
+                {
+                    RelativeSizeAxes = Axes.Both,
+                    Texture = beatmap.GetBackground(),
+                    Anchor = Anchor.Centre,
+                    Origin = Anchor.Centre,
+                    FillMode = FillMode.Fill,
+                    Colour = osu.Framework.Graphics.Colour.ColourInfo.GradientHorizontal(Color4.Transparent, Color4.White.Opacity(0.32f)),
+                },
+                versionFlow = new FillFlowContainer
+                {
+                    RelativeSizeAxes = Axes.X,
+                    AutoSizeAxes = Axes.Y,
+                    Direction = FillDirection.Vertical,
+                    Spacing = new Vector2(0, 5),
+                    Children = new Drawable[]
+                    {
+                        new GlassMarquee { Text = new RomanisableString(metadata.TitleUnicode, metadata.Title), TextSize = 32 },
+                        new GlassMarquee { Text = new RomanisableString(metadata.ArtistUnicode, metadata.Artist), TextSize = 17, TextColour = GlassTheme.INK_SECONDARY },
+                        new GlassMarquee { Text = beatmap.BeatmapInfo.DifficultyName, TextColour = GlassTheme.INK_SECONDARY },
+                        starRatingDisplay = new StarRatingDisplay(default) { Alpha = 0 },
+                        new ModDisplay { Current = mods },
+                    },
+                },
+                loading = new LoadingLayer(dimBackground: false) { BlockPositionalInput = false, Anchor = Anchor.BottomRight, Origin = Anchor.BottomRight, RelativeSizeAxes = Axes.None, Size = new Vector2(44) },
+                blockingLoadLayer = new Container
+                {
+                    RelativeSizeAxes = Axes.X,
+                    Height = 24,
+                    Anchor = Anchor.BottomLeft,
+                    Origin = Anchor.BottomLeft,
+                    Alpha = 0,
+                    Child = new GlassMarquee { Text = PlayerLoaderStrings.LoadingPaused, TextColour = GlassTheme.DANGER_DARK },
+                },
+            });
+            Child = panel;
         }
 
         protected override void LoadComplete()
