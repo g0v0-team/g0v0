@@ -1,6 +1,7 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
-// See the LICENCE-OSU file in the repository root for full licence text.
+﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh> & GooGuTeam. Licensed under the MIT Licence.
+// See the LICENCE & LICENCE-OSU file in the repository root for full licence text.
 
+using System;
 using osu.Framework.Input.Bindings;
 using osu.Framework.Input.Events;
 using osu.Game.Input.Bindings;
@@ -14,6 +15,8 @@ namespace osu.Game.Screens.Menu
 
         public void Abort() => AbortConfirm();
 
+        internal Func<bool>? HandleBack { get; init; }
+
         public HoldToExitGameOverlay()
             : base(0.7f)
         {
@@ -26,7 +29,8 @@ namespace osu.Game.Screens.Menu
 
             if (e.Action == GlobalAction.Back)
             {
-                BeginConfirm();
+                if (HandleBack?.Invoke() != true)
+                    BeginConfirm();
                 return true;
             }
 

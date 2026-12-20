@@ -14,6 +14,7 @@ using osu.Framework.Graphics.Shapes;
 using osu.Framework.Localisation;
 using osu.Game.Beatmaps;
 using osu.Game.Configuration;
+using osu.Game.Overlays.InterfaceStyle;
 
 namespace osu.Game.Screens.Menu
 {
@@ -26,6 +27,9 @@ namespace osu.Game.Screens.Menu
 
         [Resolved(canBeNull: true)]
         private OsuConfigManager? config { get; set; }
+
+        [Resolved(canBeNull: true)]
+        private InterfaceStyleManager? interfaceStyles { get; set; }
 
         private Bindable<bool>? legacyMenuEnabled;
 
@@ -117,7 +121,7 @@ namespace osu.Game.Screens.Menu
 
         private void show()
         {
-            if (legacyMenuEnabled?.Value == true)
+            if (legacyMenuEnabled?.Value == true || interfaceStyles?.IsGlass == true)
                 return;
 
             var metadata = beatmap.Value.Metadata;

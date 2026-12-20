@@ -33,6 +33,7 @@ using osu.Game.Online.API;
 using osu.Game.Online.Matchmaking;
 using osu.Game.Overlays;
 using osu.Game.Overlays.Dialog;
+using osu.Game.Overlays.InterfaceStyle;
 using osu.Game.Overlays.SkinEditor;
 using osu.Game.Overlays.Volume;
 using osu.Game.Rulesets;
@@ -56,7 +57,7 @@ namespace osu.Game.Screens.Menu
 
         public const float FADE_OUT_DURATION = 400;
 
-        public override bool HideOverlaysOnEnter => legacyMenuEnabled?.Value == true ? legacyButtons?.IsIdle != false : (Buttons == null || Buttons.State == ButtonSystemState.Initial);
+        public override bool HideOverlaysOnEnter => isGlass || (legacyMenuEnabled?.Value == true ? legacyButtons?.IsIdle != false : (Buttons == null || Buttons.State == ButtonSystemState.Initial));
 
         public override bool AllowUserExit => false;
 
@@ -122,6 +123,9 @@ namespace osu.Game.Screens.Menu
 
         private bool backgroundReady;
 
+        private bool isGlass;
+        private GlassMainMenu glassMenu;
+
         [Resolved]
         private BackgroundEditorOverlay backgroundEditor { get; set; } = null!;
 
@@ -140,8 +144,9 @@ namespace osu.Game.Screens.Menu
         private OsuLogo ownedLogo;
 
         [BackgroundDependencyLoader(true)]
-        private void load(BeatmapListingOverlay beatmapListing, SettingsOverlay settings, SessionStatics statics, AudioManager audio)
+        private void load(BeatmapListingOverlay beatmapListing, SettingsOverlay settings, SessionStatics statics, AudioManager audio, InterfaceStyleManager interfaceStyles)
         {
+            isGlass = interfaceStyles.IsGlass;
             holdDelay = config.GetBindable<double>(OsuSetting.UIHoldActivationDelay);
             loginDisplayed = statics.GetBindable<bool>(Static.LoginOverlayDisplayed);
             showMobileDisclaimer = config.GetBindable<bool>(OsuSetting.ShowMobileDisclaimer);
@@ -151,6 +156,7 @@ namespace osu.Game.Screens.Menu
             {
                 AddInternal(holdToExitGameOverlay = new HoldToExitGameOverlay
                 {
+                    HandleBack = () => isGlass && glassMenu.CloseHub(),
                     Action = () =>
                     {
                         exitConfirmedViaHoldOrClick = holdDelay.Value > 0;
@@ -298,10 +304,65 @@ namespace osu.Game.Screens.Menu
             legacyMenuEnabled.BindValueChanged(onLegacyMenuChanged, true);
 
             reappearSampleSwoosh = audio.Samples.Get(@"Menu/reappear-swoosh");
+
+            if (isGlass)
+                addGlassMenu(beatmapListing, settings, statics);
+        }
+
+        private void addGlassMenu(BeatmapListingOverlay beatmapListing, SettingsOverlay settings, SessionStatics statics)
+        {
+            buttonsContainer.Alpha = 0;
+            Buttons.Alpha = 0;
+            legacyButtons.Alpha = 0;
+            legacyMusicControl.Alpha = 0;
+            legacySideFlashes.Alpha = 0;
+            sideFlashes.Alpha = 0;
+            seasonalLighting.Alpha = 0;
+            kiaiFountains.Alpha = 0;
+            bottomElementsFlow.Alpha = 0;
+            logoTarget.Alpha = 0;
+            songTicker.Alpha = 0;
+
+            glassMenu = new GlassMainMenu
+            {
+                OnSolo = loadSongSelect,
+                OnMultiplayer = () => this.Push(new Multiplayer()),
+                OnPlaylists = () => this.Push(new Playlists()),
+                OnRankedPlay = loadRankedPlay,
+                OnDailyChallenge = room =>
+                {
+                    if (statics.Get<bool>(Static.DailyChallengeIntroPlayed))
+                        this.Push(new DailyChallenge(room));
+                    else
+                        this.Push(new DailyChallengeIntro(room));
+                },
+                OnSettings = () => settings?.ToggleVisibility(),
+                OnBeatmapListing = () => beatmapListing?.ToggleVisibility(),
+                OnExit = () =>
+                {
+                    exitConfirmedViaHoldOrClick = true;
+                    this.Exit();
+                },
+                OnLogin = () => login?.Show(),
+                OnHubVisibilityChanged = open =>
+                {
+                    if (this.IsCurrentScreen())
+                        ApplyToBackground(b => (b as BackgroundScreenDefault)?.CurrentBackground?.BlurTo(new Vector2(open ? 12 : 0), 250, Easing.OutQuint));
+                },
+            };
+
+            AddInternal(glassMenu);
         }
 
         private void updateBackgroundState()
         {
+            if (isGlass)
+            {
+                ApplyToBackground(b => b.FadeColour(Color4.White, 500, Easing.OutSine));
+                onlineMenuBanner.State.Value = Visibility.Hidden;
+                return;
+            }
+
             float baseDim = SeasonalUIConfig.ENABLED ? 0.84f : 1;
 
             if (legacyMenuEnabled.Value)
@@ -334,6 +395,9 @@ namespace osu.Game.Screens.Menu
 
         private void onLegacyMenuChanged(ValueChangedEvent<bool> e)
         {
+            if (isGlass)
+                return;
+
             bool legacy = e.NewValue;
 
             Buttons.ReturnToTopOnIdle = !legacy;
@@ -393,6 +457,9 @@ namespace osu.Game.Screens.Menu
 
         public void ReturnToOsuLogo()
         {
+            if (isGlass)
+                return;
+
             if (legacyMenuEnabled.Value)
                 legacyButtons.SetIdle(true);
             else
@@ -408,7 +475,9 @@ namespace osu.Game.Screens.Menu
 
             ApplyToBackground(b => backgroundEditor.SetDefaultScreen(b as BackgroundScreenDefault));
 
-            if (!legacyMenuEnabled.Value)
+            if (isGlass)
+                glassMenu.FadeInFromZero(500);
+            else if (!legacyMenuEnabled.Value)
                 Buttons.FadeInFromZero(500);
             else
             {
@@ -460,7 +529,21 @@ namespace osu.Game.Screens.Menu
             base.LogoArriving(logo, resuming);
             ownedLogo = logo;
 
-            if (legacyMenuEnabled.Value)
+            if (isGlass)
+            {
+                logo.ClearTransforms();
+                logo.Alpha = 0;
+                logoTarget.Alpha = 0;
+                Buttons.SetOsuLogo(null);
+                logo.Action = () => false;
+
+                if (resuming)
+                {
+                    this.FadeIn(FADE_IN_DURATION, Easing.OutQuint);
+                    glassMenu.FadeIn(FADE_IN_DURATION, Easing.OutQuint);
+                }
+            }
+            else if (legacyMenuEnabled.Value)
             {
                 logo.ClearTransforms();
                 logo.Alpha = 0;
@@ -602,7 +685,12 @@ namespace osu.Game.Screens.Menu
 
             samplePlaybackDisabled.Value = false;
 
-            if (legacyMenuEnabled.Value)
+            if (isGlass)
+            {
+                glassMenu.RestoreAfterNavigation();
+                glassMenu.FadeIn(FADE_IN_DURATION, Easing.OutQuint);
+            }
+            else if (legacyMenuEnabled.Value)
             {
                 bottomElementsFlow.FadeOut();
                 legacyButtons.FadeIn(FADE_IN_DURATION, Easing.OutQuint);
@@ -661,7 +749,7 @@ namespace osu.Game.Screens.Menu
 
             songTicker.Hide();
 
-            if (legacyMenuEnabled.Value)
+            if (!isGlass && legacyMenuEnabled.Value)
             {
                 legacyButtons.BeginExit();
                 legacyMenuTip.HideTip(500);
@@ -690,6 +778,27 @@ namespace osu.Game.Screens.Menu
             if (e.Repeat)
                 return false;
 
+            if (isGlass)
+            {
+                switch (e.Action)
+                {
+                    case GlobalAction.Back when glassMenu.CloseHub():
+                        return true;
+
+                    case GlobalAction.SelectNext when glassMenu.HubOpen:
+                        glassMenu.MoveHubFocus(1);
+                        return true;
+
+                    case GlobalAction.SelectPrevious when glassMenu.HubOpen:
+                        glassMenu.MoveHubFocus(-1);
+                        return true;
+
+                    case GlobalAction.Select:
+                        glassMenu.ActivateSelection();
+                        return true;
+                }
+            }
+
             switch (e.Action)
             {
                 case GlobalAction.Back:
@@ -706,7 +815,13 @@ namespace osu.Game.Screens.Menu
         {
         }
 
-        private void loadSongSelect() => this.Push(new SoloSongSelect());
+        private void loadSongSelect()
+        {
+            if (isGlass && !config.Get<bool>(OsuSetting.LegacyFooterUseSkin))
+                this.Push(new GlassSongSelect());
+            else
+                this.Push(new SoloSongSelect());
+        }
 
         /// <summary>
         /// Opens the manage screen, but only after the warning that its operations are permanent.
@@ -756,6 +871,9 @@ namespace osu.Game.Screens.Menu
             private Bindable<bool> showMenuTips;
             private Bindable<bool> legacyMenuEnabled;
 
+            [Resolved]
+            private InterfaceStyleManager interfaceStyles { get; set; } = null!;
+
             public LegacyMenuTip(Func<LocalisableString> getNextTip)
             {
                 this.getNextTip = getNextTip;
@@ -804,6 +922,9 @@ namespace osu.Game.Screens.Menu
                         HideTip(100);
                 });
 
+                if (interfaceStyles.IsGlass)
+                    return;
+
                 if (legacyMenuEnabled.Value && showMenuTips.Value)
                     ShowNextTip();
             }
@@ -815,7 +936,7 @@ namespace osu.Game.Screens.Menu
 
                 ClearTransforms();
 
-                if (!legacyMenuEnabled.Value || !showMenuTips.Value)
+                if (interfaceStyles.IsGlass || !legacyMenuEnabled.Value || !showMenuTips.Value)
                 {
                     Alpha = 0;
                     return;

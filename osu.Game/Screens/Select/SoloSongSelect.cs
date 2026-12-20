@@ -136,25 +136,13 @@ namespace osu.Game.Screens.Select
 
             sampleConfirmSelection?.Play();
 
-            this.Push(playerLoader = new PlayerLoader(createPlayer));
+            this.Push(playerLoader = new PlayerLoader(() => CreateSoloPlayer(Mods.Value)));
+        }
 
-            Player createPlayer()
-            {
-                Player player;
-
-                var replayGeneratingMod = Mods.Value.OfType<ICreateReplayData>().FirstOrDefault();
-
-                if (replayGeneratingMod != null)
-                {
-                    player = new ReplayPlayer(replayGeneratingMod.CreateScoreFromReplayData);
-                }
-                else
-                {
-                    player = new SoloPlayer();
-                }
-
-                return player;
-            }
+        internal static Player CreateSoloPlayer(IReadOnlyList<Mod> mods)
+        {
+            var replayGeneratingMod = mods.OfType<ICreateReplayData>().FirstOrDefault();
+            return replayGeneratingMod != null ? new ReplayPlayer(replayGeneratingMod.CreateScoreFromReplayData) : new SoloPlayer();
         }
 
         internal void RemoveFromUnplayed(BeatmapInfo beatmap)
