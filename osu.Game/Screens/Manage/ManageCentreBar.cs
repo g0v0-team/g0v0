@@ -8,6 +8,7 @@ using osu.Framework.Graphics;
 using osu.Framework.Graphics.Containers;
 using osu.Framework.Graphics.Shapes;
 using osu.Framework.Graphics.Sprites;
+using osu.Framework.Localisation;
 using osu.Game.Graphics.UserInterface;
 using osu.Game.Localisation;
 using osu.Game.Overlays;
@@ -127,6 +128,7 @@ namespace osu.Game.Screens.Manage
                                 },
                                 deleteSelectedButton = new IconButton
                                 {
+                                    Name = "Delete selected button",
                                     Anchor = Anchor.TopCentre,
                                     Origin = Anchor.TopCentre,
                                     Size = new Vector2(ManageEntryRow.BUTTON_SIZE),
@@ -136,6 +138,7 @@ namespace osu.Game.Screens.Manage
                                 },
                                 syncButton = new IconButton
                                 {
+                                    Name = "Sync button",
                                     Anchor = Anchor.TopCentre,
                                     Origin = Anchor.TopCentre,
                                     Size = new Vector2(ManageEntryRow.BUTTON_SIZE),
@@ -179,14 +182,16 @@ namespace osu.Game.Screens.Manage
             if (!IsLoaded)
                 return;
 
+            int selectedCount = SelectedCount.Value;
+
             directionButton.Icon = RightToLeft.Value ? FontAwesome.Solid.ArrowLeft : FontAwesome.Solid.ArrowRight;
             directionButton.TooltipText = ManageScreenStrings.ReverseDirection;
-            copySelectedButton.TooltipText = ManageScreenStrings.CopySelected(SelectedCount.Value);
-            moveSelectedButton.TooltipText = ManageScreenStrings.MoveSelected(SelectedCount.Value);
-            deleteSelectedButton.TooltipText = ManageScreenStrings.DeleteSelected(DeletableCount.Value);
+            copySelectedButton.TooltipText = LocalisableString.Interpolate($"{ManageScreenStrings.CopySelectedItems} ({selectedCount})");
+            moveSelectedButton.TooltipText = LocalisableString.Interpolate($"{ManageScreenStrings.MoveSelectedItems} ({selectedCount})");
+            deleteSelectedButton.TooltipText = LocalisableString.Interpolate($"{ManageScreenStrings.DeleteSelectedItems} ({selectedCount})");
 
-            setEnabled(copySelectedButton, CanTransfer.Value && SelectedCount.Value > 0);
-            setEnabled(moveSelectedButton, CanMove.Value && SelectedCount.Value > 0);
+            setEnabled(copySelectedButton, CanTransfer.Value && selectedCount > 0);
+            setEnabled(moveSelectedButton, CanMove.Value && selectedCount > 0);
             setEnabled(deleteSelectedButton, DeletableCount.Value > 0);
             setEnabled(syncButton, CanSync.Value);
         }

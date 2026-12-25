@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -13,16 +14,19 @@ using osu.Framework.Graphics;
 using osu.Framework.Graphics.Containers;
 using osu.Framework.Graphics.Cursor;
 using osu.Framework.Graphics.Shapes;
-using osu.Framework.Graphics.Sprites;
+using osu.Framework.Graphics.UserInterface;
+using osu.Framework.Input;
+using osu.Framework.Input.Bindings;
+using osu.Framework.Input.Events;
 using osu.Framework.Localisation;
-using osu.Game.Graphics;
+using osu.Framework.Screens;
 using osu.Game.Graphics.UserInterface;
+using osu.Game.Input.Bindings;
 using osu.Game.Localisation;
 using osu.Game.Overlays;
 using osu.Game.Overlays.Dialog;
 using osu.Game.Overlays.Notifications;
 using osu.Game.Screens.Footer;
-using osuTK;
 
 namespace osu.Game.Screens.Manage
 {
@@ -30,7 +34,7 @@ namespace osu.Game.Screens.Manage
     /// The manage and sync screen: two installations side by side, with the means to inspect what they contain and to
     /// move content between them.
     /// </summary>
-    public partial class ManageScreen : OsuScreen
+    public partial class ManageScreen : OsuScreen, IKeyBindingHandler<GlobalAction>, IKeyBindingHandler<PlatformAction>
     {
         public override LocalisableString Title => ManageScreenStrings.Title;
 
@@ -49,6 +53,11 @@ namespace osu.Game.Screens.Manage
         private ProgressBar progressBar = null!;
         private ManageRowText statusText = null!;
         private MenuBarTabControl<ManageContentType> tabs = null!;
+        private OsuMenuItem closeAllMenuItem = null!;
+        private OsuMenuItem swapMenuItem = null!;
+        private OsuMenuItem syncMenuItem = null!;
+        private readonly SideMenuItems leftMenu;
+        private readonly SideMenuItems rightMenu;
         private readonly ManagePane leftPane;
         private readonly ManagePane rightPane;
         private readonly ManageCentreBar centreBar;
@@ -71,18 +80,23 @@ namespace osu.Game.Screens.Manage
                 RelativeSizeAxes = Axes.Both,
             });
 
+            leftMenu = new SideMenuItems(this, leftPane = new ManagePane());
+            rightMenu = new SideMenuItems(this, rightPane = new ManagePane());
+
+            leftPane.Sibling = rightPane;
+            rightPane.Sibling = leftPane;
+
             var layout = new GridContainer
             {
                 RelativeSizeAxes = Axes.Both,
+                Padding = new MarginPadding { Top = 40 },
                 RowDimensions = new[]
                 {
-                    new Dimension(GridSizeMode.Absolute, 40),
                     new Dimension(),
                     new Dimension(GridSizeMode.Absolute, 30),
                 },
                 Content = new[]
                 {
-                    new Drawable?[] { createHeader() },
                     new Drawable?[]
                     {
                         new Container
@@ -104,7 +118,7 @@ namespace osu.Game.Screens.Manage
                                         new Container
                                         {
                                             RelativeSizeAxes = Axes.Both,
-                                            Child = leftPane = new ManagePane(),
+                                            Child = leftPane,
                                         },
                                         new Container
                                         {
@@ -115,7 +129,7 @@ namespace osu.Game.Screens.Manage
                                         new Container
                                         {
                                             RelativeSizeAxes = Axes.Both,
-                                            Child = rightPane = new ManagePane(),
+                                            Child = rightPane,
                                         },
                                     },
                                 },
@@ -129,23 +143,55 @@ namespace osu.Game.Screens.Manage
             AddInternal(new PopoverContainer
             {
                 RelativeSizeAxes = Axes.Both,
-                Child = layout,
+                Children = new Drawable[]
+                {
+                    layout,
+                    // Overlaid after the layout so the menu bar's drop-downs render above (and take input before) the panes.
+                    createHeader(),
+                },
             });
 
             AddInternal(syncOverlay = new ManageSyncOverlay());
-
-            leftPane.Sibling = rightPane;
-            rightPane.Sibling = leftPane;
         }
 
         private Drawable createHeader()
         {
             return new Container
             {
-                RelativeSizeAxes = Axes.Both,
+                RelativeSizeAxes = Axes.X,
+                Height = 40,
                 Children = new Drawable[]
                 {
                     headerBackground = new Box { RelativeSizeAxes = Axes.Both },
+                    new ManageMenuBar
+                    {
+                        RelativeSizeAxes = Axes.Both,
+
+                        Items = new[]
+                        {
+                            new MenuItem(CommonStrings.MenuBarFile)
+                            {
+                                Items = new OsuMenuItem[]
+                                {
+                                    swapMenuItem = new OsuMenuItem(ManageScreenStrings.SwapSides, MenuItemType.Standard, swapPanes),
+                                    syncMenuItem = new OsuMenuItem(ManageScreenStrings.Sync, MenuItemType.Standard, openSyncPreview),
+                                    closeAllMenuItem = new OsuMenuItem(ManageScreenStrings.CloseAll, MenuItemType.Standard, closeAllPanes),
+                                    new OsuMenuItemSpacer(),
+                                    // TODO: point this at the help documentation once it exists.
+                                    new OsuMenuItem(ManageScreenStrings.Help, MenuItemType.Standard, () => { }) { Action = { Disabled = true } },
+                                    new OsuMenuItem(CommonStrings.Exit, MenuItemType.Standard, this.Exit),
+                                },
+                            },
+                            new MenuItem(ManageScreenStrings.MenuLeft)
+                            {
+                                Items = leftMenu.CreateItems(),
+                            },
+                            new MenuItem(ManageScreenStrings.MenuRight)
+                            {
+                                Items = rightMenu.CreateItems(),
+                            },
+                        },
+                    },
                     new GridContainer
                     {
                         RelativeSizeAxes = Axes.Both,
@@ -159,7 +205,7 @@ namespace osu.Game.Screens.Manage
                         {
                             new Drawable?[]
                             {
-                                createWordmark(),
+                                new Container { RelativeSizeAxes = Axes.Both },
                                 tabs = new MenuBarTabControl<ManageContentType>
                                 {
                                     Anchor = Anchor.CentreRight,
@@ -168,39 +214,6 @@ namespace osu.Game.Screens.Manage
                             },
                         },
                     },
-                },
-            };
-        }
-
-        private Drawable createWordmark()
-        {
-            var text = new TextFlowContainer(t => t.Font = OsuFont.UI.With(size: 20))
-            {
-                Anchor = Anchor.CentreLeft,
-                Origin = Anchor.CentreLeft,
-                AutoSizeAxes = Axes.Both,
-            };
-
-            text.AddText(ManageScreenStrings.WordmarkPrefix);
-            text.AddText(ManageScreenStrings.WordmarkSuffix, t => t.Colour = colourProvider.Highlight1);
-
-            return new FillFlowContainer
-            {
-                Anchor = Anchor.CentreLeft,
-                Origin = Anchor.CentreLeft,
-                AutoSizeAxes = Axes.Both,
-                Direction = FillDirection.Horizontal,
-                Spacing = new Vector2(8, 0),
-                Children = new Drawable[]
-                {
-                    new SpriteIcon
-                    {
-                        Anchor = Anchor.CentreLeft,
-                        Origin = Anchor.CentreLeft,
-                        Size = new Vector2(24),
-                        Icon = OsuIcon.ArrowCycle,
-                    },
-                    text,
                 },
             };
         }
@@ -238,6 +251,8 @@ namespace osu.Game.Screens.Manage
             footerBackground.Colour = colourProvider.Background4;
             progressBar.FillColour = colourProvider.Highlight1;
 
+            createMenus();
+
             content.BindValueChanged(category =>
             {
                 if (transferCancellation != null)
@@ -251,8 +266,8 @@ namespace osu.Game.Screens.Manage
             tabs.Current.BindTo(content);
 
             centreBar.RightToLeft.BindValueChanged(_ => updateTransferAvailability(), true);
-            centreBar.TransferRequested += mode => _ = transferAsync(mode);
-            centreBar.DeleteRequested += confirmDeleteSelected;
+            centreBar.TransferRequested += mode => _ = transferAsync(activePane, mode);
+            centreBar.DeleteRequested += () => confirmDeleteSelected(activePane);
             centreBar.SyncRequested += openSyncPreview;
 
             leftPane.ContentChanged += updateTransferAvailability;
@@ -262,6 +277,12 @@ namespace osu.Game.Screens.Manage
             rightPane.StatusReported += reportStatus;
 
             syncOverlay.ApplyRequested += selections => _ = applySyncAsync(selections);
+        }
+
+        private ManagePane activePane => centreBar.RightToLeft.Value ? rightPane : leftPane;
+
+        private void createMenus()
+        {
         }
 
         private void updateTransferAvailability()
@@ -278,14 +299,179 @@ namespace osu.Game.Screens.Manage
                                           && target.Instance != null
                                           && target.Instance.SupportsWriting(category);
             centreBar.CanSync.Value = transferCancellation == null && leftPane.IsReady && rightPane.IsReady
-                                     && ManageInstance.SupportsTransfer(category)
-                                     && (leftPane.Instance?.SupportsWriting(category) == true || rightPane.Instance?.SupportsWriting(category) == true);
+                                      && ManageInstance.SupportsTransfer(category)
+                                      && (leftPane.Instance?.SupportsWriting(category) == true || rightPane.Instance?.SupportsWriting(category) == true);
             centreBar.CanMove.Value = centreBar.CanTransfer.Value && category == ManageContentType.Replays && source.Instance?.SupportsDeleting(category) == true;
             centreBar.SelectedCount.Value = source.IsReady ? source.SelectedKeys.Count() : 0;
             centreBar.DeletableCount.Value = transferCancellation == null && source.IsReady && dialogs != null && source.Instance?.SupportsDeleting(category) == true
                 ? source.DeletableSelectedKeys.Count() : 0;
             content.Disabled = transferCancellation != null;
             leftPane.Header.Locked = rightPane.Header.Locked = transferCancellation != null;
+
+            updateMenuAvailability();
+        }
+
+        private void updateMenuAvailability()
+        {
+            bool busy = transferCancellation != null;
+            bool anyInstance = leftPane.Instance != null || rightPane.Instance != null;
+
+            closeAllMenuItem.Action.Disabled = busy || !anyInstance;
+            swapMenuItem.Action.Disabled = busy || !anyInstance;
+            syncMenuItem.Action.Disabled = !centreBar.CanSync.Value;
+
+            updateSideMenuAvailability(leftMenu, leftPane, rightPane, busy);
+            updateSideMenuAvailability(rightMenu, rightPane, leftPane, busy);
+        }
+
+        private void updateSideMenuAvailability(SideMenuItems items, ManagePane side, ManagePane other, bool busy)
+        {
+            ManageContentType category = content.Value;
+            ManageInstance? instance = side.Instance;
+            bool ready = !busy && side.IsReady;
+            bool hasSelection = ready && side.HasSelection;
+
+            items.Refresh.Action.Disabled = busy || instance == null;
+            items.OpenDirectory.Action.Disabled = instance == null || !Directory.Exists(instance.Path);
+            items.Close.Action.Disabled = busy || instance == null;
+            items.SelectAll.Action.Disabled = !ready || !side.HasSelectableItems;
+            items.InvertSelection.Action.Disabled = !ready || !side.HasSelectableItems;
+            items.ClearSelection.Action.Disabled = !hasSelection;
+            items.ExportSelected.Action.Disabled = !hasSelection || !supportsExport(category);
+            items.CopySelected.Action.Disabled = !hasSelection || !canTransferInstances(side, other, category);
+            items.MoveSelected.Action.Disabled = !hasSelection || !canTransferInstances(side, other, category) || !canMoveInstance(side, category);
+            items.DeleteSelected.Action.Disabled = !hasSelection
+                                                   || dialogs == null
+                                                   || instance?.SupportsDeleting(category) != true
+                                                   || !side.DeletableSelectedKeys.Any();
+        }
+
+        private bool canTransferInstances(ManagePane source, ManagePane target, ManageContentType category)
+            => transferCancellation == null
+               && source.IsReady && target.IsReady
+               && ManageInstance.SupportsTransfer(category)
+               && source.Instance != null
+               && target.Instance != null
+               && target.Instance.SupportsWriting(category);
+
+        private static bool canMoveInstance(ManagePane source, ManageContentType category)
+            => category == ManageContentType.Replays && source.Instance?.SupportsDeleting(category) == true;
+
+        private static bool supportsExport(ManageContentType category)
+            => category is ManageContentType.Beatmaps or ManageContentType.Skins or ManageContentType.Replays;
+
+        private void refreshPane(ManagePane pane)
+        {
+            if (transferCancellation != null || pane.Instance == null)
+                return;
+
+            pane.Refresh();
+        }
+
+        private void closePane(ManagePane pane)
+        {
+            if (transferCancellation != null || pane.Instance == null)
+                return;
+
+            pane.CloseInstance();
+        }
+
+        private void closeAllPanes()
+        {
+            if (transferCancellation != null)
+                return;
+
+            leftPane.CloseInstance();
+            rightPane.CloseInstance();
+        }
+
+        private void swapPanes()
+        {
+            if (transferCancellation != null)
+                return;
+
+            leftPane.SwapInstanceWith(rightPane);
+        }
+
+        private void selectAll(ManagePane pane)
+        {
+            if (transferCancellation == null)
+                pane.SelectAll();
+        }
+
+        private void invertSelection(ManagePane pane)
+        {
+            if (transferCancellation == null)
+                pane.InvertSelection();
+        }
+
+        private void clearSelection(ManagePane pane)
+        {
+            if (transferCancellation == null)
+                pane.ClearSelection();
+        }
+
+        private async Task exportSelectedAsync(ManagePane pane)
+        {
+            if (transferCancellation != null || !pane.IsReady || pane.Instance == null)
+                return;
+
+            await pane.ExportSelectedAsync().ConfigureAwait(true);
+        }
+
+        public bool OnPressed(KeyBindingPressEvent<PlatformAction> e)
+        {
+            if (e.Repeat)
+                return false;
+
+            ManagePane side = activePane;
+
+            switch (e.Action)
+            {
+                case PlatformAction.Copy:
+                    _ = transferAsync(side, ManageTransferMode.Copy);
+                    return true;
+
+                case PlatformAction.Cut:
+                    _ = transferAsync(side, ManageTransferMode.Move);
+                    return true;
+
+                case PlatformAction.Delete:
+                    confirmDeleteSelected(side);
+                    return true;
+
+                case PlatformAction.SelectAll:
+                    selectAll(side);
+                    return true;
+
+                case PlatformAction.DocumentClose:
+                    closePane(side);
+                    return true;
+            }
+
+            return false;
+        }
+
+        public void OnReleased(KeyBindingReleaseEvent<PlatformAction> e)
+        {
+        }
+
+        public bool OnPressed(KeyBindingPressEvent<GlobalAction> e)
+        {
+            if (e.Repeat)
+                return false;
+
+            if (e.Action == GlobalAction.ManageRefresh)
+            {
+                refreshPane(activePane);
+                return true;
+            }
+
+            return false;
+        }
+
+        public void OnReleased(KeyBindingReleaseEvent<GlobalAction> e)
+        {
         }
 
         private void reportStatus(LocalisableString message)
@@ -308,21 +494,21 @@ namespace osu.Game.Screens.Manage
 
         #region Transfer
 
-        private async Task transferAsync(ManageTransferMode mode)
+        private async Task transferAsync(ManagePane source, ManageTransferMode mode)
         {
-            if (!centreBar.CanTransfer.Value || (mode == ManageTransferMode.Move && !centreBar.CanMove.Value))
-                return;
-
+            ManagePane target = source == leftPane ? rightPane : leftPane;
             ManageContentType category = content.Value;
-            bool reversed = centreBar.RightToLeft.Value;
 
-            ManagePane source = reversed ? rightPane : leftPane;
-            ManagePane target = reversed ? leftPane : rightPane;
+            if (transferCancellation != null
+                || !ManageInstance.SupportsTransfer(category)
+                || !source.IsReady || !target.IsReady
+                || mode == ManageTransferMode.Move && !canMoveInstance(source, category))
+                return;
 
             ManageInstance? sourceInstance = source.Instance;
             ManageInstance? targetInstance = target.Instance;
 
-            if (sourceInstance == null || targetInstance == null || !ManageInstance.SupportsTransfer(category) || !targetInstance.SupportsWriting(category))
+            if (sourceInstance == null || targetInstance == null || !targetInstance.SupportsWriting(category))
             {
                 reportStatus(ManageScreenStrings.NothingToDo);
                 return;
@@ -404,17 +590,20 @@ namespace osu.Game.Screens.Manage
 
         #endregion
 
-        private void confirmDeleteSelected()
+        private void confirmDeleteSelected(ManagePane source)
         {
-            if (centreBar.DeletableCount.Value == 0 || dialogs == null)
+            if (transferCancellation != null || !source.IsReady || dialogs == null)
                 return;
 
-            ManagePane source = centreBar.RightToLeft.Value ? rightPane : leftPane;
             ManageContentType category = content.Value;
-            if (source.Instance is not { } instance)
+            if (source.Instance is not { } instance || !instance.SupportsDeleting(category))
                 return;
 
             string[] keys = source.DeletableSelectedKeys.ToArray();
+
+            if (keys.Length == 0)
+                return;
+
             dialogs.Push(new ConfirmDialog(ManageScreenStrings.DeleteSelectedHeader(keys.Length), () => _ = deleteSelectedAsync(source, instance, category, keys))
             {
                 BodyText = ManageScreenStrings.DeleteSelectedBody(category.GetLocalisableDescription(), sideName(source)),
@@ -520,6 +709,7 @@ namespace osu.Game.Screens.Manage
                 if (stableIndex != null)
                 {
                     ManageStableDuplicates.Match match;
+
                     if (pane.GetEntry(row.Key) is ManageBeatmapSetEntry set)
                         match = stableIndex.Compare(set);
                     else if (pane.GetEntry(row.Key) is ManageSkinEntry { BuiltIn: false } skin && pane.Instance is { } instance)
@@ -654,6 +844,63 @@ namespace osu.Game.Screens.Manage
             cancelTransfer();
 
             base.Dispose(isDisposing);
+        }
+
+        private sealed class SideMenuItems
+        {
+            public OsuMenuItem Refresh { get; }
+            public OsuMenuItem OpenDirectory { get; }
+            public OsuMenuItem Close { get; }
+            public OsuMenuItem SelectAll { get; }
+            public OsuMenuItem InvertSelection { get; }
+            public OsuMenuItem ClearSelection { get; }
+            public OsuMenuItem ExportSelected { get; }
+            public OsuMenuItem CopySelected { get; }
+            public OsuMenuItem MoveSelected { get; }
+            public OsuMenuItem DeleteSelected { get; }
+
+            public SideMenuItems(ManageScreen screen, ManagePane side)
+            {
+                Refresh = new OsuMenuItem(ManageScreenStrings.Refresh, MenuItemType.Standard, () => screen.refreshPane(side))
+                {
+                    Hotkey = new Hotkey(GlobalAction.ManageRefresh),
+                };
+                OpenDirectory = new OsuMenuItem(ManageScreenStrings.OpenDirectory, MenuItemType.Standard, side.OpenDirectory);
+                SelectAll = new OsuMenuItem(ManageScreenStrings.SelectAll, MenuItemType.Standard, () => screen.selectAll(side))
+                {
+                    Hotkey = new Hotkey(PlatformAction.SelectAll),
+                };
+                InvertSelection = new OsuMenuItem(ManageScreenStrings.InvertSelection, MenuItemType.Standard, () => screen.invertSelection(side));
+                ClearSelection = new OsuMenuItem(ManageScreenStrings.ClearSelection, MenuItemType.Standard, () => screen.clearSelection(side));
+                ExportSelected = new OsuMenuItem(ManageScreenStrings.ExportSelected, MenuItemType.Standard, () => _ = screen.exportSelectedAsync(side));
+                CopySelected = new OsuMenuItem(ManageScreenStrings.CopySelectedItems, MenuItemType.Standard, () => _ = screen.transferAsync(side, ManageTransferMode.Copy));
+                MoveSelected = new OsuMenuItem(ManageScreenStrings.MoveSelectedItems, MenuItemType.Standard, () => _ = screen.transferAsync(side, ManageTransferMode.Move));
+                DeleteSelected = new OsuMenuItem(ManageScreenStrings.DeleteSelectedItems, MenuItemType.Destructive, () => screen.confirmDeleteSelected(side))
+                {
+                    Hotkey = new Hotkey(PlatformAction.Delete),
+                };
+                Close = new OsuMenuItem(ManageScreenStrings.Close, MenuItemType.Standard, () => screen.closePane(side))
+                {
+                    Hotkey = new Hotkey(PlatformAction.DocumentClose),
+                };
+            }
+
+            public MenuItem[] CreateItems() => new MenuItem[]
+            {
+                Refresh,
+                OpenDirectory,
+                new OsuMenuItemSpacer(),
+                SelectAll,
+                InvertSelection,
+                ClearSelection,
+                new OsuMenuItemSpacer(),
+                ExportSelected,
+                CopySelected,
+                MoveSelected,
+                DeleteSelected,
+                new OsuMenuItemSpacer(),
+                Close,
+            };
         }
     }
 }

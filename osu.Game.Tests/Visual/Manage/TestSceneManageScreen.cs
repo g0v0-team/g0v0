@@ -10,6 +10,8 @@ using osu.Framework.Allocation;
 using osu.Framework.Extensions;
 using osu.Framework.Graphics;
 using osu.Framework.Graphics.UserInterface;
+using osu.Framework.Input;
+using osu.Framework.Localisation;
 using osu.Framework.Testing;
 using osu.Game.Database;
 using osu.Game.Graphics.Containers;
@@ -20,6 +22,7 @@ using osu.Game.Localisation;
 using osu.Game.Overlays;
 using osu.Game.Overlays.Dialog;
 using osu.Game.Screens.Manage;
+using osuTK.Input;
 
 namespace osu.Game.Tests.Visual.Manage
 {
@@ -153,12 +156,13 @@ namespace osu.Game.Tests.Visual.Manage
             AddUntilStep("skin loaded", () => leftPane.IsReady && leftPane.Rows.Count == 1);
             AddStep("tick skin", () => leftPane.Rows.Single().Selected.Value = true);
             AddStep("delete selection", () => this.ChildrenOfType<ManageCentreBar>().Single().ChildrenOfType<IconButton>()
-                                                  .Single(button => button.TooltipText.Equals(ManageScreenStrings.DeleteSelected(1))).TriggerClick());
+                                                  .Single(button => button.Name.Equals(@"Delete selected button", StringComparison.Ordinal)).TriggerClick());
             AddUntilStep("confirmation opened", () => dialogs.ChildrenOfType<PopupDialogOkButton>().Any());
             AddAssert("skin still exists", () => Directory.Exists(Path.Combine(installationPath, @"Skins", @"Test Skin")));
             AddStep("confirm deletion", () => dialogs.ChildrenOfType<PopupDialogOkButton>().Single().TriggerClick());
-            AddUntilStep("skin removed and list refreshed", () => leftPane.IsReady && leftPane.Rows.Count == 0
-                                                                   && !Directory.Exists(Path.Combine(installationPath, @"Skins", @"Test Skin")));
+            AddUntilStep("skin removed and list refreshed", () => leftPane.IsReady
+                                                                  && leftPane.Rows.Count == 0
+                                                                  && !Directory.Exists(Path.Combine(installationPath, @"Skins", @"Test Skin")));
         }
 
         [Test]
@@ -307,23 +311,231 @@ namespace osu.Game.Tests.Visual.Manage
             AddAssert("left pane kept it", () => this.ChildrenOfType<ManagePane>().First().Instance, () => Is.Not.Null);
         }
 
+        [Test]
+        public void TestMenuSelectionItems()
+        {
+            AddStep("push screen", () => Stack.Push(new ManageScreen()));
+            AddUntilStep("two panes", () => this.ChildrenOfType<ManagePane>().Count() == 2);
+            AddStep("add a second skin", () => addSkin(installationPath, @"Second Skin"));
+            AddStep("open left installation", () => attach(leftSide, installationPath));
+            AddStep("select skins", () => selectTab(ManageContentType.Skins));
+            AddUntilStep("skins loaded", () => leftSide.IsReady && leftSide.Rows.Count == 2);
+
+            AddStep("select all via menu", () => clickMenuItem(ManageScreenStrings.MenuLeft, ManageScreenStrings.SelectAll));
+            AddAssert("both selected", () => leftSide.SelectedKeys.Count(), () => Is.EqualTo(2));
+            AddAssert("all rows ticked", () => leftSide.Rows.All(row => row.Selected.Value));
+
+            AddStep("invert selection via menu", () => clickMenuItem(ManageScreenStrings.MenuLeft, ManageScreenStrings.InvertSelection));
+            AddAssert("selection inverted to empty", () => leftSide.SelectedKeys.Count(), () => Is.EqualTo(0));
+            AddAssert("rows unticked", () => leftSide.Rows.All(row => !row.Selected.Value));
+
+            AddStep("tick first row", () => leftSide.Rows.First().Selected.Value = true);
+            AddStep("invert selection via menu", () => clickMenuItem(ManageScreenStrings.MenuLeft, ManageScreenStrings.InvertSelection));
+            AddAssert("only the other row selected", () => leftSide.SelectedKeys.Single(), () => Is.EqualTo(leftSide.Rows.Last().Key));
+            AddAssert("first row unticked", () => !leftSide.Rows.First().Selected.Value);
+            AddAssert("second row ticked", () => leftSide.Rows.Last().Selected.Value);
+
+            AddStep("clear selection via menu", () => clickMenuItem(ManageScreenStrings.MenuLeft, ManageScreenStrings.ClearSelection));
+            AddAssert("selection cleared", () => leftSide.SelectedKeys.Count(), () => Is.EqualTo(0));
+            AddAssert("clear menu disabled", () => isDisabled(ManageScreenStrings.MenuLeft, ManageScreenStrings.ClearSelection));
+        }
+
+        [Test]
+        public void TestMenuSwapSides()
+        {
+            string? otherPath = null;
+
+            AddStep("push screen", () => Stack.Push(new ManageScreen()));
+            AddUntilStep("two panes", () => this.ChildrenOfType<ManagePane>().Count() == 2);
+            AddStep("open both installations", () =>
+            {
+                otherPath = createStableInstallation();
+                created_paths.Add(otherPath);
+                attach(leftSide, installationPath);
+                attach(rightSide, otherPath);
+            });
+            AddStep("select skins", () => selectTab(ManageContentType.Skins));
+            AddUntilStep("both ready", () => leftSide.IsReady && rightSide.IsReady);
+
+            AddStep("swap via menu", () => clickMenuItem(CommonStrings.MenuBarFile, ManageScreenStrings.SwapSides));
+
+            AddAssert("left shows former right", () => leftSide.Instance?.Path, () => Is.EqualTo(otherPath));
+            AddAssert("right shows former left", () => rightSide.Instance?.Path, () => Is.EqualTo(installationPath));
+            AddUntilStep("both reloaded", () => leftSide.IsReady && rightSide.IsReady);
+            AddAssert("both still list their skin", () => leftSide.Rows.Count == 1 && rightSide.Rows.Count == 1);
+        }
+
+        [Test]
+        public void TestMenuSwapWithOneSideEmpty()
+        {
+            AddStep("push screen", () => Stack.Push(new ManageScreen()));
+            AddUntilStep("two panes", () => this.ChildrenOfType<ManagePane>().Count() == 2);
+            AddStep("open left installation", () => attach(leftSide, installationPath));
+            AddStep("select skins", () => selectTab(ManageContentType.Skins));
+            AddUntilStep("left ready", () => leftSide.IsReady && leftSide.Rows.Count == 1);
+
+            AddAssert("swap enabled with one side", () => isEnabled(CommonStrings.MenuBarFile, ManageScreenStrings.SwapSides));
+
+            AddStep("swap via menu", () => clickMenuItem(CommonStrings.MenuBarFile, ManageScreenStrings.SwapSides));
+
+            AddAssert("left is now empty", () => leftSide.Instance, () => Is.Null);
+            AddAssert("right holds the installation", () => rightSide.Instance?.Path, () => Is.EqualTo(installationPath));
+            AddUntilStep("right ready", () => rightSide.IsReady && rightSide.Rows.Count == 1);
+            AddAssert("left menu disabled after swap", () => sideMenuItems(ManageScreenStrings.MenuLeft).All(item => item.Action.Disabled));
+            AddAssert("right refresh enabled after swap", () => isEnabled(ManageScreenStrings.MenuRight, ManageScreenStrings.Refresh));
+        }
+
+        [Test]
+        public void TestHotkeys()
+        {
+            AddStep("push screen", () => Stack.Push(new ManageScreen()));
+            AddUntilStep("two panes", () => this.ChildrenOfType<ManagePane>().Count() == 2);
+            AddStep("open both installations", () =>
+            {
+                string targetPath = createStableInstallation(false);
+                created_paths.Add(targetPath);
+                attach(leftSide, installationPath);
+                attach(rightSide, targetPath);
+            });
+            AddStep("select skins", () => selectTab(ManageContentType.Skins));
+            AddUntilStep("both ready", () => leftSide.IsReady && rightSide.IsReady);
+            AddAssert("only left has skins", () => leftSide.Rows.Count == 1 && rightSide.Rows.Count == 0);
+
+            AddStep("select all with ctrl+a", () => InputManager.Keys(PlatformAction.SelectAll));
+            AddUntilStep("left skin selected", () => leftSide.SelectedKeys.Count() == 1);
+            AddAssert("right side unselected", () => !rightSide.HasSelection);
+
+            AddStep("copy with ctrl+c", () => InputManager.Keys(PlatformAction.Copy));
+            AddUntilStep("skin copied to the right", () => rightSide.IsReady && rightSide.Rows.Count == 1);
+            AddAssert("left keeps the skin", () => leftSide.Rows.Count == 1);
+
+            int leftChanges = 0;
+            int rightChanges = 0;
+
+            AddStep("count pane reloads", () =>
+            {
+                leftChanges = 0;
+                rightChanges = 0;
+                leftSide.ContentChanged += () => leftChanges++;
+                rightSide.ContentChanged += () => rightChanges++;
+            });
+            AddStep("refresh with f5", () => InputManager.Key(Key.F5));
+            AddUntilStep("left pane refreshed", () => leftChanges > 0);
+            AddAssert("right pane not refreshed", () => rightChanges == 0);
+            AddUntilStep("left ready again", () => leftSide.IsReady);
+
+            AddStep("select all again with ctrl+a", () => InputManager.Keys(PlatformAction.SelectAll));
+            AddUntilStep("left skin selected again", () => leftSide.SelectedKeys.Count() == 1);
+
+            AddStep("delete with delete key", () => InputManager.Keys(PlatformAction.Delete));
+            AddUntilStep("confirmation shown", () => dialogs.ChildrenOfType<PopupDialogOkButton>().Any());
+            AddStep("confirm deletion", () => dialogs.ChildrenOfType<PopupDialogOkButton>().Single().TriggerClick());
+            AddUntilStep("skin deleted from the left", () => leftSide.IsReady && leftSide.Rows.Count == 0);
+            AddAssert("skin directory removed", () => !Directory.Exists(Path.Combine(installationPath, @"Skins", @"Test Skin")));
+
+            AddStep("close active side with ctrl+w", () => InputManager.Keys(PlatformAction.DocumentClose));
+            AddUntilStep("left closed", () => leftSide.Instance == null);
+            AddAssert("right kept", () => rightSide.Instance != null);
+        }
+
+        [Test]
+        public void TestHotkeysFollowActiveSide()
+        {
+            AddStep("push screen", () => Stack.Push(new ManageScreen()));
+            AddUntilStep("two panes", () => this.ChildrenOfType<ManagePane>().Count() == 2);
+            AddStep("open both installations", () =>
+            {
+                string otherPath = createStableInstallation();
+                created_paths.Add(otherPath);
+                attach(leftSide, installationPath);
+                attach(rightSide, otherPath);
+            });
+            AddStep("select skins", () => selectTab(ManageContentType.Skins));
+            AddUntilStep("both ready", () => leftSide.IsReady && rightSide.IsReady);
+
+            AddStep("aim at the right side", () => this.ChildrenOfType<ManageCentreBar>().Single().RightToLeft.Value = true);
+
+            AddStep("select all with ctrl+a", () => InputManager.Keys(PlatformAction.SelectAll));
+            AddUntilStep("right side selected", () => rightSide.SelectedKeys.Count() == 1);
+            AddAssert("left side untouched", () => !leftSide.HasSelection);
+
+            int leftChanges = 0;
+            int rightChanges = 0;
+
+            AddStep("count pane reloads", () =>
+            {
+                leftChanges = 0;
+                rightChanges = 0;
+                leftSide.ContentChanged += () => leftChanges++;
+                rightSide.ContentChanged += () => rightChanges++;
+            });
+            AddStep("refresh with f5", () => InputManager.Key(Key.F5));
+            AddUntilStep("right pane refreshed", () => rightChanges > 0);
+            AddAssert("left pane not refreshed", () => leftChanges == 0);
+            AddUntilStep("right ready again", () => rightSide.IsReady);
+
+            AddStep("close active side with ctrl+w", () => InputManager.Keys(PlatformAction.DocumentClose));
+            AddUntilStep("right closed", () => rightSide.Instance == null);
+            AddAssert("left kept", () => leftSide.Instance != null);
+        }
+
+        private ManageMenuBar menuBar => this.ChildrenOfType<ManageMenuBar>().Single();
+
+        private ManagePane leftSide => this.ChildrenOfType<ManagePane>().First();
+
+        private ManagePane rightSide => this.ChildrenOfType<ManagePane>().Last();
+
+        private MenuItem getMenu(LocalisableString title)
+            => menuBar.Items.Single(item => item.Text.ToString() == title.ToString());
+
+        private OsuMenuItem menuItem(LocalisableString menuTitle, LocalisableString itemText)
+            => (OsuMenuItem)getMenu(menuTitle).Items.Single(item => item.Text.ToString() == itemText.ToString());
+
+        private OsuMenuItem[] sideMenuItems(LocalisableString menuTitle)
+            => getMenu(menuTitle).Items.OfType<OsuMenuItem>().Where(item => item is not OsuMenuItemSpacer).ToArray();
+
+        private bool isEnabled(LocalisableString menuTitle, LocalisableString itemText) => !menuItem(menuTitle, itemText).Action.Disabled;
+
+        private bool isDisabled(LocalisableString menuTitle, LocalisableString itemText) => menuItem(menuTitle, itemText).Action.Disabled;
+
+        private void clickMenuItem(LocalisableString menuTitle, LocalisableString itemText)
+        {
+            this.ChildrenOfType<Menu.DrawableMenuItem>().Single(item => item.Item.Text.ToString() == menuTitle.ToString()).TriggerClick();
+            this.ChildrenOfType<Menu.DrawableMenuItem>().Single(item => item.Item.Text.ToString() == itemText.ToString()).TriggerClick();
+        }
+
+        private static void attach(ManagePane pane, string path)
+        {
+            ManageInstance? instance = ManageInstance.Create(ManageInstanceKind.Stable, path, out ManageInstanceValidationError error);
+            Assert.IsNotNull(instance, $@"{error} at {path}");
+            pane.Header.Instance.Value = instance;
+        }
+
+        private static void addSkin(string installation, string name)
+        {
+            string directory = Path.Combine(installation, @"Skins", name);
+            Directory.CreateDirectory(directory);
+            File.WriteAllText(Path.Combine(directory, @"skin.ini"),
+                "[General]" + Environment.NewLine
+                            + $@"Name: {name}" + Environment.NewLine
+                            + @"Author: Tester" + Environment.NewLine);
+        }
+
         /// <summary>
         /// Creates a directory which looks enough like an osu!stable installation for the manage screen to read it.
         /// </summary>
-        private static string createStableInstallation()
+        private static string createStableInstallation(bool withSkin = true)
         {
             string root = Path.Combine(Path.GetTempPath(), $@"g0v0-manage-{Guid.NewGuid():N}");
 
             Directory.CreateDirectory(Path.Combine(root, @"Songs", @"12345"));
-            Directory.CreateDirectory(Path.Combine(root, @"Skins", @"Test Skin"));
+            Directory.CreateDirectory(Path.Combine(root, @"Skins"));
 
             writeBeatmap(Path.Combine(root, @"Songs", @"12345", @"Test Artist - Test Song (Tester) [Easy].osu"), @"Easy", 67890, 3);
             writeBeatmap(Path.Combine(root, @"Songs", @"12345", @"Test Artist - Test Song (Tester) [Hard].osu"), @"Hard", 67891, 3);
 
-            File.WriteAllText(Path.Combine(root, @"Skins", @"Test Skin", @"skin.ini"),
-                "[General]" + Environment.NewLine
-                            + "Name: Test Skin" + Environment.NewLine
-                            + "Author: Tester" + Environment.NewLine);
+            if (withSkin)
+                addSkin(root, @"Test Skin");
 
             return root;
         }

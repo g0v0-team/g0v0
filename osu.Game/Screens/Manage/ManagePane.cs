@@ -89,6 +89,16 @@ namespace osu.Game.Screens.Manage
 
         internal IEnumerable<string> DeletableSelectedKeys => SelectedKeys.Where(key => entries.TryGetValue(key, out object? entry) && entry is not ManageSkinEntry { BuiltIn: true });
 
+        /// <summary>
+        /// Whether the current page offers at least one entry which can be selected.
+        /// </summary>
+        public bool HasSelectableItems => IsReady && list.HasSelectableMatches;
+
+        /// <summary>
+        /// Whether at least one entry is currently selected.
+        /// </summary>
+        public bool HasSelection => list.HasSelection;
+
         private readonly Box background;
         private readonly Container viewHolder;
         private readonly ManageContentList list;
@@ -105,6 +115,7 @@ namespace osu.Game.Screens.Manage
         private ManageInstanceEnvironment environment;
         private CancellationTokenSource? loadCancellation;
         private bool revertingInstance;
+        private bool suppressingInstanceChange;
         private bool disposed;
 
         private Storage exportStorage = null!;
@@ -184,8 +195,8 @@ namespace osu.Game.Screens.Manage
 
             Header.Instance.BindValueChanged(instanceChanged, true);
             Header.RefreshRequested += reload;
-            Header.OpenRequested += openDirectory;
-            Header.CloseRequested += () => Header.Instance.Value = null;
+            Header.OpenRequested += OpenDirectory;
+            Header.CloseRequested += CloseInstance;
 
             search.Current.BindValueChanged(term => list.Search(term.NewValue));
         }
@@ -353,6 +364,86 @@ namespace osu.Game.Screens.Manage
         public void Refresh() => reload();
 
         /// <summary>
+        /// Opens the installation's directory in the system file manager.
+        /// </summary>
+        public void OpenDirectory()
+        {
+            string? path = Instance?.Path;
+
+            if (!string.IsNullOrEmpty(path) && Directory.Exists(path))
+                gameHost.OpenFileExternally(path);
+        }
+
+        /// <summary>
+        /// Stops displaying the installation shown by this pane.
+        /// </summary>
+        public void CloseInstance() => Header.Instance.Value = null;
+
+        /// <summary>
+        /// Selects every selectable entry matching the current search.
+        /// </summary>
+        public void SelectAll()
+        {
+            if (IsReady)
+                list.SelectAll();
+        }
+
+        /// <summary>
+        /// Toggles the selection of every selectable entry matching the current search.
+        /// </summary>
+        public void InvertSelection()
+        {
+            if (IsReady)
+                list.InvertSelection();
+        }
+
+        /// <summary>
+        /// Clears the current selection.
+        /// </summary>
+        public void ClearSelection()
+        {
+            if (IsReady)
+                list.ClearSelection();
+        }
+
+        /// <summary>
+        /// Exchanges the installations displayed by two panes, without closing either of them.
+        /// </summary>
+        /// <remarks>
+        /// The installations are moved between the panes as they are; closing and reopening them would dispose
+        /// either one, and the two values cannot be assigned in sequence while the sibling still holds the same
+        /// installation because a pane rejects an installation already shown on the other side.
+        /// </remarks>
+        internal void SwapInstanceWith(ManagePane other)
+        {
+            if (disposed || other.disposed)
+                return;
+
+            ManageInstance? own = Instance;
+            ManageInstance? theirs = other.Instance;
+
+            if (own == null && theirs == null)
+                return;
+
+            suppressingInstanceChange = true;
+            other.suppressingInstanceChange = true;
+
+            try
+            {
+                Header.Instance.Value = theirs;
+                other.Header.Instance.Value = own;
+            }
+            finally
+            {
+                suppressingInstanceChange = false;
+                other.suppressingInstanceChange = false;
+            }
+
+            reload();
+            other.reload();
+        }
+
+        /// <summary>
         /// The identity an entry is matched by when the two sides are compared, or <see langword="null"/> when it has none.
         /// </summary>
         public string? GetIdentity(string key) => entries.TryGetValue(key, out object? entry) ? ManageTransferIdentity.Get(content, entry) : null;
@@ -401,6 +492,10 @@ namespace osu.Game.Screens.Manage
             if (disposed)
                 return;
 
+            // a swap moves the instances to the other pane and reloads both sides once both are in place.
+            if (suppressingInstanceChange)
+                return;
+
             // the same installation cannot be opened on both sides: the second connection to its database would be rejected
             // by realm once either side needs to write to it.
             if (!revertingInstance && change.NewValue != null && Sibling?.Instance is { } other && ManageInstance.IsSameDirectory(other.Path, change.NewValue.Path))
@@ -425,14 +520,6 @@ namespace osu.Game.Screens.Manage
                 change.OldValue.Dispose();
 
             reload();
-        }
-
-        private void openDirectory()
-        {
-            string? path = Instance?.Path;
-
-            if (!string.IsNullOrEmpty(path) && Directory.Exists(path))
-                gameHost.OpenFileExternally(path);
         }
 
         private void reload()
@@ -656,6 +743,20 @@ namespace osu.Game.Screens.Manage
                 SetBusy(false);
                 reload();
             }
+        }
+
+        /// <summary>
+        /// Exports every currently selected entry, one archive per entry.
+        /// </summary>
+        public async Task ExportSelectedAsync()
+        {
+            ManageContentType category = content;
+
+            if (Instance == null || category == ManageContentType.Statistics)
+                return;
+
+            foreach (string key in list.SelectedKeys.ToArray())
+                await ExportAsync(category, key).ConfigureAwait(true);
         }
 
         public async Task ExportAsync(ManageContentType contentType, string key)

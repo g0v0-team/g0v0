@@ -163,12 +163,6 @@ Any data loss caused by doing so is your own responsibility.");
         /// </summary>
         public static LocalisableString Move => new TranslatableString(getKey(@"move"), @"Move");
 
-        public static LocalisableString CopySelected(int count) => new TranslatableString(getKey(@"copy_selected"), @"Copy selected items ({0})", count);
-
-        public static LocalisableString MoveSelected(int count) => new TranslatableString(getKey(@"move_selected"), @"Move selected items ({0})", count);
-
-        public static LocalisableString DeleteSelected(int count) => new TranslatableString(getKey(@"delete_selected"), @"Delete selected items ({0})", count);
-
         public static LocalisableString DeleteSelectedHeader(int count) => new TranslatableString(getKey(@"delete_selected_header"), @"Delete {0} selected item(s)?", count);
 
         public static LocalisableString DeleteSelectedBody(LocalisableString category, string instance) => new TranslatableString(getKey(@"delete_selected_body"), @"The selected items in {0} will be permanently removed from {1}. This cannot be undone.", category, instance);
@@ -415,6 +409,61 @@ Type: {1}", key, type);
         /// "Save"
         /// </summary>
         public static LocalisableString Save => new TranslatableString(getKey(@"save"), @"Save");
+
+        /// <summary>
+        /// "Help"
+        /// </summary>
+        public static LocalisableString Help => new TranslatableString(getKey(@"help"), @"Help");
+
+        /// <summary>
+        /// "Close all"
+        /// </summary>
+        public static LocalisableString CloseAll => new TranslatableString(getKey(@"close_all"), @"Close all");
+
+        /// <summary>
+        /// "Swap sides"
+        /// </summary>
+        public static LocalisableString SwapSides => new TranslatableString(getKey(@"swap_sides"), @"Swap sides");
+
+        /// <summary>
+        /// "Left"
+        /// </summary>
+        public static LocalisableString MenuLeft => new TranslatableString(getKey(@"menu_left"), @"Left");
+
+        /// <summary>
+        /// "Right"
+        /// </summary>
+        public static LocalisableString MenuRight => new TranslatableString(getKey(@"menu_right"), @"Right");
+
+        /// <summary>
+        /// "Invert selection"
+        /// </summary>
+        public static LocalisableString InvertSelection => new TranslatableString(getKey(@"invert_selection"), @"Invert selection");
+
+        /// <summary>
+        /// "Clear selection"
+        /// </summary>
+        public static LocalisableString ClearSelection => new TranslatableString(getKey(@"clear_selection"), @"Clear selection");
+
+        /// <summary>
+        /// "Export selected"
+        /// </summary>
+        public static LocalisableString ExportSelected => new TranslatableString(getKey(@"export_selected"), @"Export selected");
+
+        /// <summary>
+        /// "Copy selected items"
+        /// </summary>
+        public static LocalisableString CopySelectedItems => new TranslatableString(getKey(@"copy_selected_items"), @"Copy selected items");
+
+        /// <summary>
+        /// "Move selected items"
+        /// </summary>
+        public static LocalisableString MoveSelectedItems => new TranslatableString(getKey(@"move_selected_items"), @"Move selected items");
+
+        /// <summary>
+        /// "Delete selected items"
+        /// </summary>
+        public static LocalisableString DeleteSelectedItems => new TranslatableString(getKey(@"delete_selected_items"), @"Delete selected items");
 
         private static string getKey(string key) => $@"{prefix}:{key}";
     }

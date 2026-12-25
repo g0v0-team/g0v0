@@ -40,6 +40,9 @@ namespace osu.Game.Screens.Manage
         internal IReadOnlyList<Item> Items => items;
         public IReadOnlyList<ManageEntryRow> Rows => rows;
         public IEnumerable<string> SelectedKeys => selectedKeys;
+        public bool HasSelectableMatches => matching.Any(item => item.CanSelect);
+        public bool HasUnselectedSelectableMatches => matching.Any(item => item.CanSelect && !selectedKeys.Contains(item.Key));
+        public bool HasSelection => selectedKeys.Count > 0;
         public LocalisableString EmptyContentText { get; set; }
         public event Action? SelectionChanged;
 
@@ -136,12 +139,51 @@ namespace osu.Game.Screens.Manage
 
         public void ToggleSelectMatches()
         {
-            bool select = matching.Any(item => item.CanSelect && !selectedKeys.Contains(item.Key));
+            if (HasUnselectedSelectableMatches)
+                SelectAll();
+            else
+                ClearSelection();
+        }
+
+        /// <summary>
+        /// Selects every selectable item which matches the current search.
+        /// </summary>
+        public void SelectAll()
+        {
             selectedKeys.Clear();
+            selectedKeys.UnionWith(matching.Where(item => item.CanSelect).Select(item => item.Key));
 
-            if (select)
-                selectedKeys.UnionWith(matching.Where(item => item.CanSelect).Select(item => item.Key));
+            updateRowSelection();
+        }
 
+        /// <summary>
+        /// Toggles the selection of every selectable item which matches the current search.
+        /// </summary>
+        public void InvertSelection()
+        {
+            foreach (Item item in matching)
+            {
+                if (!item.CanSelect)
+                    continue;
+
+                if (!selectedKeys.Remove(item.Key))
+                    selectedKeys.Add(item.Key);
+            }
+
+            updateRowSelection();
+        }
+
+        /// <summary>
+        /// Clears the selection.
+        /// </summary>
+        public void ClearSelection()
+        {
+            selectedKeys.Clear();
+            updateRowSelection();
+        }
+
+        private void updateRowSelection()
+        {
             updatingSelection = true;
             foreach (ManageEntryRow row in rows)
             {
