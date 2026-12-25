@@ -113,6 +113,8 @@ namespace osu.Game.Input.Bindings
             new KeyBinding(InputKey.F10, GlobalAction.ToggleGameplayMouseButtons),
             new KeyBinding(InputKey.F12, GlobalAction.TakeScreenshot),
             new KeyBinding(new[] { InputKey.Shift, InputKey.F12 }, GlobalAction.TakeAndUploadScreenshot),
+
+            new KeyBinding(InputKey.F5, GlobalAction.ManageRefresh),
         };
 
         private static IEnumerable<KeyBinding> overlayKeyBindings => new[]
@@ -644,6 +646,9 @@ namespace osu.Game.Input.Bindings
 
         [LocalisableDescription(typeof(VideoRecordingStrings), nameof(VideoRecordingStrings.ToggleStreaming))]
         ToggleLiveStreaming,
+
+        [LocalisableDescription(typeof(ManageScreenStrings), nameof(ManageScreenStrings.Refresh))]
+        ManageRefresh,
     }
 
     public enum GlobalActionCategory
