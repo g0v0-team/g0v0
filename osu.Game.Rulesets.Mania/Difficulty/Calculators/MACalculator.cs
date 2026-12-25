@@ -1,5 +1,5 @@
-// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
-// See the LICENCE-OSU file in the repository root for full licence text.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh> & GooGuTeam. Licensed under the MIT Licence.
+// See the LICENCE & LICENCE-OSU file in the repository root for full licence text.
 
 // Ported from the Sunny rework by sunnyxxy (vernonlim/osu, branch author-port, c2f5ac34625264846a4379e313b96fc4debd06ac).
 
@@ -39,10 +39,14 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Calculators
     /// </summary>
     public static class MACalculator
     {
-        /// <param name="noteSeq">List of Note objects.</param>
-        /// <param name="keyCount">Number of keys (columns).</param>
-        /// <returns>The computed difficulty (Level) as an int.</returns>
-        // sameColumnFloor: the shortest gap, in seconds, that two notes in one column are rated at.
+        /// <param name="noteSeq">Notes from all columns.</param>
+        /// <param name="noteSeqByColumn">The same notes grouped by column in time order.</param>
+        /// <param name="keyCount">Number of keys.</param>
+        /// <param name="x">Timing scale derived from the great hit window.</param>
+        /// <param name="ContainsCL">Whether Classic scoring is active.</param>
+        /// <param name="releaseJudged">Whether hold note releases are judged.</param>
+        /// <param name="sameColumnFloor">Minimum rated gap in seconds between notes in one column.</param>
+        /// <returns>Star rating, spikiness and switches.</returns>
         public static SRParams Calculate(List<Note> noteSeq, List<List<Note>> noteSeqByColumn, int keyCount, double x, bool ContainsCL, bool releaseJudged = true, double sameColumnFloor = 0)
         {
             // Fixed tuning constants.
@@ -113,7 +117,7 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Calculators
                 if (note.Tail >= 0)
                     cornersBase.Add(note.Tail);
             }
-            foreach (var s in cornersBase.ToList())
+            foreach (int s in cornersBase.ToList())
             {
                 cornersBase.Add(s + 501);
                 cornersBase.Add(s - 499);
@@ -131,7 +135,7 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Calculators
                 if (note.Tail >= 0)
                     cornersA.Add(note.Tail);
             }
-            foreach (var s in cornersA.ToList())
+            foreach (int s in cornersA.ToList())
             {
                 cornersA.Add(s + 1000);
                 cornersA.Add(s - 1000);
@@ -170,7 +174,7 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Calculators
                     int activeStart = Math.Max(note.Head - 150, 0);
                     int activeEnd = (note.Tail < 0) ? (note.Head + 150) : Math.Min(note.Tail + 150, T - 1);
                     // Use binary search to find the first baseCorner >= activeStart.
-                    int startIdx = Array.BinarySearch(baseCorners, (double)activeStart);
+                    int startIdx = Array.BinarySearch(baseCorners, activeStart);
                     if (startIdx < 0)
                         startIdx = ~startIdx;
                     // Advance pointer until the base corner is no longer less than activeEnd.
@@ -212,9 +216,9 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Calculators
                     int activeEnd = (note.Tail < 0) ? note.Head : Math.Min(note.Tail, T - 1);
                     // Use binary search to find the first baseCorner >= activeStart.
                     int start400Idx = Array.BinarySearch(baseCorners, (double)activeStart - 400);
-                    int startIdx = Array.BinarySearch(baseCorners, (double)activeStart);
+                    int startIdx = Array.BinarySearch(baseCorners, activeStart);
                     int end400Idx = Array.BinarySearch(baseCorners, (double)activeEnd + 400);
-                    int endIdx = Array.BinarySearch(baseCorners, (double)activeEnd);
+                    int endIdx = Array.BinarySearch(baseCorners, activeEnd);
 
                     if (start400Idx < 0)
                         start400Idx = ~start400Idx;
@@ -331,7 +335,7 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Calculators
             Dictionary<int, double[]> Jbar_ks = new Dictionary<int, double[]>();
             for (int k = 0; k < keyCount; k++)
             {
-                Jbar_ks[k] = SmoothOnCorners(baseCorners, J_ks[k], 500, 0.001, "sum");
+                Jbar_ks[k] = smoothOnCorners(baseCorners, J_ks[k], 500, 0.001, "sum");
             }
 
             // Now, for each base corner, aggregate across columns using the lambda_n–power average.
@@ -351,7 +355,7 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Calculators
             }
 
             // Interpolate Jbar from baseCorners to allCorners.
-            double[] Jbar = InterpValues(allCorners, baseCorners, Jbar_base);
+            double[] Jbar = interpValues(allCorners, baseCorners, Jbar_base);
 
 
             // --- Section 2.4: Compute Xbar ---
@@ -399,7 +403,7 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Calculators
                 else
                 {
                     // Merge the two sorted lists from columns (k–1) and k.
-                    notesInPair = MergeSorted(noteSeqByColumn[k - 1], noteSeqByColumn[k]);
+                    notesInPair = mergeSorted(noteSeqByColumn[k - 1], noteSeqByColumn[k]);
                 }
 
                 // pointer scans through baseCorners once.
@@ -429,7 +433,7 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Calculators
                     int pointer_end = pointer;
 
                     // if ((k - 1) not in KU_s_cols[idx_start] or (k - 1) not in KU_s_cols[idx_end]) or (k not in KU_s_cols[idx_start] or k not in KU_s_cols[idx_end]):
-                        // val*=(1-cross_coeff[k])
+                    // val*=(1-cross_coeff[k])
 
                     double crossVal = keyCount < crossMatrix.Count ? crossMatrix[keyCount][k] : 0.4;
 
@@ -477,8 +481,8 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Calculators
             }
 
             // Smooth and interpolate as in the rest of the algorithm.
-            double[] Xbar_base = SmoothOnCorners(baseCorners, X_base, 500, 0.001, "sum");
-            double[] Xbar = InterpValues(allCorners, baseCorners, Xbar_base);
+            double[] Xbar_base = smoothOnCorners(baseCorners, X_base, 500, 0.001, "sum");
+            double[] Xbar = interpValues(allCorners, baseCorners, Xbar_base);
 
             // --- Section 2.5: Compute Pbar ---
             // Console.WriteLine("2.5");
@@ -548,7 +552,7 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Calculators
                 {
                     // Handle Dirac delta spikes when consecutive notes have identical times.
                     // Find the base corner exactly equal to h_l (using binary search is acceptable here)
-                    int idx = Array.BinarySearch(baseCorners, (double)h_l);
+                    int idx = Array.BinarySearch(baseCorners, h_l);
                     if (idx < 0)
                         idx = ~idx;
                     if (idx < baseCorners.Length && Math.Abs(baseCorners[idx] - h_l) < 1e-9)
@@ -589,8 +593,8 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Calculators
             }
 
             // Smooth and interpolate P_step as before.
-            double[] Pbar_base = SmoothOnCorners(baseCorners, P_step, 500, 0.001, "sum");
-            double[] Pbar = InterpValues(allCorners, baseCorners, Pbar_base);
+            double[] Pbar_base = smoothOnCorners(baseCorners, P_step, 500, 0.001, "sum");
+            double[] Pbar = interpValues(allCorners, baseCorners, Pbar_base);
 
 
             // --- Section 2.6: Compute Abar ---
@@ -648,8 +652,8 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Calculators
 
             // Finally, smooth A_step on the ACorners with a ±500 window (using average smoothing),
             // then interpolate Abar from the ACorners to the overall grid.
-            double[] Abar_A = SmoothOnCorners(ACorners, A_step, 250, 1.0, "avg");
-            double[] Abar = InterpValues(allCorners, ACorners, Abar_A);
+            double[] Abar_A = smoothOnCorners(ACorners, A_step, 250, 1.0, "avg");
+            double[] Abar = interpValues(allCorners, ACorners, Abar_A);
 
 
             // --- Section 2.7: Compute Rbar ---
@@ -687,7 +691,7 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Calculators
                     continue;
                 }
 
-                double nextI = 0.001 * Math.Abs(((Note)nextNote).Head - currentNote.Tail - 80.0) / x;
+                double nextI = 0.001 * Math.Abs(nextNote.Head - currentNote.Tail - 80.0) / x;
 
                 I_list[note] = 2 / (2 + Math.Exp(-5 * (currentI - 0.75)) + Math.Exp(-5 * (nextI - 0.75)));
             }
@@ -737,8 +741,8 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Calculators
                 Array.Clear(R_base);
 
             // Smooth and interpolate as in the rest of the algorithm.
-            double[] Rbar_base = SmoothOnCorners(baseCorners, R_base, 500, 0.001, "sum");
-            double[] Rbar = InterpValues(allCorners, baseCorners, Rbar_base);
+            double[] Rbar_base = smoothOnCorners(baseCorners, R_base, 500, 0.001, "sum");
+            double[] Rbar = interpValues(allCorners, baseCorners, Rbar_base);
 
 
             // --- Section 3: Compute C and Ks ---
@@ -759,8 +763,8 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Calculators
                 double s = baseCorners[i];
                 double low = s - 500;
                 double high = s + 500;
-                int cntLow = LowerBound(noteHitTimes, (int)low);
-                int cntHigh = LowerBound(noteHitTimes, (int)high);
+                int cntLow = lowerBound(noteHitTimes, (int)low);
+                int cntHigh = lowerBound(noteHitTimes, (int)high);
                 int cnt = cntHigh - cntLow;
                 C_step[i] = cnt;
             }
@@ -769,13 +773,13 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Calculators
                 double s = baseCorners[i];
                 double low = s - 500;
                 double high = s + 500;
-                int cntLow = LowerBound(noteHitTimesV2, (int)low);
-                int cntHigh = LowerBound(noteHitTimesV2, (int)high);
+                int cntLow = lowerBound(noteHitTimesV2, (int)low);
+                int cntHigh = lowerBound(noteHitTimesV2, (int)high);
                 int cnt = cntHigh - cntLow;
                 C_stepV2[i] = cnt;
             }
-            double[] C_arr = StepInterp(allCorners, baseCorners, C_step);
-            double[] C_arrV2 = StepInterp(allCorners, baseCorners, C_stepV2);
+            double[] C_arr = stepInterp(allCorners, baseCorners, C_step);
+            double[] C_arrV2 = stepInterp(allCorners, baseCorners, C_stepV2);
 
             double[] Ks_step = new double[baseCorners.Length];
             for (int i = 0; i < baseCorners.Length; i++)
@@ -789,7 +793,7 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Calculators
                 Ks_step[i] = Math.Max(cntActive, 1);
             }
             double[] Ks_base = Ks_step;
-            double[] Ks_arr = StepInterp(allCorners, baseCorners, Ks_base);
+            double[] Ks_arr = stepInterp(allCorners, baseCorners, Ks_base);
 
             // --- Final Computations: Compute S, T, D ---
             int N = allCorners.Length;
@@ -806,7 +810,7 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Calculators
                 double C_val = C_arr[i];
                 double Ks_val = Ks_arr[i];
 
-                double term1 = Math.Pow(Math.Pow(A_val, 3.0 / Ks_val) * Math.Min(J_val, 8 + 0.85*J_val), 1.5);
+                double term1 = Math.Pow(Math.Pow(A_val, 3.0 / Ks_val) * Math.Min(J_val, 8 + 0.85 * J_val), 1.5);
                 double term2 = Math.Pow(Math.Pow(A_val, 2.0 / 3.0) * (0.8 * P_val + R_val * 35.0 / (C_val + 8)), 1.5);
                 double S_val = Math.Pow(w0 * term1 + (1 - w0) * term2, 2.0 / 3.0);
                 S_all[i] = S_val;
@@ -828,12 +832,12 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Calculators
             }
             double[] effectiveWeights = new double[N];
             for (int i = 0; i < N; i++)
-                if (ContainsCL) {
-                effectiveWeights[i] = C_arr[i] * gaps[i];
-                }
-                else {
-                effectiveWeights[i] = C_arrV2[i] * gaps[i];
-                }
+            {
+                if (ContainsCL)
+                    effectiveWeights[i] = C_arr[i] * gaps[i];
+                else
+                    effectiveWeights[i] = C_arrV2[i] * gaps[i];
+            }
             // The rating reads how much of the difficulty curve lies above each level. Each corner holds its value over the
             // midpoints to its neighbours, counted by how many notes are near it.
             var curve = new DecreasingRearrangement();
@@ -886,7 +890,7 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Calculators
         }
 
         // Returns the cumulative sum array for f evaluated on x.
-        private static double[] CumulativeSum(double[] x, double[] f)
+        private static double[] cumulativeSum(double[] x, double[] f)
         {
             int n = x.Length;
             double[] F = new double[n];
@@ -899,7 +903,7 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Calculators
         }
 
         // Query cumulative sum at q.
-        private static double QueryCumsum(double q, double[] x, double[] F, double[] f)
+        private static double queryCumsum(double q, double[] x, double[] F, double[] f)
         {
             if (q <= x[0])
                 return 0.0;
@@ -914,17 +918,17 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Calculators
 
         // Smooth values f (defined on x) over a symmetric window.
         // If mode is "avg", returns the average; otherwise multiplies the integral by scale.
-        private static double[] SmoothOnCorners(double[] x, double[] f, double window, double scale, string mode)
+        private static double[] smoothOnCorners(double[] x, double[] f, double window, double scale, string mode)
         {
             int n = f.Length;
-            double[] F = CumulativeSum(x, f);
+            double[] F = cumulativeSum(x, f);
             double[] g = new double[n];
             for (int i = 0; i < n; i++)
             {
                 double s = x[i];
                 double a = Math.Max(s - window, x[0]);
                 double b = Math.Min(s + window, x[x.Length - 1]);
-                double val = QueryCumsum(b, x, F, f) - QueryCumsum(a, x, F, f);
+                double val = queryCumsum(b, x, F, f) - queryCumsum(a, x, F, f);
                 if (mode == "avg")
                     g[i] = (b - a) > 0 ? val / (b - a) : 0.0;
                 else
@@ -934,7 +938,7 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Calculators
         }
 
         // Linear interpolation from old_x, old_vals to new_x.
-        private static double[] InterpValues(double[] new_x, double[] old_x, double[] old_vals)
+        private static double[] interpValues(double[] new_x, double[] old_x, double[] old_vals)
         {
             int n = new_x.Length;
             double[] new_vals = new double[n];
@@ -959,7 +963,7 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Calculators
         }
 
         // Step–function interpolation (zero–order hold).
-        private static double[] StepInterp(double[] new_x, double[] old_x, double[] old_vals)
+        private static double[] stepInterp(double[] new_x, double[] old_x, double[] old_vals)
         {
             int n = new_x.Length;
             double[] new_vals = new double[n];
@@ -980,7 +984,7 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Calculators
         }
 
         // Merges two sorted lists of Note (sorted by Head) into one sorted list.
-        private static List<Note> MergeSorted(List<Note> list1, List<Note> list2)
+        private static List<Note> mergeSorted(List<Note> list1, List<Note> list2)
         {
             List<Note> merged = new List<Note>();
             int i = 0, j = 0;
@@ -1011,7 +1015,7 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Calculators
         }
 
         // Implements lower_bound: first index at which list[index] >= value.
-        private static int LowerBound(List<int> list, int value)
+        private static int lowerBound(List<int> list, int value)
         {
             int low = 0;
             int high = list.Count;
@@ -1039,10 +1043,7 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Calculators
             Dictionary<int, int> counts = new Dictionary<int, int>();
             foreach (int v in valList)
             {
-                if (counts.ContainsKey(v))
-                    counts[v]++;
-                else
-                    counts[v] = 1;
+                counts[v] = counts.GetValueOrDefault(v) + 1;
             }
 
             // Create arrays for the unique values and their corresponding relative frequencies.
@@ -1094,7 +1095,8 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Calculators
             return Q;
         }
 
-        /// <param name="noteSeq">A list of notes (each note is an array of integers).</param>
+        /// <param name="noteSeq">Notes from all columns.</param>
+        /// <param name="noteSeqByColumn">The same notes grouped by column in time order.</param>
         /// <returns>The variety measure computed from the head gaps and tail gaps.</returns>
         public static double Variety(List<Note> noteSeq, List<List<Note>> noteSeqByColumn)
         {
@@ -1163,107 +1165,53 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Calculators
         /// allCorners: Sorted array of double values.
         /// KsArr, weights: Arrays of double values.
         /// </summary>
-            public static double Switches(List<Note> noteSeq, List<Note> tailSeq, double[] allCorners, double[] KsArr, double[] weights)
-            {
-                // Extract head values.
-                List<int> heads = noteSeq.Select(n => n.Head).ToList();
+        public static double Switches(List<Note> noteSeq, List<Note> tailSeq, double[] allCorners, double[] KsArr, double[] weights)
+        {
+            var (headSignature, headRef, headGaps) = switchSignature(noteSeq, static n => n.Head, allCorners, KsArr, weights);
+            var (tailSignature, tailRef, tailGaps) = switchSignature(tailSeq, static n => n.Tail, allCorners, KsArr, weights);
 
-                // For each head, use LowerBound (which now uses Array.BinarySearch) to get the insertion index.
-                List<int> idxList = heads.Select(h => LowerBound(allCorners, (double)h)).ToList();
+            double numerator = headSignature * headGaps + tailSignature * tailGaps;
+            double denominator = headRef * headGaps + tailRef * tailGaps;
+            if (denominator <= 0)
+                return 1;
 
-                // Use these indices (dropping the last element) to select values from KsArr and weights.
-                List<double> KsArrAtNote = idxList.Take(idxList.Count - 1).Select(i => KsArr[i]).ToList();
-                List<double> weightsAtNote = idxList.Take(idxList.Count - 1).Select(i => weights[i]).ToList();
-
-                // Compute gaps between consecutive head values.
-                List<double> headGaps = new List<double>();
-                for (int i = 0; i < heads.Count - 1; i++)
-                {
-                    headGaps.Add((double)(heads[i + 1] - heads[i]));
-                }
-
-                int numHeadGaps = headGaps.Count;
-                // Compute moving averages over a window defined by index offsets (from i-50 to i+50).
-                List<double> avgs = new List<double>();
-                for (int i = 0; i < numHeadGaps; i++)
-                {
-                    int start = Math.Max(0, i - 50);
-                    int end = Math.Min(i + 50, numHeadGaps - 1);
-                    double sum = 0.0;
-                    int count = 0;
-                    for (int j = start; j <= end; j++)
-                    {
-                        sum += headGaps[j];
-                        count++;
-                    }
-                    avgs.Add(sum / count);
-                }
-
-                // Compute signature for heads.
-                double signatureHead = 0.0;
-                for (int i = 0; i < numHeadGaps; i++)
-                {
-                    signatureHead += Math.Sqrt((headGaps[i] / avgs[i] / numHeadGaps) * weightsAtNote[i])
-                                    * Math.Pow(KsArrAtNote[i], 0.25);
-                }
-                double sumRefHead = 0.0;
-                for (int i = 0; i < numHeadGaps; i++)
-                {
-                    sumRefHead += (headGaps[i] / avgs[i]) * weightsAtNote[i];
-                }
-                double refSignatureHead = Math.Sqrt(sumRefHead);
-
-                // Process tails similarly.
-                List<int> tails = tailSeq.Select(n => n.Tail).ToList();
-                List<int> idxListTails = tails.Select(t => LowerBound(allCorners, (double)t)).ToList();
-                List<double> KsArrAtTail = idxListTails.Take(idxListTails.Count - 1).Select(i => KsArr[i]).ToList();
-                List<double> weightsAtTail = idxListTails.Take(idxListTails.Count - 1).Select(i => weights[i]).ToList();
-
-                List<double> tailGaps = new List<double>();
-                for (int i = 0; i < tails.Count - 1; i++)
-                {
-                    tailGaps.Add((double)(tails[i + 1] - tails[i]));
-                }
-
-                double signatureTail = 0.0;
-                double refSignatureTail = 0.0;
-                if (tails.Count > 0 && tails[tails.Count - 1] > tails[0] && tailGaps.Count > 0)
-                {
-                    int numTailGaps = tailGaps.Count;
-                    List<double> avgsTail = new List<double>();
-                    for (int i = 0; i < numTailGaps; i++)
-                    {
-                        int start = Math.Max(0, i - 50);
-                        int end = Math.Min(i + 50, numTailGaps - 1);
-                        double sum = 0.0;
-                        int count = 0;
-                        for (int j = start; j <= end; j++)
-                        {
-                            sum += tailGaps[j];
-                            count++;
-                        }
-                        avgsTail.Add(sum / count);
-                    }
-                    for (int i = 0; i < numTailGaps; i++)
-                    {
-                        signatureTail += Math.Sqrt((tailGaps[i] / avgsTail[i] / numTailGaps) * weightsAtTail[i])
-                                        * Math.Pow(KsArrAtTail[i], 0.25);
-                    }
-                    double sumRefTail = 0.0;
-                    for (int i = 0; i < numTailGaps; i++)
-                    {
-                        sumRefTail += (tailGaps[i] / avgsTail[i]) * weightsAtTail[i];
-                    }
-                    refSignatureTail = Math.Sqrt(sumRefTail);
-                }
-
-                // Combine head and tail signatures.
-                double numerator = signatureHead * numHeadGaps + signatureTail * tailGaps.Count;
-                double denominator = refSignatureHead * numHeadGaps + refSignatureTail * tailGaps.Count;
-                double switches = numerator / denominator;
-
-                return switches / 2.0 + 0.5;
-            }
-            #endregion
+            return numerator / denominator / 2.0 + 0.5;
         }
+
+        private static (double signature, double reference, int gapCount) switchSignature(List<Note> notes, Func<Note, int> timeSelector, double[] allCorners, double[] ksArr, double[] weights)
+        {
+            if (notes.Count < 2)
+                return (0, 0, 0);
+
+            int gapCount = notes.Count - 1;
+            if (timeSelector(notes[gapCount]) <= timeSelector(notes[0]))
+                return (0, 0, 0);
+
+            double signature = 0.0;
+            double sumRef = 0.0;
+
+            for (int i = 0; i < gapCount; i++)
+            {
+                int time = timeSelector(notes[i]);
+                double gap = (double)timeSelector(notes[i + 1]) - time;
+                int start = Math.Max(0, i - 50);
+                int end = Math.Min(i + 50, gapCount - 1);
+                double avg = ((double)timeSelector(notes[end + 1]) - timeSelector(notes[start])) / (end - start + 1);
+                if (gap <= 0 || avg <= 0)
+                    continue;
+
+                int index = LowerBound(allCorners, time);
+                double weight = weights[index];
+                if (weight <= 0)
+                    continue;
+
+                double ratio = gap / avg;
+                signature += Math.Sqrt(ratio / gapCount * weight) * Math.Pow(ksArr[index], 0.25);
+                sumRef += ratio * weight;
+            }
+
+            return (signature, Math.Sqrt(sumRef), gapCount);
+        }
+        #endregion
+    }
 }

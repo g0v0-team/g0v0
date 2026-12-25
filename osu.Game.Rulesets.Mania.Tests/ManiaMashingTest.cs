@@ -1,11 +1,12 @@
-// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
-// See the LICENCE-OSU file in the repository root for full licence text.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh> & GooGuTeam. Licensed under the MIT Licence.
+// See the LICENCE & LICENCE-OSU file in the repository root for full licence text.
 
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using NUnit.Framework;
 using osu.Game.Beatmaps;
+using osu.Game.Online.API.Requests.Responses;
 using osu.Game.Rulesets.Mania.Beatmaps;
 using osu.Game.Rulesets.Mania.Difficulty;
 using osu.Game.Rulesets.Mania.Mods;
@@ -123,6 +124,38 @@ namespace osu.Game.Rulesets.Mania.Tests
             Assert.That(pp, Is.GreaterThan(0));
         }
 
+        [TestCase(0)]
+        [TestCase(8)]
+        public void TestPerformanceSurvivesDatabaseRoundTrip(double od)
+        {
+            var attributes = calculate(chords(), od);
+            var values = attributes.ToDatabaseAttributes().ToDictionary(v => v.attributeId, v => Convert.ToDouble(v.value));
+            var copy = new ManiaDifficultyAttributes();
+            copy.FromDatabaseAttributes(values, new APIBeatmap());
+
+            Assert.That(copy.TotalNotes, Is.EqualTo(attributes.TotalNotes));
+            Assert.That(copy.MashCurve, Is.EqualTo(attributes.MashCurve));
+            Assert.That(copy.ReferenceWindowRatio, Is.EqualTo(attributes.ReferenceWindowRatio));
+            Assert.That(copy.FlooredStarRating, Is.EqualTo(attributes.FlooredStarRating));
+            Assert.That(performance(score98(), attributes), Is.Positive);
+            Assert.That(performance(score98(), copy), Is.EqualTo(performance(score98(), attributes)).Within(1e-8));
+
+            if (attributes.ReferenceWindowRatio < 1)
+            {
+                values.Remove(values.Keys.Max());
+                copy.FromDatabaseAttributes(values, new APIBeatmap());
+                Assert.That(copy.TotalNotes, Is.Zero);
+                Assert.That(copy.MashCurve, Is.All.Zero);
+            }
+
+            // A reused attribute instance must not carry a previous map's length or mash curve.
+            var legacy = values.Where(pair => pair.Key < 2000).ToDictionary();
+            copy.FromDatabaseAttributes(legacy, new APIBeatmap());
+            Assert.That(copy.TotalNotes, Is.Zero);
+            Assert.That(copy.MashCurve, Is.All.Zero);
+            Assert.That(copy.ReferenceWindowRatio, Is.EqualTo(1));
+        }
+
         [Test]
         public void TestOverallDifficultyBelowNormalLimitRatedAsSet()
         {
@@ -138,6 +171,81 @@ namespace osu.Game.Rulesets.Mania.Tests
 
             Assert.That(atLow.StarRating, Is.LessThan(atZero.StarRating));
             Assert.That(atLow.ReferenceWindowRatio, Is.LessThan(atZero.ReferenceWindowRatio));
+        }
+
+        [Test]
+        public void TestExtendedLowOverallDifficultyMashOrder()
+        {
+            var notes = Enumerable.Range(0, 150).Select(i => (ManiaHitObject)new Note { StartTime = 1000 + i * 54, Column = i % 4 }).ToList();
+            var da = new ManiaModDifficultyAdjust { ExtendedLimits = { Value = true }, OverallDifficulty = { Value = -10 } };
+            var attributes = calculate(notes, -10, da);
+
+            double scorePP(int p, int g, int gd, int ok, int meh, int miss) => performance(new ScoreInfo
+            {
+                Ruleset = new ManiaRuleset().RulesetInfo,
+                Statistics = new Dictionary<HitResult, int>
+                {
+                    { HitResult.Perfect, p },
+                    { HitResult.Great, g },
+                    { HitResult.Good, gd },
+                    { HitResult.Ok, ok },
+                    { HitResult.Meh, meh },
+                    { HitResult.Miss, miss },
+                },
+            }, attributes);
+
+            // Exact Lean V07 counterexample at n=150, DA OD=-10 (149P+1Miss -> 149P+1Great).
+            double withMiss = scorePP(149, 0, 0, 0, 0, 1);
+            double withGreat = scorePP(149, 1, 0, 0, 0, 0);
+            Assert.That(withGreat, Is.GreaterThanOrEqualTo(withMiss));
+
+            double[] ladder =
+            {
+                scorePP(149, 0, 0, 0, 0, 1),
+                scorePP(149, 0, 0, 0, 1, 0),
+                scorePP(149, 0, 0, 1, 0, 0),
+                scorePP(149, 0, 1, 0, 0, 0),
+                scorePP(149, 1, 0, 0, 0, 0),
+                scorePP(150, 0, 0, 0, 0, 0),
+            };
+
+            for (int i = 1; i < ladder.Length; i++)
+                Assert.That(ladder[i], Is.GreaterThanOrEqualTo(ladder[i - 1]), $"step {i}");
+        }
+
+        [Test]
+        public void TestActiveFloorCutIsMonotone()
+        {
+            var attributes = calculate(splitHolds(), 0);
+            int total = (int)attributes.TotalNotes;
+            Assert.That(attributes.FlooredStarRating, Is.LessThan(attributes.StarRating));
+
+            double previous = -1;
+
+            for (int greats = 150; greats >= 0; greats--)
+            {
+                double pp = performance(new ScoreInfo
+                {
+                    Ruleset = new ManiaRuleset().RulesetInfo,
+                    Statistics = new Dictionary<HitResult, int>
+                    {
+                        { HitResult.Perfect, total - greats },
+                        { HitResult.Great, greats },
+                    },
+                }, attributes);
+
+                Assert.That(double.IsFinite(pp), Is.True);
+                Assert.That(pp, Is.GreaterThanOrEqualTo(previous), $"greats={greats}");
+                previous = pp;
+            }
+
+            // Active floor must never raise PP above the unfloored score.
+            var perfectOnly = new ScoreInfo
+            {
+                Ruleset = new ManiaRuleset().RulesetInfo,
+                Statistics = new Dictionary<HitResult, int> { { HitResult.Perfect, total } },
+            };
+            Assert.That(performance(perfectOnly, attributes), Is.LessThanOrEqualTo(performance(perfectOnly, withoutMashing(attributes))));
         }
 
         private static double ratioAt(double od)

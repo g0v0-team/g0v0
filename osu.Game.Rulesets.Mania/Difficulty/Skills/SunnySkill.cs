@@ -1,5 +1,5 @@
-// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
-// See the LICENCE-OSU file in the repository root for full licence text.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh> & GooGuTeam. Licensed under the MIT Licence.
+// See the LICENCE & LICENCE-OSU file in the repository root for full licence text.
 
 using System;
 using System.Collections.Generic;
@@ -36,7 +36,7 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Skills
         /// </summary>
         private const double mash_advantage_exponent = 5;
 
-        private const int mash_curve_points = 101;
+        private const int mash_curve_points = ManiaDifficultyAttributes.MASH_CURVE_POINTS;
 
         // referenceWindowRatio: the great window at the reference overall difficulty over the great window this beatmap is played at, at most 1.
         public SunnySkill(Mod[] mods, int totalColumns, int objectCount, double greatHitWindow, bool classic, double referenceWindowRatio = 1)
@@ -61,8 +61,8 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Skills
         {
             var obj = (ManiaDifficultyHitObject)current;
 
-            int head = (int)obj.StartTime;
-            int? tail = obj.EndTime == obj.StartTime ? null : Math.Max(head, (int)obj.EndTime);
+            double head = obj.StartTime;
+            double? tail = obj.EndTime == obj.StartTime ? null : Math.Max(head, obj.EndTime);
 
             var note = new TimedNote(obj.Column, head, tail);
 
@@ -123,7 +123,7 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Skills
         /// </remarks>
         private double[] computeMashCurve()
         {
-            var curve = new double[mash_curve_points];
+            double[] curve = new double[mash_curve_points];
             double referenceWindow = greatHitWindow * referenceWindowRatio;
             double extra = greatHitWindow - referenceWindow;
 
@@ -159,9 +159,14 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Skills
 
             for (int q = 0; q < mash_curve_points; q++)
             {
-                int upTo = (int)Math.Round(q / (double)(mash_curve_points - 1) * advantages.Count);
-                while (taken < upTo) sum += advantages[taken++];
-                curve[q] = sum / advantages.Count;
+                double exact = q / (double)(mash_curve_points - 1) * advantages.Count;
+                int whole = Math.Min(advantages.Count, (int)Math.Floor(exact));
+                while (taken < whole)
+                    sum += advantages[taken++];
+
+                double fraction = exact - whole;
+                double partial = whole < advantages.Count ? advantages[whole] * fraction : 0;
+                curve[q] = (sum + partial) / advantages.Count;
             }
 
             return curve;
@@ -213,15 +218,18 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Skills
         private (List<Note> notes, List<List<Note>> byColumn) copyFromOneSecond()
         {
             const int lead_in = 1000;
-            int first = int.MaxValue;
+            double first = double.PositiveInfinity;
 
             foreach (var note in noteSeq)
                 first = Math.Min(first, note.Head);
 
-            first -= lead_in;
-
             // The calculator marks a note without a tail by -1, which every tail is above once moved.
-            Note copy(TimedNote note) => new Note(note.Column, note.Head - first, note.Tail is int tail ? tail - first : -1);
+            Note copy(TimedNote note)
+            {
+                int head = lead_in + (int)(note.Head - first + 1e-9);
+                int tail = note.Tail is double end ? Math.Max(head, lead_in + (int)(end - first + 1e-9)) : -1;
+                return new Note(note.Column, head, tail);
+            }
 
             var notes = new List<Note>(noteSeq.Count);
             var byColumn = new List<List<Note>>(totalColumns);
@@ -248,6 +256,6 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Skills
         /// <summary>
         /// A note as played: column, head and, for a hold note, tail, in milliseconds.
         /// </summary>
-        private readonly record struct TimedNote(int Column, int Head, int? Tail);
+        private readonly record struct TimedNote(int Column, double Head, double? Tail);
     }
 }

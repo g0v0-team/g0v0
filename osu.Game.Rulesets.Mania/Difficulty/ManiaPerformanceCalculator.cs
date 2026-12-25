@@ -1,5 +1,5 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
-// See the LICENCE-OSU file in the repository root for full licence text.
+﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh> & GooGuTeam. Licensed under the MIT Licence.
+// See the LICENCE & LICENCE-OSU file in the repository root for full licence text.
 
 using System;
 using System.Collections.Generic;
@@ -152,7 +152,7 @@ namespace osu.Game.Rulesets.Mania.Difficulty
             double ratio = Math.Pow(Math.Max(attributes.FlooredStarRating - 0.15, 0.05) / Math.Max(attributes.StarRating - 0.15, 0.05), 2.2);
             double target = (1 - weight * (1 - ratio)) * accuracyPart(accuracy, attributes.AccScalar);
 
-            double lo = 0.8, hi = accuracy;
+            double lo = 0.8, hi = 1.0;
 
             for (int i = 0; i < 60; i++)
             {
@@ -164,7 +164,7 @@ namespace osu.Game.Rulesets.Mania.Difficulty
                     lo = mid;
             }
 
-            return lo;
+            return Math.Min(accuracy, lo);
         }
 
         private static double windowRatio(double referenceOd, double od)
