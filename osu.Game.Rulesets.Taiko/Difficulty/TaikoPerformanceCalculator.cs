@@ -1,5 +1,5 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
-// See the LICENCE-OSU file in the repository root for full licence text.
+﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh> & GooGuTeam. Licensed under the MIT Licence.
+// See the LICENCE & LICENCE-OSU file in the repository root for full licence text.
 
 using System;
 using System.Collections.Generic;
@@ -94,7 +94,7 @@ namespace osu.Game.Rulesets.Taiko.Difficulty
             double rhythmMaximumUnstableRate = computeDeviationUpperBound(0.8) * 10;
 
             // The fraction of star rating made up by rhythm difficulty, normalised to represent rhythm's perceived contribution to star rating.
-            double rhythmFactor = DiffUtils.ReverseLerp(attributes.RhythmDifficulty / attributes.StarRating, 0.15, 0.4);
+            double rhythmFactor = attributes.StarRating > 0 ? DiffUtils.ReverseLerp(attributes.RhythmDifficulty / attributes.StarRating, 0.15, 0.4) : 0;
 
             // A penalty removing improperly played rhythm difficulty from star rating based on estimated unstable rate.
             double rhythmPenalty = 1 - DiffUtils.Logistic(
@@ -136,12 +136,14 @@ namespace osu.Game.Rulesets.Taiko.Difficulty
                 difficultyValue *= 1 + hiddenBonus;
             }
 
+            double monoStaminaFactor = Math.Clamp(attributes.MonoStaminaFactor, 0, 1);
+
             if (mods.Any(m => m is ModFlashlight<TaikoHitObject>))
-                difficultyValue *= Math.Max(1, 1.050 - Math.Min(attributes.MonoStaminaFactor / 50, 1) * lengthBonus);
+                difficultyValue *= Math.Max(1, 1.050 - Math.Min(monoStaminaFactor / 50, 1) * lengthBonus);
 
             // Scale accuracy more harshly on nearly-completely mono (single coloured) speed maps.
-            double monoAccScalingExponent = 2 + attributes.MonoStaminaFactor;
-            double monoAccScalingShift = 500 - 100 * (attributes.MonoStaminaFactor * 3);
+            double monoAccScalingExponent = 2 + monoStaminaFactor;
+            double monoAccScalingShift = 500 - 100 * (monoStaminaFactor * 3);
 
             return difficultyValue * DiffUtils.Pow(DiffUtils.Erf(monoAccScalingShift / (DiffUtils.SQRT2 * estimatedUnstableRate.Value)), monoAccScalingExponent);
         }

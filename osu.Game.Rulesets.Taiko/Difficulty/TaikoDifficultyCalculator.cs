@@ -1,5 +1,5 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
-// See the LICENCE-OSU file in the repository root for full licence text.
+﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh> & GooGuTeam. Licensed under the MIT Licence.
+// See the LICENCE & LICENCE-OSU file in the repository root for full licence text.
 
 using System;
 using System.Collections.Generic;
@@ -33,7 +33,7 @@ namespace osu.Game.Rulesets.Taiko.Difficulty
         private bool isRelax;
         private bool isConvert;
 
-        public override int Version => 20261216;
+        public override int Version => 20261220;
 
         public TaikoDifficultyCalculator(IRulesetInfo ruleset, IWorkingBeatmap beatmap)
             : base(ruleset, beatmap)
@@ -122,7 +122,7 @@ namespace osu.Game.Rulesets.Taiko.Difficulty
             double colourSkill = colour.DifficultyValue() * colour_skill_multiplier;
             double staminaSkill = staminaDifficultyValue * stamina_skill_multiplier;
             double monoStaminaSkill = singleColourStamina.DifficultyValue() * stamina_skill_multiplier;
-            double monoStaminaFactor = staminaSkill == 0 ? 1 : DiffUtils.Pow(monoStaminaSkill / staminaSkill, 5);
+            double monoStaminaFactor = staminaSkill > 0 ? DiffUtils.Pow(Math.Clamp(monoStaminaSkill / staminaSkill, 0, 1), 5) : 1;
 
             double staminaDifficultStrains = stamina.CountTopWeightedStrains(staminaDifficultyValue);
 
@@ -135,7 +135,9 @@ namespace osu.Game.Rulesets.Taiko.Difficulty
             double starRating = rescale(combinedRating * 1.4);
 
             // Calculate proportional contribution of each skill to the combinedRating.
-            double skillRating = starRating / (rhythmSkill + readingSkill + colourSkill + staminaSkill);
+            // A prefix shorter than three objects has no transitions to rate.
+            double totalSkill = rhythmSkill + readingSkill + colourSkill + staminaSkill;
+            double skillRating = totalSkill > 0 ? starRating / totalSkill : 0;
 
             double rhythmDifficulty = rhythmSkill * skillRating;
             double readingDifficulty = readingSkill * skillRating;

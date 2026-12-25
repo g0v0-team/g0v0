@@ -1,5 +1,5 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
-// See the LICENCE-OSU file in the repository root for full licence text.
+﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh> & GooGuTeam. Licensed under the MIT Licence.
+// See the LICENCE & LICENCE-OSU file in the repository root for full licence text.
 
 using NUnit.Framework;
 using osu.Game.Beatmaps;
@@ -36,6 +36,22 @@ namespace osu.Game.Rulesets.Catch.Tests
 
             var shifted = CreateDifficultyCalculator(beatmap).Calculate();
             Assert.That(shifted.StarRating, Is.EqualTo(expected.StarRating).Within(CHECK_PRECISION));
+        }
+
+        [Test]
+        public void TestCatchLegacyScoreSimulatorReuseIsPure()
+        {
+            var map = GetBeatmap("diffcalc-test");
+            var playable = map.GetPlayableBeatmap(new CatchRuleset().RulesetInfo);
+            var simulator = new CatchLegacyScoreSimulator();
+
+            var first = simulator.Simulate(map, playable);
+            var second = simulator.Simulate(map, playable);
+
+            Assert.That(second.MaxCombo, Is.EqualTo(first.MaxCombo));
+            Assert.That(second.BonusScore, Is.EqualTo(first.BonusScore));
+            Assert.That(second.ComboScore, Is.EqualTo(first.ComboScore));
+            Assert.That(second.AccuracyScore, Is.EqualTo(first.AccuracyScore));
         }
 
         protected override DifficultyCalculator CreateDifficultyCalculator(IWorkingBeatmap beatmap) => new CatchDifficultyCalculator(new CatchRuleset().RulesetInfo, beatmap);
