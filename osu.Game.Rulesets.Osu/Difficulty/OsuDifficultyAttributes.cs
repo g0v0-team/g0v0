@@ -112,6 +112,18 @@ namespace osu.Game.Rulesets.Osu.Difficulty
         [JsonProperty("spinner_count")]
         public int SpinnerCount { get; set; }
 
+        /// <summary>
+        /// Spinners which award a great without any input under the active scoring rules.
+        /// </summary>
+        [JsonProperty("auto_spinner_count")]
+        public int AutoSpinnerCount { get; set; }
+
+        /// <summary>
+        /// Weighted number of manual aim transitions. Absent on older cached difficulties.
+        /// </summary>
+        [JsonProperty("aim_movement_count", NullValueHandling = NullValueHandling.Ignore)]
+        public double? AimMovementCount { get; set; }
+
         private double[]? relaxMotionCurve;
 
         /// <summary>
@@ -156,6 +168,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty
             set
             {
                 PendingThinnedDifficulty = null;
+                PendingThinnedCounts = null;
                 thinnedDifficulty = value;
             }
         }
@@ -165,7 +178,21 @@ namespace osu.Game.Rulesets.Osu.Difficulty
         /// </summary>
         internal Lazy<OsuDifficultyAttributes>[]? PendingThinnedDifficulty { private get; set; }
 
+        /// <summary>
+        /// The kept circle-and-slider counts matching <see cref="PendingThinnedDifficulty"/>, in increasing order.
+        /// </summary>
+        internal int[]? PendingThinnedCounts { private get; set; }
+
         internal int ThinnedDifficultyCount => PendingThinnedDifficulty?.Length ?? thinnedDifficulty?.Length ?? 0;
+
+        internal int GetThinnedKeptCount(int index)
+        {
+            if (PendingThinnedCounts != null && index < PendingThinnedCounts.Length)
+                return PendingThinnedCounts[index];
+
+            var thinned = GetThinnedDifficulty(index);
+            return thinned.HitCircleCount + thinned.SliderCount;
+        }
 
         internal OsuDifficultyAttributes GetThinnedDifficulty(int index) => PendingThinnedDifficulty?[index].Value ?? thinnedDifficulty![index];
 
@@ -176,6 +203,9 @@ namespace osu.Game.Rulesets.Osu.Difficulty
 
         // The motion curve takes up to 2 * RelaxRoute.MAX_POINTS + RelaxRoute.TIMING_SIZE IDs from 2051, ending at 2098.
         private const int attrib_id_relax_touch_motion = 2100;
+
+        private const int attrib_id_auto_spinner_count = 2101;
+        private const int attrib_id_aim_movement_count = 2102;
 
         // Each thinned difficulty takes a block of IDs from here.
         private const int attrib_id_thinned_start = 3000;
@@ -197,6 +227,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty
         private const int thinned_speed_top_weighted_slider_factor = 13;
         private const int thinned_reading_difficult_note_count = 14;
         private const int thinned_star_rating = 15;
+        private const int thinned_aim_movement_count = 16;
 
         public override IEnumerable<(int attributeId, object value)> ToDatabaseAttributes()
         {
@@ -223,6 +254,11 @@ namespace osu.Game.Rulesets.Osu.Difficulty
             yield return (ATTRIB_ID_LEGACY_SCORE_BASE_MULTIPLIER, LegacyScoreBaseMultiplier);
             yield return (ATTRIB_ID_MAXIMUM_LEGACY_COMBO_SCORE, MaximumLegacyComboScore);
             yield return (ATTRIB_ID_READING_DIFFICULT_NOTE_COUNT, ReadingDifficultNoteCount);
+
+            yield return (attrib_id_auto_spinner_count, AutoSpinnerCount);
+
+            if (AimMovementCount is double aimMovement)
+                yield return (attrib_id_aim_movement_count, aimMovement);
 
             if (RelaxMovementCount is double movementCount)
                 yield return (attrib_id_relax_movement_count, movementCount);
@@ -263,6 +299,10 @@ namespace osu.Game.Rulesets.Osu.Difficulty
                     yield return (id + thinned_aim_top_weighted_slider_factor, t.AimTopWeightedSliderFactor);
                     yield return (id + thinned_speed_top_weighted_slider_factor, t.SpeedTopWeightedSliderFactor);
                     yield return (id + thinned_reading_difficult_note_count, t.ReadingDifficultNoteCount);
+
+                    if (t.AimMovementCount is double movement)
+                        yield return (id + thinned_aim_movement_count, movement);
+
                     yield return (id + thinned_star_rating, t.StarRating);
                 }
             }
@@ -271,7 +311,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty
         private OsuDifficultyAttributes? thinnedFromDatabase(IReadOnlyDictionary<int, double> values, int index)
         {
             int id = attrib_id_thinned_start + index * attrib_id_thinned_block;
-            var required = new[]
+            int[] required = new[]
             {
                 thinned_circles, thinned_sliders, thinned_max_combo, thinned_aim, thinned_speed, thinned_reading, thinned_slider_factor,
                 thinned_aim_difficult_strain_count, thinned_speed_difficult_strain_count, thinned_speed_note_count, thinned_aim_difficult_slider_count,
@@ -286,6 +326,8 @@ namespace osu.Game.Rulesets.Osu.Difficulty
                 Mods = Mods,
                 HitCircleCount = (int)values[id + thinned_circles],
                 SliderCount = (int)values[id + thinned_sliders],
+                AutoSpinnerCount = AutoSpinnerCount,
+                AimMovementCount = values.TryGetValue(id + thinned_aim_movement_count, out double movement) ? movement : null,
                 SpinnerCount = SpinnerCount,
                 MaxCombo = (int)values[id + thinned_max_combo],
                 AimDifficulty = values[id + thinned_aim],
@@ -313,8 +355,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty
             ReadingDifficulty = values[ATTRIB_ID_READING];
             StarRating = values[ATTRIB_ID_DIFFICULTY];
 
-            if (values.TryGetValue(ATTRIB_ID_FLASHLIGHT, out double flashlightDifficulty))
-                FlashlightDifficulty = flashlightDifficulty;
+            FlashlightDifficulty = values.TryGetValue(ATTRIB_ID_FLASHLIGHT, out double flashlightDifficulty) ? flashlightDifficulty : null;
 
             SliderFactor = values[ATTRIB_ID_SLIDER_FACTOR];
             AimDifficultStrainCount = values[ATTRIB_ID_AIM_DIFFICULT_STRAIN_COUNT];
@@ -328,6 +369,8 @@ namespace osu.Game.Rulesets.Osu.Difficulty
             MaximumLegacyComboScore = values[ATTRIB_ID_MAXIMUM_LEGACY_COMBO_SCORE];
             ReadingDifficultNoteCount = values[ATTRIB_ID_READING_DIFFICULT_NOTE_COUNT];
 
+            AutoSpinnerCount = (int)values.GetValueOrDefault(attrib_id_auto_spinner_count);
+            AimMovementCount = values.TryGetValue(attrib_id_aim_movement_count, out double movement) ? movement : null;
             RelaxMotionCurve = null;
             RelaxMovementCount = values.TryGetValue(attrib_id_relax_movement_count, out double relaxMovementCount) ? relaxMovementCount : null;
             RelaxTouchMotion = values.TryGetValue(attrib_id_relax_touch_motion, out double relaxTouchMotion) ? relaxTouchMotion : null;

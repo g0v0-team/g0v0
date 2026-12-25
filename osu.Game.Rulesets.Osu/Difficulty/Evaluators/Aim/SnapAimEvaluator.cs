@@ -42,17 +42,17 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators.Aim
             const int diameter = OsuDifficultyHitObject.NORMALISED_DIAMETER;
 
             // Calculate the velocity to the current hitobject, which starts with a base distance / time assuming the last object is a hitcircle.
-            double currDistance = withSliderTravelDistance ? osuCurrObj.LazyJumpDistance : osuCurrObj.JumpDistance;
+            double currDistance = withSliderTravelDistance ? osuCurrObj.AimJumpDistance : osuCurrObj.JumpDistance;
             double currVelocity = currDistance / osuCurrObj.AdjustedDeltaTime;
 
             // But if the last object is a slider, then we extend the travel velocity through the slider into the current object.
             if (osuLastObj.BaseObject is Slider && withSliderTravelDistance)
             {
-                double sliderDistance = osuLastObj.LazyTravelDistance + osuCurrObj.LazyJumpDistance;
+                double sliderDistance = osuLastObj.AimLazyTravelDistance + osuCurrObj.AimJumpDistance;
                 currVelocity = Math.Max(currVelocity, sliderDistance / osuCurrObj.AdjustedDeltaTime);
             }
 
-            double prevDistance = withSliderTravelDistance ? osuLastObj.LazyJumpDistance : osuLastObj.JumpDistance;
+            double prevDistance = withSliderTravelDistance ? osuLastObj.AimJumpDistance : osuLastObj.JumpDistance;
             double prevVelocity = prevDistance / osuLastObj.AdjustedDeltaTime;
 
             double snapDifficulty = currVelocity; // Start difficulty with regular velocity.
@@ -92,7 +92,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators.Aim
 
                 if (osuLastObj.BaseObject is Slider && withSliderTravelDistance)
                 {
-                    double sliderDistance = osuLastObj.LazyTravelDistance + osuCurrObj.LazyJumpDistance;
+                    double sliderDistance = osuLastObj.AimLazyTravelDistance + osuCurrObj.AimJumpDistance;
                     wideAngleCurrVelocity = Math.Max(wideAngleCurrVelocity, sliderDistance / DiffUtils.Pow(osuCurrObj.AdjustedDeltaTime, wide_angle_time_scale));
                 }
 
@@ -133,14 +133,10 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators.Aim
                 }
             }
 
-            if (Math.Max(prevVelocity, currVelocity) != 0)
+            // Compare head velocities after removing slider travel. Both can be zero.
+            currVelocity = currDistance / osuCurrObj.AdjustedDeltaTime;
+            if (Math.Max(prevVelocity, currVelocity) > 0)
             {
-                if (withSliderTravelDistance)
-                {
-                    // We want to use just the object jump without slider velocity when awarding differences
-                    currVelocity = currDistance / osuCurrObj.AdjustedDeltaTime;
-                }
-
                 // Scale with ratio of difference compared to 0.5 * max dist.
                 double distRatio = DiffUtils.Smoothstep(Math.Abs(prevVelocity - currVelocity) / Math.Max(prevVelocity, currVelocity), 0, 1);
 
@@ -158,7 +154,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators.Aim
             // Reward sliders based on velocity.
             if (osuCurrObj.BaseObject is Slider && withSliderTravelDistance)
             {
-                double sliderBonus = osuCurrObj.TravelDistance / osuCurrObj.TravelTime;
+                double sliderBonus = osuCurrObj.AimTravelDistance / osuCurrObj.TravelTime;
                 snapDifficulty += (sliderBonus < 1 ? sliderBonus : DiffUtils.Pow(sliderBonus, 0.75)) * slider_multiplier;
             }
 
@@ -208,7 +204,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators.Aim
 
             double vectorRepetition = DiffUtils.Pow(0.5 / Math.Max(0.5, constantAngleCount), 2);
 
-            double stackFactor = DiffUtils.Smootherstep(current.LazyJumpDistance, 0, OsuDifficultyHitObject.NORMALISED_DIAMETER);
+            double stackFactor = DiffUtils.Smootherstep(current.AimJumpDistance, 0, OsuDifficultyHitObject.NORMALISED_DIAMETER);
 
             double angleDifferenceAdjusted = Math.Cos(2 * Math.Min(double.DegreesToRadians(45), OsuDifficultyHitObject.AngleDifference(current, previous) * stackFactor));
 

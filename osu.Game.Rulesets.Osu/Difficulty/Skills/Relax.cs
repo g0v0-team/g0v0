@@ -32,7 +32,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
         /// <summary>
         /// The number of transitions requiring cursor movement, each weighted by how much it requires.
         /// </summary>
-        internal double MovementCount => movementCount;
+        double IAimSkill.MovementCount => movementCount;
 
         public Relax(Mod[] mods, bool includeSliders)
             : base(mods)
@@ -71,8 +71,8 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
 
             double difficulty = RelaxAimEvaluator.EvaluateDifficultyOf(osuCurrent, IncludeSliders);
             double jumpMovement = osuCurrent.RelaxMovementFactor(IncludeSliders);
-            movementCount += osuCurrent.RelaxOverlapFlow.HasValue
-                ? jumpMovement + (Math.Min(1, difficulty) - jumpMovement) * osuCurrent.RelaxOverlapFlowWeight
+            movementCount += osuCurrent.OverlapFlow.HasValue
+                ? jumpMovement + (Math.Min(1, difficulty) - jumpMovement) * osuCurrent.OverlapFlowWeight
                 : jumpMovement;
             currentStrain *= strainDecay(osuCurrent.DeltaTime);
             currentStrain += difficulty * skill_multiplier;

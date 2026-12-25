@@ -69,6 +69,8 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
 
             if (Mods.Any(m => m is OsuModRelax))
                 difficulty *= 0.7 * ((OsuDifficultyHitObject)current).RelaxMovementFactor();
+            else
+                difficulty *= ((OsuDifficultyHitObject)current).AimMovementFactor(true);
 
             if (Mods.Any(m => m is OsuModAutopilot))
                 difficulty *= 0.4;
@@ -78,15 +80,19 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
             return difficulty;
         }
 
-        public override double DifficultyValue()
+        public override double DifficultyValue() => DifficultyValue(totalObjects);
+
+        internal double DifficultyValue(double movementCount)
         {
             // The sum of section peaks averaged over every alignment of the sections, so that it
             // does not depend on where the map's objects fall against absolute time.
             double sum = AverageSum();
 
             // Account for shorter maps having a higher ratio of 0 combo/100 combo flashlight radius.
-            sum *= 0.7 + 0.1 * Math.Min(1.0, totalObjects / 200.0) +
-                   (totalObjects > 200 ? 0.2 * Math.Min(1.0, (totalObjects - 200) / 200.0) : 0.0);
+            // Staying on one stack does not require memorising additional positions.
+            double targets = Math.Min(totalObjects, 1 + movementCount);
+            sum *= 0.7 + 0.1 * Math.Min(1.0, targets / 200.0) +
+                   (targets > 200 ? 0.2 * Math.Min(1.0, (targets - 200) / 200.0) : 0.0);
 
             return sum;
         }

@@ -30,6 +30,12 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
             IncludeSliders = includeSliders;
         }
 
+        private double movementCount;
+
+        double IAimSkill.MovementCount => movementCount;
+
+        double IAimSkill.CountTopWeightedStrains(double difficultyValue) => Math.Min(movementCount, CountTopWeightedStrains(difficultyValue));
+
         private double currentStrain;
 
         private readonly List<double> sliderStrains = new List<double>();
@@ -65,13 +71,26 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
             const double skill_multiplier_flow = 242.0;
 
             double snapDifficulty = SnapAimEvaluator.EvaluateDifficultyOf(current, IncludeSliders) * skill_multiplier_snap;
-            double agilityDifficulty = AgilityEvaluator.EvaluateDifficultyOf(current) * skill_multiplier_agility;
+            double agilityDifficulty = AgilityEvaluator.EvaluateDifficultyOf(current, IncludeSliders) * skill_multiplier_agility;
             double flowDifficulty = FlowAimEvaluator.EvaluateDifficultyOf(current, IncludeSliders) * skill_multiplier_flow;
 
             double totalDifficulty = calculateTotalValue(snapDifficulty, agilityDifficulty, flowDifficulty, ((OsuDifficultyHitObject)current).TouchDirectFactor);
 
-            if (Mods.Any(m => m is OsuModRelax))
-                totalDifficulty *= ((OsuDifficultyHitObject)current).RelaxMovementFactor(IncludeSliders);
+            var hit = (OsuDifficultyHitObject)current;
+            double movement = Mods.Any(m => m is OsuModRelax) ? hit.RelaxMovementFactor(IncludeSliders) : hit.AimMovementFactor(IncludeSliders);
+            double jump = totalDifficulty * movement;
+            double distance = IncludeSliders ? Math.Max(hit.AimJumpDistance, hit.AimTravelDistance) : hit.JumpDistance;
+            double lengthWeight = movement * DiffUtils.Smootherstep(distance, 0, OsuDifficultyHitObject.NORMALISED_RADIUS / 2.0);
+
+            if (hit.OverlapFlow is double flow)
+            {
+                double tracking = flow * skill_multiplier_flow;
+                jump = hit.ApplyOverlapFlow(jump, totalDifficulty, tracking);
+                lengthWeight = hit.ApplyOverlapFlow(lengthWeight, 1, flow);
+            }
+
+            movementCount += lengthWeight;
+            totalDifficulty = jump;
 
             if (Mods.Any(m => m is OsuModMagnetised))
             {

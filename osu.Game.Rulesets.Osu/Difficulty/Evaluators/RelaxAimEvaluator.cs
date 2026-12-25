@@ -27,7 +27,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators
             // Compare following the moving intersection with jumping directly
             // between centres. The latter must use the original circle size.
             double movement = current.RelaxMovementFactor(withSliderTravelDistance);
-            double trackingMovement = current.RelaxOverlapFlow.HasValue
+            double trackingMovement = current.OverlapFlow.HasValue
                 ? DiffUtils.Smootherstep(current.RelaxGap, 0, OsuDifficultyHitObject.MIN_DELTA_TIME)
                 : 0;
             if (movement == 0 && trackingMovement == 0)
@@ -49,8 +49,8 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators
             // can be tracked without moving add any travel.
             if (withSliderTravelDistance && last.RelaxFollowsSlider)
             {
-                double travelVelocity = last.TravelDistance / last.TravelTime;
-                double movementVelocity = current.MinimumJumpDistance / current.RelaxMinimumJumpTime;
+                double travelVelocity = last.RelaxTravelDistance / last.TravelTime;
+                double movementVelocity = current.RelaxMinimumJumpDistance / current.RelaxMinimumJumpTime;
                 currVelocity = Math.Max(currVelocity, movementVelocity + travelVelocity);
             }
 
@@ -59,8 +59,8 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators
 
             if (withSliderTravelDistance && lastLast.RelaxFollowsSlider)
             {
-                double travelVelocity = lastLast.TravelDistance / lastLast.TravelTime;
-                double movementVelocity = last.MinimumJumpDistance / last.RelaxMinimumJumpTime;
+                double travelVelocity = lastLast.RelaxTravelDistance / lastLast.TravelTime;
+                double movementVelocity = last.RelaxMinimumJumpDistance / last.RelaxMinimumJumpTime;
                 prevVelocity = Math.Max(prevVelocity, movementVelocity + travelVelocity);
             }
 
@@ -82,6 +82,9 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators
                 && last.HasAnglePoints)
             {
                 double angleBonus = Math.Min(currVelocity, prevVelocity) * OsuDifficultyHitObject.AngleRhythmWeight(current.RelaxDeltaTime, last.RelaxDeltaTime);
+                // The slider velocity is already paid above. Reversing along a slider at
+                // a stationary head is not an additional angle between two jumps.
+                angleBonus *= current.AngleCertainty * DiffUtils.Smootherstep(Math.Min(current.JumpDistance, last.JumpDistance), 0, radius);
 
                 wideAngleBonus = calcWideAngleBonus(currAngle);
                 acuteAngleBonus = calcAcuteAngleBonus(currAngle);
@@ -138,7 +141,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators
             }
 
             if (last.RelaxFollowsSlider)
-                sliderBonus = last.TravelDistance / last.TravelTime;
+                sliderBonus = last.RelaxTravelDistance / last.TravelTime;
 
             aimStrain += wiggleBonus * wiggle_multiplier;
 
@@ -149,17 +152,10 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators
                 aimStrain += sliderBonus * slider_multiplier;
 
             double jump = aimStrain * movement;
-            if (current.RelaxOverlapFlow is not double flow)
+            if (current.OverlapFlow is not double flow)
                 return jump;
 
-            // Tracking pays for the drift. Blend back to full jumps as the
-            // unavoidable gap between the two tracks grows.
-            double trackedJump = aimStrain * trackingMovement;
-            double tracking = Math.Min(trackedJump, flow);
-            double followed = tracking + (trackedJump - tracking) * current.RelaxSeparationFactor;
-
-            // And as the drift itself grows to the size of a circle.
-            return jump + (followed - jump) * current.RelaxOverlapFlowWeight;
+            return current.ApplyOverlapFlow(jump, aimStrain * trackingMovement, flow);
         }
 
         private static double calcWideAngleBonus(double angle) => DiffUtils.Smoothstep(angle, double.DegreesToRadians(40), double.DegreesToRadians(140));

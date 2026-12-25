@@ -1,5 +1,5 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
-// See the LICENCE-OSU file in the repository root for full licence text.
+﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh> & GooGuTeam. Licensed under the MIT Licence.
+// See the LICENCE & LICENCE-OSU file in the repository root for full licence text.
 
 using System;
 using osu.Game.Rulesets.Difficulty.Preprocessing;
@@ -14,7 +14,9 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators.Aim
         /// <summary>
         /// Evaluates the difficulty of fast aiming
         /// </summary>
-        public static double EvaluateDifficultyOf(DifficultyHitObject current)
+        public static double EvaluateDifficultyOf(DifficultyHitObject current) => EvaluateDifficultyOf(current, true);
+
+        internal static double EvaluateDifficultyOf(DifficultyHitObject current, bool includeSliders)
         {
             if (current.BaseObject is Spinner)
                 return 0;
@@ -24,8 +26,9 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators.Aim
             var osuCurrObj = (OsuDifficultyHitObject)current;
             var osuPrevObj = current.Index > 0 ? (OsuDifficultyHitObject)current.Previous() : null;
 
-            double travelDistance = osuPrevObj?.LazyTravelDistance ?? 0;
-            double distance = travelDistance + osuCurrObj.LazyJumpDistance;
+            double distance = includeSliders
+                ? (osuPrevObj?.AimLazyTravelDistance ?? 0) + osuCurrObj.AimJumpDistance
+                : osuCurrObj.JumpDistance;
 
             double distanceScaled = Math.Min(distance, distance_cap) / distance_cap;
 

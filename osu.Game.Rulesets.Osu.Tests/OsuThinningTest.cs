@@ -311,7 +311,7 @@ namespace osu.Game.Rulesets.Osu.Tests
             copy.FromDatabaseAttributes(incomplete, onlineInfo);
             Assert.That(copy.ThinnedDifficulty, Is.Null);
 
-            var json = Newtonsoft.Json.JsonConvert.SerializeObject(attributes);
+            string json = Newtonsoft.Json.JsonConvert.SerializeObject(attributes);
             var fromJson = Newtonsoft.Json.JsonConvert.DeserializeObject<OsuDifficultyAttributes>(json)!;
             Assert.That(rate(beatmap, fromJson, 37, true, new OsuModHidden()).Total, Is.EqualTo(rate(beatmap, attributes, 37, true, new OsuModHidden()).Total).Within(1e-9));
         }
@@ -325,6 +325,59 @@ namespace osu.Game.Rulesets.Osu.Tests
 
             Assert.That(halfway.ThinnedDifficulty!.Last().HitCircleCount, Is.LessThan(halfway.HitCircleCount));
             Assert.That(halfway.ThinnedDifficulty!.Last().HitCircleCount, Is.EqualTo((int)Math.Round(0.8 * halfway.HitCircleCount)));
+        }
+
+        [Test]
+        public void TestLowMissScoreDoesNotForcePendingThinnedDifficulties()
+        {
+            var beatmap = jumps(4, count: 100);
+            var realAttributes = calculate(beatmap);
+            var realThinned = realAttributes.ThinnedDifficulty!;
+            int[] counts = OsuThinning.KeptCounts(100);
+
+            int[] evalCounts = new int[realThinned.Length];
+
+            OsuDifficultyAttributes makeCountingAttrs()
+            {
+                Array.Clear(evalCounts);
+                return new OsuDifficultyAttributes
+                {
+                    StarRating = realAttributes.StarRating,
+                    AimDifficulty = realAttributes.AimDifficulty,
+                    SpeedDifficulty = realAttributes.SpeedDifficulty,
+                    ReadingDifficulty = realAttributes.ReadingDifficulty,
+                    SliderFactor = realAttributes.SliderFactor,
+                    AimDifficultStrainCount = realAttributes.AimDifficultStrainCount,
+                    SpeedDifficultStrainCount = realAttributes.SpeedDifficultStrainCount,
+                    SpeedNoteCount = realAttributes.SpeedNoteCount,
+                    ReadingDifficultNoteCount = realAttributes.ReadingDifficultNoteCount,
+                    HitCircleCount = realAttributes.HitCircleCount,
+                    SliderCount = realAttributes.SliderCount,
+                    SpinnerCount = realAttributes.SpinnerCount,
+                    MaxCombo = realAttributes.MaxCombo,
+                    PendingThinnedCounts = counts,
+                    PendingThinnedDifficulty = realThinned.Select((t, i) => new Lazy<OsuDifficultyAttributes>(() =>
+                    {
+                        evalCounts[i]++;
+                        return t;
+                    })).ToArray(),
+                };
+            }
+
+            // 1 miss => keep = 99 > 80: must not force any pending thinned difficulty.
+            var oneMiss = makeCountingAttrs();
+            rate(beatmap, oneMiss, 1, false);
+            Assert.That(evalCounts.Sum(), Is.Zero);
+
+            // 20 misses => keep = 80 (exact last endpoint): must evaluate only the last entry.
+            var twentyMiss = makeCountingAttrs();
+            rate(beatmap, twentyMiss, 20, false);
+            Assert.That(evalCounts[^1], Is.EqualTo(1));
+            Assert.That(evalCounts.Take(evalCounts.Length - 1).Sum(), Is.Zero);
+
+            // Cached/deserialized attributes without PendingThinnedCounts still produce identical results.
+            var cached = realAttributes;
+            Assert.That(rate(beatmap, cached, 20, false).Total, Is.EqualTo(rate(beatmap, twentyMiss, 20, false).Total));
         }
 
         private static OsuDifficultyAttributes calculate(IWorkingBeatmap beatmap, params Mod[] mods)

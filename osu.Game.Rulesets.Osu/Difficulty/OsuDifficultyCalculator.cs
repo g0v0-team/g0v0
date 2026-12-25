@@ -22,7 +22,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty
 {
     public class OsuDifficultyCalculator : DifficultyCalculator
     {
-        public override int Version => 20261219;
+        public override int Version => 20261220;
 
         public OsuDifficultyCalculator(IRulesetInfo ruleset, IWorkingBeatmap beatmap)
             : base(ruleset, beatmap)
@@ -76,7 +76,10 @@ namespace osu.Game.Rulesets.Osu.Difficulty
                 int[] keep = OsuThinning.KeptCounts(attributes.HitCircleCount + attributes.SliderCount);
 
                 if (keep.Length > 0)
+                {
+                    attributes.PendingThinnedCounts = keep;
                     attributes.PendingThinnedDifficulty = keep.Select(k => new Lazy<OsuDifficultyAttributes>(() => calculateThinned(beatmap, objects.Take(length), mods, k))).ToArray();
+                }
             }
 
             return attributes;
@@ -161,7 +164,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty
             double? flashlightRating = null;
 
             if (flashlight is not null)
-                flashlightRating = calculateDifficultyRating(flashlight.DifficultyValue());
+                flashlightRating = calculateDifficultyRating(flashlight.DifficultyValue(aim.MovementCount));
 
             // Thinned difficulties rate scores with no legacy total score, so they skip the legacy score simulation.
             double sliderNestedScorePerObject = includeLegacyScore ? LegacyScoreUtils.CalculateNestedScorePerObject(beatmap, totalHits) : 0;
@@ -202,10 +205,12 @@ namespace osu.Game.Rulesets.Osu.Difficulty
                 HitCircleCount = hitCircleCount,
                 SliderCount = sliderCount,
                 SpinnerCount = spinnerCount,
+                AutoSpinnerCount = totalHits - beatmap.HitObjects.Count(requiresInput),
+                AimMovementCount = aim is Aim ? aim.MovementCount : null,
                 NestedScorePerObject = sliderNestedScorePerObject,
                 LegacyScoreBaseMultiplier = legacyScoreBaseMultiplier,
                 MaximumLegacyComboScore = maximumLegacyComboScore,
-                RelaxMovementCount = aim is Relax relax ? relax.MovementCount : null,
+                RelaxMovementCount = aim is Relax ? aim.MovementCount : null,
             };
 
             return attributes;
@@ -279,8 +284,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty
                 if (freezeFrameExtensions != null)
                     current.FreezeFrameExtension = freezeFrameExtensions[i];
 
-                if (relax)
-                    current.CalculateRelaxOverlapFlow();
+                current.CalculateOverlapFlow();
 
                 objects.Add(current);
                 previous = i;
@@ -307,7 +311,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty
             };
 
             if (mods.Any(h => h is OsuModFlashlight))
-                skills.Add(new Flashlight(mods, beatmap.HitObjects.Count));
+                skills.Add(new Flashlight(mods, beatmap.HitObjects.Count(requiresInput)));
 
             return skills.ToArray();
         }

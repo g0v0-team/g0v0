@@ -93,7 +93,6 @@ namespace osu.Game.Rulesets.Osu.Tests
             public override string Name => "Test ramp";
             public override string Acronym => "ZR";
             public override LocalisableString Description => string.Empty;
-            public override double ScoreMultiplier => 1;
             public override BindableNumber<double> InitialRate { get; } = new BindableDouble { MinValue = 0.5, MaxValue = 2, Precision = 0.01 };
             public override BindableNumber<double> FinalRate { get; } = new BindableDouble { MinValue = 0.5, MaxValue = 2, Precision = 0.01 };
             public override BindableBool AdjustPitch { get; } = new BindableBool();

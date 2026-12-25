@@ -6,6 +6,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
     internal interface IAimSkill
     {
         bool IncludeSliders { get; }
+        double MovementCount { get; }
         double DifficultyValue();
         double CountTopWeightedStrains(double difficultyValue);
         double CountTopWeightedSliders(double difficultyValue);

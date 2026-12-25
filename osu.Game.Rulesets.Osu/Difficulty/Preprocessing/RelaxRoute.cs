@@ -258,8 +258,18 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
                     if (d > radius[i] + radius[j])
                         continue;
 
+                    if (d + radius[i] <= radius[j])
+                    {
+                        count++;
+                        continue;
+                    }
+
+                    if (d + radius[j] < radius[i])
+                        continue;
+
                     double angle = Math.Atan2(offset.Y, offset.X);
-                    double halfWidth = Math.Acos(Math.Min(1, d / (2 * radius[i])));
+                    double cosHalfWidth = Math.Clamp((radius[i] * radius[i] + d * d - radius[j] * radius[j]) / (2 * radius[i] * d), -1, 1);
+                    double halfWidth = Math.Acos(cosHalfWidth);
                     double start = (angle - halfWidth + Math.Tau) % Math.Tau;
                     double end = (angle + halfWidth + Math.Tau) % Math.Tau;
                     if (start > end)
@@ -327,7 +337,15 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
 
             // Never spend the same leg twice. Sample cumulative savings at budgets
             // 1, 2, 4, ..., 128 and interpolate for the score's actual counts.
-            candidates.Sort((a, b) => b.meh.CompareTo(a.meh));
+            candidates.Sort((a, b) =>
+            {
+                int cmp = b.meh.CompareTo(a.meh);
+                if (cmp != 0)
+                    return cmp;
+
+                cmp = b.ok.CompareTo(a.ok);
+                return cmp != 0 ? cmp : a.index.CompareTo(b.index);
+            });
             bool[] blocked = new bool[hit.Length + 1];
             var ok = new List<double>();
             var extra = new List<double>();
@@ -365,10 +383,11 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
         }
 
         /// <summary>
-        /// On a touch device either of two fingers can tap each head. Returns the least head-to-head motion two fingers need,
+        /// On a touch device either of two fingers can tap each head. Returns the least motion two fingers need,
         /// as a fraction of the motion one cursor needs. Each finger pays squared distance over time between its own taps,
         /// measured edge to edge with the same Relax timing slack as <see cref="Calculate"/>.
-        /// Alternating between two spots needs no motion, while a stream needs as much as with one cursor.
+        /// Required slider tracking travel is shared by both one-cursor and two-finger routes.
+        /// Alternating between two spots of circles needs no motion, while a stream needs as much as with one cursor.
         /// </summary>
         public static double TouchMotion(IReadOnlyList<OsuDifficultyHitObject> objects)
         {
@@ -423,7 +442,18 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
                 (cost, next) = (next, cost);
             }
 
-            return Math.Clamp(cost.Min() / single, 0, 1);
+            double tracking = 0;
+
+            foreach (var obj in objects)
+            {
+                if (obj.RelaxTravelDistance <= 0 || obj.TravelTime <= 0)
+                    continue;
+
+                double travel = obj.RelaxTravelDistance * ((OsuHitObject)obj.BaseObject).Radius / OsuDifficultyHitObject.NORMALISED_RADIUS;
+                tracking += travel * travel / obj.TravelTime;
+            }
+
+            return Math.Clamp((cost.Min() + tracking) / (single + tracking), 0, 1);
         }
 
         private static void readHeads(IReadOnlyList<OsuDifficultyHitObject> objects, out Vector2[] centres, out double[] time, out double[] early, out double[] late,

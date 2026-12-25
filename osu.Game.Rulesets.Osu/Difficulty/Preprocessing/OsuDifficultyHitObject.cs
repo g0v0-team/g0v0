@@ -7,7 +7,6 @@ using System.Linq;
 using osu.Game.Rulesets.Difficulty.Preprocessing;
 using osu.Game.Rulesets.Difficulty.Utils;
 using osu.Game.Rulesets.Objects;
-using osu.Game.Rulesets.Objects.Types;
 using osu.Game.Rulesets.Osu.Mods;
 using osu.Game.Rulesets.Osu.Objects;
 using osu.Game.Rulesets.Osu.UI;
@@ -45,6 +44,65 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
         private const double maximum_slider_velocity = (double)maximum_slider_radius / MIN_DELTA_TIME;
 
         private double? relaxMovement;
+        private double? headMovement;
+        private double? trackingGap;
+
+        internal double AimMovementFactor(bool includeSliders)
+        {
+            double heads = headMovementFactor;
+            if (!includeSliders || heads >= 1 || (BaseObject is not Slider && LastObject is not Slider))
+                return heads;
+
+            double travel = Math.Max(requiredTracking, (Previous() as OsuDifficultyHitObject)?.requiredTracking ?? 0);
+            return Math.Max(heads, travel + (1 - travel) * trackingMovement);
+        }
+
+        private double headMovementFactor => headMovement ??= calculateHeadMovement();
+
+        private double calculateHeadMovement()
+        {
+            if (BaseObject is Spinner || LastObject is Spinner)
+                return 0;
+
+            // A common hit point puts every pair of centres within one diameter.
+            double diameter = 2 * BaseObject.Radius;
+            double fullSpacing = diameter + OsuHitObject.OBJECT_RADIUS;
+            // Measure the entire group, not just distances from the latest
+            // centre. The latest head can be the midpoint of a wide jump.
+            const int group_size = 8;
+            Span<Vector2> centres = stackalloc Vector2[group_size];
+            centres[0] = BaseObject.StackedPosition;
+            centres[1] = LastObject.StackedPosition;
+            double spanSquared = (centres[0] - centres[1]).LengthSquared;
+
+            for (int i = 2; i < group_size && spanSquared < fullSpacing * fullSpacing; i++)
+            {
+                if (Previous(i - 2) is not OsuDifficultyHitObject previous || previous.LastObject is Spinner)
+                    break;
+
+                centres[i] = previous.LastObject.StackedPosition;
+                for (int j = 0; j < i; j++)
+                    spanSquared = Math.Max(spanSquared, (centres[i] - centres[j]).LengthSquared);
+            }
+
+            // A group that fits inside a circle diameter cannot inherit credit
+            // from a distant jump. Restore the wider stream context smoothly once
+            // the group has spread another half-radius beyond that diameter.
+            double span = Math.Sqrt(spanSquared);
+            double groupWeight = DiffUtils.Smootherstep(span, diameter, diameter + BaseObject.Radius / 2);
+            if (groupWeight == 0)
+                return 0;
+
+            for (int i = group_size - 2; i < 32 && span < fullSpacing; i++)
+            {
+                if (Previous(i) is not OsuDifficultyHitObject previous || previous.LastObject is Spinner)
+                    break;
+
+                span = Math.Max(span, (BaseObject.StackedPosition - previous.LastObject.StackedPosition).Length);
+            }
+
+            return Math.Min(groupWeight, DiffUtils.Smootherstep(span, diameter, fullSpacing));
+        }
 
         /// <summary>
         /// Time between hits when Relax uses the hit window to spread near-simultaneous objects (unfloored).
@@ -58,21 +116,23 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
 
         internal double RelaxMinimumJumpTime => Math.Max(MinimumJumpTime + RelaxDeltaTime - AdjustedDeltaTime, MIN_DELTA_TIME);
 
+        internal double RelaxMinimumJumpDistance => Previous() is OsuDifficultyHitObject previous ? MinimumJumpDistance * previous.requiredTracking : MinimumJumpDistance;
+
         internal double RelaxOkWindow => HitWindow(HitResult.Ok) / 2;
 
         internal double RelaxMehWindow => HitWindow(HitResult.Meh) / 2;
 
         private OsuDifficultyHitObject? flowStart;
 
-        internal double? RelaxOverlapFlow { get; private set; }
+        internal double? OverlapFlow { get; private set; }
 
         /// <summary>
-        /// How much of this transition follows <see cref="RelaxOverlapFlow"/> rather than an ordinary jump.
+        /// How much of this transition follows <see cref="OverlapFlow"/> rather than an ordinary jump.
         /// It falls smoothly as the drift between pairs grows past the circle radius, where the two models meet.
         /// </summary>
-        internal double RelaxOverlapFlowWeight { get; private set; }
+        internal double OverlapFlowWeight { get; private set; }
 
-        internal double RelaxSeparationFactor { get; private set; }
+        internal double SeparationFactor { get; private set; }
 
         protected new OsuHitObject BaseObject => (OsuHitObject)base.BaseObject;
         protected new OsuHitObject LastObject => (OsuHitObject)base.LastObject;
@@ -183,29 +243,118 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
         /// </summary>
         internal bool TrackingInterrupted { get; private set; }
 
-        private bool? relaxSliderStationary;
+        private double? sliderMovement;
+        private Vector2[]? trackingPath;
+        private double trackingExtent;
 
-        /// <summary>
-        /// Whether Relax can hit this <see cref="Slider"/>'s head and keep tracking it until its last judgement
-        /// without moving the cursor. The head accepts any point within one radius and tracking then keeps the
-        /// expanded follow area, so fast short sliders are often collected from inside the head.
-        /// </summary>
-        internal bool RelaxSliderStationary => relaxSliderStationary ??= BaseObject is Slider slider && canHoldStill(slider);
+        // A slider can be hit away from its centre and held there. Its neighbours
+        // may still force a different position, even if each slider alone does not.
+        private double requiredTracking => sliderMovement ??= BaseObject is Slider slider ? calculateSliderMovement(slider) : 0;
 
-        /// <summary>
-        /// Whether Relax has to move the cursor to track this <see cref="Slider"/> to its last judgement.
-        /// </summary>
+        private double trackingMovement => DiffUtils.Smootherstep(trackingDistance, 0, BaseObject.Radius);
+
+        private double trackingDistance => trackingGap ??= calculateTrackingGap();
+
+        private double calculateTrackingGap()
+        {
+            if (BaseObject is Spinner || LastObject is Spinner || (BaseObject is not Slider && LastObject is not Slider))
+                return 0;
+
+            var last = Previous() as OsuDifficultyHitObject;
+            double overlap = 1 - DiffUtils.Smootherstep(JumpDistance, NORMALISED_DIAMETER, 2 * NORMALISED_DIAMETER);
+            if (overlap <= 0)
+                return 0;
+
+            double individual = Math.Max(requiredTracking, last?.requiredTracking ?? 0);
+            if (individual >= 1)
+                return 0;
+
+            double radius = BaseObject.Radius;
+            double follow = radius * maximum_slider_radius / NORMALISED_RADIUS;
+            // Any excursion outside a stationary head was already paid for as
+            // slider travel. Only compare the remaining head contact positions.
+            double reach = Math.Max(follow, trackingExtent - radius);
+            double previousReach = Math.Max(follow, (last?.trackingExtent ?? 0) - radius);
+            double gap = 0;
+
+            // Lower bound on movement between two hit areas. Every sample is
+            // inside the tracking interval. A common cursor position makes every gap zero.
+            if (trackingPath != null)
+                gap = Math.Max(gap, farthestDistance(trackingPath, LastObject.StackedPosition) - (radius + reach));
+
+            if (last?.trackingPath != null)
+            {
+                gap = Math.Max(gap, farthestDistance(last.trackingPath, BaseObject.StackedPosition) - (radius + previousReach));
+
+                if (trackingPath != null)
+                {
+                    // Search for opposing extremes without testing every pair of samples.
+                    Vector2 point = LastObject.StackedPosition;
+                    for (int i = 0; i < 2; i++)
+                    {
+                        point = farthestPoint(trackingPath, point);
+                        Vector2 other = farthestPoint(last.trackingPath, point);
+                        gap = Math.Max(gap, (point - other).Length - reach - previousReach);
+                        point = other;
+                    }
+                }
+            }
+
+            // Contact points are always inside their respective heads. Any further
+            // excursion is slider travel, not part of the transition between heads.
+            double headDistance = (BaseObject.StackedPosition - LastObject.StackedPosition).Length;
+            return Math.Min(gap, headDistance + 2 * radius) * overlap;
+        }
+
+        private static Vector2 farthestPoint(Vector2[] points, Vector2 centre)
+        {
+            Vector2 best = points[0];
+            double distance = 0;
+
+            foreach (var point in points)
+            {
+                double d = (point - centre).LengthSquared;
+                if (d > distance)
+                {
+                    distance = d;
+                    best = point;
+                }
+            }
+
+            return best;
+        }
+
+        private static double farthestDistance(Vector2[] points, Vector2 centre) => (farthestPoint(points, centre) - centre).Length;
+
+        internal bool RelaxSliderStationary => BaseObject is Slider && requiredTracking == 0;
+
         internal bool RelaxFollowsSlider => BaseObject is Slider && !TrackingInterrupted && !RelaxSliderStationary;
 
-        /// <summary>
-        /// <see cref="TravelDistance"/> as Relax plays it: none when the slider can be tracked from a single point.
-        /// </summary>
-        internal double RelaxTravelDistance => RelaxSliderStationary ? 0 : TravelDistance;
+        // Keep natural follow-through on manual jump patterns. Only assume that a
+        // manual player parks the cursor when nearby heads allow it.
+        private double manualTravelWeight => Math.Max(requiredTracking, headMovementFactor * Math.Max(
+            DiffUtils.Smootherstep(JumpDistance, NORMALISED_DIAMETER, 2 * NORMALISED_DIAMETER),
+            DiffUtils.Smootherstep(TravelTime, MIN_DELTA_TIME, 3 * MIN_DELTA_TIME)));
 
-        /// <summary>
-        /// <see cref="LazyJumpDistance"/> as Relax plays it: from the previous slider's head when that slider is tracked from a single point.
-        /// </summary>
-        internal double RelaxLazyJumpDistance => Previous(0) is OsuDifficultyHitObject { RelaxSliderStationary: true } ? JumpDistance : LazyJumpDistance;
+        internal double RelaxTravelDistance => TravelDistance * requiredTracking;
+        internal double AimTravelDistance => TravelDistance * manualTravelWeight;
+        internal double AimLazyTravelDistance => LazyTravelDistance * manualTravelWeight;
+
+        internal double AimJumpDistance => aimJumpDistance(false);
+        internal double RelaxLazyJumpDistance => aimJumpDistance(true);
+
+        // Two individually stationary sliders can require different contact points.
+        // Charge this as a transition over the time between heads, never as a fast
+        // movement over the much shorter tracking time of either slider.
+        private double aimJumpDistance(bool relax)
+        {
+            double gap = ScaleJump((float)trackingDistance, BaseObject.Radius);
+            double jump = double.Lerp(Math.Max(JumpDistance, gap), JumpDistance, relax ? requiredTracking : manualTravelWeight);
+            if (Previous() is not OsuDifficultyHitObject { BaseObject: Slider } previous)
+                return jump;
+
+            return double.Lerp(jump, LazyJumpDistance, relax ? previous.requiredTracking : previous.manualTravelWeight);
+        }
 
         /// <summary>
         /// Angle the player has to take to hit this <see cref="OsuDifficultyHitObject"/>.
@@ -315,7 +464,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
 
         // Called in object order during preprocessing. Keep the first pair of the
         // moving run so even a very slow drift can eventually leave its hit area.
-        internal void CalculateRelaxOverlapFlow()
+        internal void CalculateOverlapFlow()
         {
             if (DeltaTime <= 0
                 || BaseObject is not HitCircle || LastObject is not HitCircle
@@ -358,13 +507,22 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
 
             // Beyond tangency the extra distance is ordinary back-and-forth
             // movement. Keep its existing playfield-scale attenuation even on CS10.
-            RelaxSeparationFactor = DiffUtils.Smootherstep(spacing - 2 * radius, 0, OsuHitObject.OBJECT_RADIUS);
+            SeparationFactor = DiffUtils.Smootherstep(spacing - 2 * radius, 0, OsuHitObject.OBJECT_RADIUS);
             double cost = trackingCost(drift, separation, spacing, radius);
             double velocity = cost * NORMALISED_RADIUS / Math.Max(MIN_DELTA_TIME, elapsed / 2);
-            RelaxOverlapFlowWeight = 1 - DiffUtils.Smootherstep(drift.Length, overlap_flow_drift_start * radius, overlap_flow_drift_end * radius);
-            RelaxOverlapFlow = DiffUtils.Pow(0.8 * velocity, 1.45)
+            OverlapFlowWeight = 1 - DiffUtils.Smootherstep(drift.Length, overlap_flow_drift_start * radius, overlap_flow_drift_end * radius);
+            OverlapFlow = DiffUtils.Pow(0.8 * velocity, 1.45)
                                * DiffUtils.Smootherstep(span - 2 * radius, 0, radius)
                                * DiffUtils.Smootherstep(elapsed, 0, 2 * MIN_DELTA_TIME);
+        }
+
+        // Both aim skills use the same choice between following an intersection and
+        // jumping between centres. The caller supplies the flow cost in its own strain units.
+        internal double ApplyOverlapFlow(double jump, double trackedJump, double flow)
+        {
+            double tracking = Math.Min(trackedJump, flow);
+            double followed = tracking + (trackedJump - tracking) * SeparationFactor;
+            return jump + (followed - jump) * OverlapFlowWeight;
         }
 
         private const double overlap_flow_drift_start = 0.5;
@@ -581,7 +739,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
         /// </summary>
         internal double RelaxMovementFactor(bool includeSliders = true)
         {
-            if (!includeSliders && LastObject is Slider)
+            if (!includeSliders && (LastObject is Slider || BaseObject is Slider))
                 return calculateRelaxMovement(false);
 
             return (relaxMovement ??= calculateRelaxMovement(true));
@@ -600,26 +758,13 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
             if (jump + travel == 0)
                 return 0;
 
-            // Two alternating centres can share a single hit point even if neither centre
-            // hits the other circle. Look back a few objects so a stream of overlapping
-            // circles that progresses across the playfield still receives full credit.
-            // Measure the excess in playfield pixels. Small CS radii alone should
-            // not make a tiny back-and-forth require a full-sized jump.
-            double diameter = 2 * BaseObject.Radius;
-            double fullSpacing = diameter + OsuHitObject.OBJECT_RADIUS;
-            double span = jump * BaseObject.Radius / NORMALISED_RADIUS;
-
-            for (int i = 0; i < 6 && span < fullSpacing; i++)
-            {
-                if (Previous(i) is not OsuDifficultyHitObject previous || previous.LastObject is Spinner)
-                    break;
-
-                double distance = (BaseObject.StackedPosition - previous.LastObject.StackedPosition).Length;
-                span = Math.Max(span, distance);
-            }
-
-            double jumpFactor = DiffUtils.Smootherstep(span, diameter, fullSpacing) * DiffUtils.Smootherstep(jump, 0, NORMALISED_RADIUS / 2.0);
+            double jumpFactor = headMovementFactor * DiffUtils.Smootherstep(jump, 0, NORMALISED_RADIUS / 2.0);
             double sliderFactor = DiffUtils.Smootherstep(travel, 0, NORMALISED_RADIUS);
+            if (includeSliders)
+            {
+                double contact = trackingMovement * (1 - requiredTracking);
+                sliderFactor += (1 - sliderFactor) * contact;
+            }
 
             // The time floor limits velocity but by itself still awards a full movement
             // for every object packed into the same 25 ms interval.
@@ -848,34 +993,53 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
             {
                 LazyEndPosition = Vector2.Lerp(slider.StackedPosition, currCursorPosition, (float)(distanceLimit / LazyTravelDistance));
                 LazyTravelDistance = distanceLimit;
-                EndPosition = LazyEndPosition.Value;
             }
+
+            // Bound the visible exit continuously as well. Snapping the tail to the
+            // lazy cursor only when travel hit the cap changed the following jump
+            // by up to an entire follow radius for one pixel of extra path.
+            double tailDistance = ScaleJump((EndPosition - slider.StackedPosition).Length, slider.Radius);
+            if (tailDistance > distanceLimit)
+                EndPosition = Vector2.Lerp(slider.StackedPosition, EndPosition, (float)(distanceLimit / tailDistance));
         }
 
         // Tracking is continuous: once the ball leaves the expanded follow area it must be
         // caught again within the ball itself. Sample the ball through the tracked interval
         // and minimise the largest distance to it over the head's hit area.
-        private bool canHoldStill(Slider slider)
+        private double calculateSliderMovement(Slider slider)
         {
             if (LazyTravelTime <= 0 || slider.Duration <= 0)
-                return true;
+                return 0;
 
             double radius = slider.Radius;
             double follow = radius * maximum_slider_radius / NORMALISED_RADIUS;
             Vector2 head = slider.StackedPosition;
 
-            double travelled = slider.Distance * slider.SpanCount() * Math.Min(1, LazyTravelTime / slider.Duration);
+            // For fast stacked sliders, movement starts at the edge of the head
+            // and ends at the edge of the follow circle. Fade back to ordinary
+            // tracking as the heads spread out or a longer path has to be followed.
+            double ordinary = Math.Max(DiffUtils.Smootherstep(JumpDistance, NORMALISED_RADIUS, NORMALISED_DIAMETER),
+                DiffUtils.Smootherstep(TravelTime, MIN_DELTA_TIME, 3 * MIN_DELTA_TIME));
+
+            // Every span retraces the same path, so sampling up to one span hits any
+            // reached turnaround exactly without wasting resolution on repeats.
+            double spanProgress = Math.Min(1, LazyTravelTime / slider.SpanDuration);
+            double travelled = slider.Distance * spanProgress;
             int count = Math.Clamp((int)Math.Ceiling(travelled / (radius / 4)), 1, 256);
             var ball = new Vector2[count + 1];
 
             for (int i = 0; i <= count; i++)
             {
-                double progress = Math.Min(1, LazyTravelTime * i / count / slider.Duration);
-                ball[i] = clampToPlayfield(slider.StackedPositionAt(progress));
+                double progress = spanProgress * i / count;
+                ball[i] = clampToPlayfield(head + slider.Path.PositionAt(progress));
 
-                if ((ball[i] - head).Length > radius + follow)
-                    return false;
+                trackingExtent = Math.Max(trackingExtent, (ball[i] - head).Length);
+
+                if (ordinary == 1 && trackingExtent >= 2 * radius + follow + 0.05)
+                    return 1;
             }
+
+            trackingPath = ball;
 
             // The largest distance from the point to the ball, and the offset to the first position that far.
             // Stops early once the distance reaches the bound, since the point then cannot beat it.
@@ -914,7 +1078,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
             var (value, farthestOffset) = farthest(best, double.PositiveInfinity);
             double step = radius / 2;
 
-            while (value > follow && step > 0.05)
+            for (int iteration = 0; iteration < 48 && value > follow && step > 0.05; iteration++)
             {
                 bool improved = false;
 
@@ -945,7 +1109,13 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
                     step /= 2;
             }
 
-            return value <= follow;
+            // The usual lazy cursor starts at the centre and follows more tightly.
+            // Compare its travel with the excursion actually forced on a stack,
+            // instead of turning a marginal reach into a full-speed sweep.
+            double excess = Math.Max(0, value - follow - 0.05);
+            double allowance = radius + follow - radius * assumed_slider_radius / NORMALISED_RADIUS;
+            double excursion = excess / (excess + allowance);
+            return double.Lerp(excursion, DiffUtils.Smootherstep(excess, 0, radius), ordinary);
         }
 
         private static Vector2 clampToPlayfield(Vector2 position)
@@ -968,12 +1138,12 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
             return (lastCursorPosition, lastLastCursorPosition);
         }
 
+        private const double angle_certain_leg = NORMALISED_RADIUS / 4.0;
+
         /// <summary>
         /// The angle at <paramref name="lastPosition"/>, or null when either leg is too short to have a direction.
         /// With a leg of no length the signs of zero products would decide it, so it would flip with the other leg's direction.
         /// </summary>
-        private const double angle_certain_leg = NORMALISED_RADIUS / 4.0;
-
         private static (double? angle, float shortestLeg) calculateAngle(Vector2 currentPosition, Vector2 lastPosition, Vector2 lastLastPosition)
         {
             const float min_leg = 1e-3f;

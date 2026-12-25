@@ -51,6 +51,23 @@ namespace osu.Game.Rulesets.Osu.Tests
         }
 
         [Test]
+        public void TestJumpIsContinuousAtSliderVelocityLimit()
+        {
+            double jumpAfter(int length)
+            {
+                var slider = createSlider(length, 1000 / 3.0);
+                var next = new HitCircle { StartTime = 100, Position = centre };
+                next.ApplyDefaults(new ControlPointInfo(), difficulty);
+                var objects = new List<DifficultyHitObject>();
+                objects.Add(new OsuDifficultyHitObject(slider, new HitCircle(), 1, objects, 0, next));
+                return new OsuDifficultyHitObject(next, slider, 1, objects, 1).MinimumJumpDistance;
+            }
+
+            // A one-pixel change used to snap the raw endpoint to the lazy cursor.
+            Assert.That(jumpAfter(384), Is.EqualTo(jumpAfter(383)).Within(3));
+        }
+
+        [Test]
         public void TestFastRepeatStillRequiresTracking()
         {
             var slider = createSlider(2000, 12, 1);
@@ -132,6 +149,84 @@ namespace osu.Game.Rulesets.Osu.Tests
             Assert.That(slider.NestedHitObjects, Has.Some.TypeOf<SliderTick>());
             Assert.That(current.TravelDistance, Is.Positive);
             Assert.That(current.RelaxSliderStationary, Is.True);
+        }
+
+        [Test]
+        public void TestRepeatingSliderMovementDoesNotMissTurnaround()
+        {
+            double movementAt(double velocity)
+            {
+                var slider = createSlider(150, 1000 / 3.0, repeats: 1, velocity: velocity);
+                var next = new HitCircle { StartTime = 100, Position = centre };
+                next.ApplyDefaults(new ControlPointInfo(), difficulty);
+                var objects = new List<DifficultyHitObject>();
+                var current = new OsuDifficultyHitObject(slider, new HitCircle { Position = centre }, 1, objects, 0, next);
+                objects.Add(current);
+                Assert.That(current.RelaxTravelDistance, Is.Positive);
+                return new OsuDifficultyHitObject(next, slider, 1, objects, 1).RelaxMovementFactor();
+            }
+
+            // Once the first span finishes before the next object and LazyTravelTime stays >= 75 ms,
+            // every velocity covers the exact same [0, 150] path and must require the same movement.
+            double reference = movementAt(2.5);
+            Assert.That(reference, Is.Positive);
+            Assert.That(movementAt(3.0), Is.EqualTo(reference).Within(1e-6));
+            Assert.That(movementAt(3.5), Is.EqualTo(reference).Within(1e-6));
+            Assert.That(movementAt(4.0), Is.EqualTo(reference).Within(1e-6));
+            Assert.That(movementAt(4.5), Is.EqualTo(reference).Within(1e-6));
+        }
+
+        [TestCase(3.8f)]
+        [TestCase(9.0f)]
+        public void TestSliderMovementEarlyExitMatchesThreshold(float circleSize)
+        {
+            var localDifficulty = new BeatmapDifficulty { CircleSize = circleSize, SliderMultiplier = 2 };
+
+            Slider makeSlider(double length)
+            {
+                var points = new ControlPointInfo();
+                points.Add(0, new TimingControlPoint { BeatLength = 1000 });
+                var slider = new Slider
+                {
+                    Position = centre,
+                    Path = new SliderPath(PathType.LINEAR, new[] { Vector2.Zero, new Vector2((float)length, 0) }),
+                    SliderVelocityMultiplier = 1,
+                    GenerateTicks = false,
+                    // Keep LazyTravelTime >= SpanDuration so TAIL_LENIENCY does not cut the first span short.
+                    RepeatCount = 1,
+                };
+                slider.ApplyDefaults(points, localDifficulty);
+                return slider;
+            }
+
+            double requiredTrackingAt(double length)
+            {
+                var slider = makeSlider(length);
+                var previous = new HitCircle { Position = centre, StartTime = -100 };
+                previous.ApplyDefaults(new ControlPointInfo(), localDifficulty);
+                var current = new OsuDifficultyHitObject(slider, previous, 1, new List<DifficultyHitObject>(), 0);
+
+                // TravelTime >= 3 * MIN_DELTA_TIME keeps ordinary == 1.
+                Assert.That(current.TravelTime, Is.GreaterThanOrEqualTo(3 * OsuDifficultyHitObject.MIN_DELTA_TIME));
+                Assert.That(current.TravelDistance, Is.Positive);
+                return current.RelaxTravelDistance / current.TravelDistance;
+            }
+
+            double radius = makeSlider(100).Radius;
+            double follow = radius * (OsuDifficultyHitObject.NORMALISED_RADIUS * 2.4f) / OsuDifficultyHitObject.NORMALISED_RADIUS;
+            double boundary = 2 * radius + follow;
+
+            double belowBoundary = requiredTrackingAt(boundary - 0.01);
+            double atBoundary = requiredTrackingAt(boundary);
+            double insideTolerance = requiredTrackingAt(boundary + 0.04);
+            double pastTolerance = requiredTrackingAt(boundary + 0.051);
+
+            Assert.That(belowBoundary, Is.LessThan(1));
+            Assert.That(atBoundary, Is.LessThan(1));
+            Assert.That(insideTolerance, Is.LessThan(1));
+            Assert.That(atBoundary, Is.GreaterThanOrEqualTo(belowBoundary));
+            Assert.That(insideTolerance, Is.GreaterThanOrEqualTo(atBoundary));
+            Assert.That(pastTolerance, Is.EqualTo(1));
         }
 
         private static Slider createSlider(int length, double beatLength, int repeats = 0, Vector2[]? path = null, double velocity = 10, bool ticks = false, bool classic = false)

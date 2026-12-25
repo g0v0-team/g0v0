@@ -168,7 +168,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty
 
             for (int i = 0; i < points; i++)
             {
-                if (kept(attributes.GetThinnedDifficulty(i)) >= keep)
+                if (attributes.GetThinnedKeptCount(i) >= keep)
                 {
                     upper = i;
                     break;

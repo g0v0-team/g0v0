@@ -62,6 +62,7 @@ namespace osu.Game.Rulesets.Osu.Tests
             var actual = (OsuDifficultyAttributes)spinnerMap(duration).Calculate(mods);
             Assert.That(actual.MaxCombo, Is.EqualTo(expected.MaxCombo + 1));
             Assert.That(actual.SpinnerCount, Is.EqualTo(1));
+            Assert.That(actual.AutoSpinnerCount, Is.EqualTo(automatic ? 1 : 0));
             if (automatic)
             {
                 Assert.That(actual.AimDifficulty, Is.EqualTo(expected.AimDifficulty).Within(CHECK_PRECISION));
@@ -100,6 +101,34 @@ namespace osu.Game.Rulesets.Osu.Tests
                 Assert.That(after.AimDifficulty, Is.EqualTo(before.AimDifficulty).Within(CHECK_PRECISION));
                 Assert.That(after.RelaxMotionCurve, Is.EqualTo(before.RelaxMotionCurve));
             }
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void TestStationaryCircleAim(bool moving)
+        {
+            var ruleset = new OsuRuleset().RulesetInfo;
+            var map = new OsuBeatmap { BeatmapInfo = { Ruleset = ruleset }, Difficulty = { CircleSize = 5 }, StackLeniency = 0 };
+            var random = new System.Random(74);
+
+            for (int i = 0; i < 128; i++)
+            {
+                double angle = random.NextDouble() * 2 * System.Math.PI;
+                var offset = new Vector2((float)System.Math.Cos(angle), (float)System.Math.Sin(angle)) * 31;
+                map.HitObjects.Add(new HitCircle
+                {
+                    StartTime = 500 + 100 * i,
+                    Position = moving ? new Vector2(64 + i * 3, 192) : new Vector2(256, 192) + offset
+                });
+            }
+
+            var calculator = new OsuModSpecificDifficultyCalculator(ruleset, new TestWorkingBeatmap(map));
+            var result = (OsuDifficultyAttributes)calculator.Calculate();
+            Assert.That(result.SpeedDifficulty, Is.GreaterThan(0));
+            if (moving)
+                Assert.That(result.AimDifficulty, Is.GreaterThan(0));
+            else
+                Assert.That(result.AimDifficulty, Is.Zero);
         }
 
         private static OsuDifficultyCalculator spinnerMap(int? duration = null)
