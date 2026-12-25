@@ -2,10 +2,13 @@
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
+using System.IO;
 using System.Linq;
+using System.Text;
 using NUnit.Framework;
 using osu.Game.Beatmaps;
 using osu.Game.Beatmaps.ControlPoints;
+using osu.Game.IO;
 using osu.Game.Online.API.Requests.Responses;
 using osu.Game.Rulesets.Difficulty;
 using osu.Game.Rulesets.Mods;
@@ -19,6 +22,7 @@ using osu.Game.Rulesets.Scoring;
 using osu.Game.Scoring;
 using osu.Game.Tests.Beatmaps;
 using osuTK;
+using Decoder = osu.Game.Beatmaps.Formats.Decoder;
 
 namespace osu.Game.Rulesets.Osu.Tests
 {
@@ -26,6 +30,101 @@ namespace osu.Game.Rulesets.Osu.Tests
     public class OsuModSpecificCalculatorTest : DifficultyCalculatorTest
     {
         protected override string ResourceAssembly => "osu.Game.Rulesets.Osu.Tests";
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void TestAccuracyScalesWithTimedJudgements(bool modSpecific)
+        {
+            var map = GetBeatmap("diffcalc-test");
+            var ruleset = CreateRuleset();
+            PerformanceCalculator calculator = modSpecific ? new OsuModSpecificPerformanceCalculator() : new OsuPerformanceCalculator();
+
+            double rate(int circles, int sliders = 0, int spinners = 0, params Mod[] mods)
+            {
+                var attributes = new OsuDifficultyAttributes
+                {
+                    HitCircleCount = circles,
+                    SliderCount = sliders,
+                    SpinnerCount = spinners,
+                    MaxCombo = circles + sliders * 2 + spinners,
+                };
+                var score = new ScoreInfo(map.Beatmap.BeatmapInfo, ruleset.RulesetInfo)
+                {
+                    Mods = mods,
+                    Accuracy = 1,
+                    MaxCombo = attributes.MaxCombo,
+                    Statistics =
+                    {
+                        [HitResult.Great] = circles + sliders + spinners,
+                        [HitResult.SliderTailHit] = sliders,
+                    },
+                };
+
+                return ((OsuPerformanceAttributes)calculator.Calculate(score, attributes)).Accuracy;
+            }
+
+            double reference = rate(1000);
+            Assert.That(reference, Is.Positive);
+            Assert.That(rate(1), Is.EqualTo(reference * Math.Pow(0.001, 0.3) * 0.029701).Within(1e-6));
+            Assert.That(rate(50), Is.EqualTo(reference * Math.Pow(0.05, 0.3) * 0.875).Within(1e-6));
+            Assert.That(rate(100), Is.EqualTo(reference * Math.Pow(0.1, 0.3)).Within(1e-6));
+            Assert.That(rate(2000), Is.EqualTo(reference * Math.Pow(2, 0.1)).Within(1e-6));
+
+            double previous = 0;
+            for (int i = 1; i <= 101; i++)
+            {
+                double current = rate(i);
+                Assert.That(current, Is.GreaterThan(previous), $"timed objects {i}");
+                previous = current;
+            }
+
+            Assert.That(rate(0, 0, 100), Is.Zero);
+            Assert.That(rate(10, 0, 100), Is.EqualTo(rate(10)));
+            Assert.That(rate(10, 90), Is.EqualTo(rate(100)));
+            Assert.That(rate(10, 90, 0, new OsuModClassic()), Is.EqualTo(rate(10)));
+            Assert.That(rate(10, 90, 0, new OsuModScoreV1()), Is.EqualTo(rate(10)));
+            Assert.That(rate(10, 90, 0, new OsuModClassic(), new OsuModScoreV2()), Is.EqualTo(rate(100)));
+            Assert.That(rate(10, 90, 0, new OsuModClassic { NoSliderHeadAccuracy = { Value = false } }), Is.EqualTo(rate(100)));
+            Assert.That(rate(10, 90, 0, new OsuModRelax()), Is.Zero);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void TestReusedCalculatorClearsSliderBreaks(bool relax)
+        {
+            var map = GetBeatmap("diffcalc-test");
+            var ruleset = CreateRuleset();
+            Mod[] mods = relax ? [new OsuModClassic(), new OsuModRelax()] : [new OsuModClassic()];
+            var attributes = new OsuDifficultyAttributes
+            {
+                HitCircleCount = 80,
+                SliderCount = 20,
+                MaxCombo = 120,
+                AimTopWeightedSliderFactor = 1,
+                SpeedTopWeightedSliderFactor = 1,
+                ReadingDifficulty = 3,
+                ReadingDifficultNoteCount = 20,
+            };
+            var calculator = new OsuPerformanceCalculator();
+
+            OsuPerformanceAttributes rate(int ok, int combo) => (OsuPerformanceAttributes)calculator.Calculate(new ScoreInfo(map.Beatmap.BeatmapInfo, ruleset.RulesetInfo)
+            {
+                Mods = mods,
+                Accuracy = 1 - ok / 150.0,
+                MaxCombo = combo,
+                Statistics = { [HitResult.Great] = 100 - ok, [HitResult.Ok] = ok },
+            }, attributes);
+
+            var first = rate(1, 120);
+            var broken = rate(8, 40);
+            var repeated = rate(1, 120);
+
+            Assert.That(broken.AimEstimatedSliderBreaks, Is.Positive);
+            Assert.That(broken.SpeedEstimatedSliderBreaks, Is.Positive);
+            Assert.That(repeated.AimEstimatedSliderBreaks, Is.Zero);
+            Assert.That(repeated.SpeedEstimatedSliderBreaks, Is.Zero);
+            Assert.That(repeated.Total, Is.EqualTo(first.Total));
+        }
 
         [TestCase(0)]
         [TestCase(12.5)]
@@ -50,22 +149,85 @@ namespace osu.Game.Rulesets.Osu.Tests
         [TestCase(5.0)]
         public void TestSliderBreakPenaltyIsMonotone(double sliderFactor)
         {
-            const int imperfectHits = 24;
+            const int imperfect_hits = 24;
             double previous = 0;
 
             for (int combo = 725; combo > 0; combo--)
             {
-                double misses = Math.Min(imperfectHits, 697.5 / combo);
-                double extra = OsuPerformanceCalculator.EstimateExtraSliderBreaks(imperfectHits, misses, sliderFactor, combo, 725);
+                double misses = Math.Min(imperfect_hits, 697.5 / combo);
+                double extra = OsuPerformanceCalculator.EstimateExtraSliderBreaks(imperfect_hits, misses, sliderFactor, combo, 725);
                 double penaltyCount = misses + extra;
 
-                Assert.That(penaltyCount, Is.InRange(previous - 1e-9, imperfectHits + 1e-9));
+                Assert.That(penaltyCount, Is.InRange(previous - 1e-9, imperfect_hits + 1e-9));
                 previous = penaltyCount;
             }
 
-            Assert.That(OsuPerformanceCalculator.EstimateExtraSliderBreaks(imperfectHits, 4, sliderFactor, 180, 725), Is.Positive);
+            Assert.That(OsuPerformanceCalculator.EstimateExtraSliderBreaks(imperfect_hits, 4, sliderFactor, 180, 725), Is.Positive);
             Assert.That(OsuPerformanceCalculator.EstimateExtraSliderBreaks(4, 4, sliderFactor, 180, 725), Is.Zero);
             Assert.That(OsuPerformanceCalculator.EstimateExtraSliderBreaks(4, 2, sliderFactor, 0, 0), Is.Zero);
+        }
+
+        [TestCase(0)]
+        [TestCase(1)]
+        [TestCase(2)]
+        [TestCase(3)]
+        [TestCase(4)]
+        public void TestManualScoreUsesSameSliderRules(int version)
+        {
+            var map = GetBeatmap("diffcalc-test");
+            Mod[] mods = version switch
+            {
+                1 => [new OsuModScoreV1()],
+                2 => [new OsuModScoreV2()],
+                3 => [new OsuModClassic()],
+                4 => [new OsuModClassic(), new OsuModScoreV2()],
+                _ => []
+            };
+            var attributes = (OsuDifficultyAttributes)CreateDifficultyCalculator(map).Calculate(mods);
+            var score = new ScoreInfo(map.Beatmap.BeatmapInfo, CreateRuleset().RulesetInfo)
+            {
+                Mods = mods,
+                Accuracy = 0.95,
+                MaxCombo = attributes.MaxCombo / 2,
+                Statistics =
+                {
+                    [HitResult.Great] = attributes.HitCircleCount + attributes.SliderCount + attributes.SpinnerCount - 12,
+                    [HitResult.Ok] = 12,
+                    [HitResult.SliderTailHit] = version == 0 ? attributes.SliderCount : 0,
+                },
+            };
+            var standard = (OsuPerformanceAttributes)new OsuPerformanceCalculator().Calculate(score, attributes);
+            var specific = (OsuPerformanceAttributes)new OsuModSpecificPerformanceCalculator().Calculate(score, attributes);
+
+            Assert.That(standard.Total, Is.Positive);
+            Assert.That(standard, Is.EqualTo(specific).UsingPropertiesComparer());
+            if (version == 0)
+                Assert.That(standard.EffectiveMissCount, Is.Zero);
+            else
+                Assert.That(standard.EffectiveMissCount, Is.Positive);
+        }
+
+        [Test]
+        public void TestAimAndSpinnerCountsRoundTrip()
+        {
+            var map = createPattern(i => new HitCircle { Position = new Vector2(i % 2 == 0 ? 80 : 400, 192) });
+            ((Beatmap)map.Beatmap).HitObjects.Add(new Spinner { StartTime = 5000, Duration = 50 });
+            var attributes = (OsuDifficultyAttributes)CreateDifficultyCalculator(map).Calculate();
+            var online = new APIBeatmap { CircleCount = attributes.HitCircleCount, SpinnerCount = attributes.SpinnerCount };
+            var values = attributes.ToDatabaseAttributes().ToDictionary(v => v.attributeId, v => Convert.ToDouble(v.value));
+            var copy = new OsuDifficultyAttributes();
+            copy.FromDatabaseAttributes(values, online);
+
+            Assert.That(copy.AutoSpinnerCount, Is.EqualTo(1));
+            Assert.That(copy.AimMovementCount, Is.Positive.And.EqualTo(attributes.AimMovementCount));
+            Assert.That(copy.ThinnedDifficulty!.Select(t => t.AutoSpinnerCount), Is.All.EqualTo(1));
+            Assert.That(copy.ThinnedDifficulty!.Select(t => t.AimMovementCount), Is.EqualTo(attributes.ThinnedDifficulty!.Select(t => t.AimMovementCount)));
+            Assert.That(perfectScore(map, copy, []).Total, Is.EqualTo(perfectScore(map, attributes, []).Total));
+
+            copy.FromDatabaseAttributes(values.Where(pair => pair.Key < 2000).ToDictionary(), online);
+            Assert.That(copy.AutoSpinnerCount, Is.Zero);
+            Assert.That(copy.AimMovementCount, Is.Null);
+            Assert.That(double.IsFinite(perfectScore(map, copy, []).Total), Is.True);
         }
 
         [Test]
@@ -462,8 +624,9 @@ namespace osu.Game.Rulesets.Osu.Tests
             Assert.That(aim(3, 34), Is.GreaterThan(aim(3, 28)));
         }
 
-        [Test]
-        public void TestRelaxDirectionalOverlap()
+        [TestCase(false)]
+        [TestCase(true)]
+        public void TestDirectionalOverlap(bool relax)
         {
             double aim(Vector2 axis, Vector2 velocity, float spacing)
             {
@@ -471,7 +634,7 @@ namespace osu.Game.Rulesets.Osu.Tests
                 {
                     Position = new Vector2(256, 192) + velocity * (i - 40) + axis * (i % 2 == 0 ? spacing / 2 : -spacing / 2)
                 });
-                return ((OsuDifficultyAttributes)CreateDifficultyCalculator(map).Calculate(new Mod[] { new OsuModRelax() })).AimDifficulty;
+                return ((OsuDifficultyAttributes)CreateDifficultyCalculator(map).Calculate(relax ? new Mod[] { new OsuModRelax() } : Array.Empty<Mod>())).AimDifficulty;
             }
 
             var horizontal = new Vector2(3, 0);
@@ -550,6 +713,237 @@ namespace osu.Game.Rulesets.Osu.Tests
             Assert.That(extended.CircleSize.Value, Is.EqualTo(11));
             Assert.That(extended.ApproachRate.Value, Is.EqualTo(-3.1f).Within(CHECK_PRECISION));
             Assert.That(extended.OverallDifficulty.Value, Is.EqualTo(10.7f).Within(CHECK_PRECISION));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void TestAccuracyUsesBoundedEffectiveDifficulty(bool modSpecific)
+        {
+            var map = GetBeatmap("diffcalc-test");
+            PerformanceCalculator calculator = modSpecific ? new OsuModSpecificPerformanceCalculator() : new OsuPerformanceCalculator();
+            var attributes = new OsuDifficultyAttributes { HitCircleCount = 1000, MaxCombo = 1000 };
+
+            double rate(float od, double speed, int ok = 0)
+            {
+                var da = new OsuModDifficultyAdjust { ExtendedLimits = { Value = true }, OverallDifficulty = { Value = od } };
+                var score = new ScoreInfo(map.Beatmap.BeatmapInfo, CreateRuleset().RulesetInfo)
+                {
+                    Mods = speed == 1 ? [da] : [da, new OsuModDoubleTime { SpeedChange = { Value = speed } }],
+                    Accuracy = 1 - ok / 1500.0,
+                    MaxCombo = 1000,
+                    Statistics = { [HitResult.Great] = 1000 - ok, [HitResult.Ok] = ok }
+                };
+
+                return ((OsuPerformanceAttributes)calculator.Calculate(score, attributes)).Accuracy;
+            }
+
+            double normal = rate(10, 1);
+            double fast = rate(10, 1.5);
+            double fastest = rate(11, 2);
+            Assert.That(normal, Is.EqualTo(2.83 * Math.Pow(1.52163, 10)).Within(1e-6));
+            Assert.That(fast, Is.GreaterThan(normal));
+            Assert.That(fastest, Is.GreaterThan(fast).And.LessThan(normal * 1.24));
+            Assert.That(fastest, Is.EqualTo(rate(10, 2)));
+            Assert.That(rate(11, 2, 1), Is.LessThan(fastest));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void TestStationaryMixedHeads(bool relax)
+        {
+            Mod[] mods = relax ? [new OsuModRelax()] : [];
+
+            double aim(int offset, bool slidersOnly)
+            {
+                var map = createPattern(i =>
+                {
+                    int sign = i % 2 == 0 ? 1 : -1;
+                    var position = new Vector2(256 + sign * offset, 192);
+                    if (sign == 1 && !slidersOnly)
+                        return new HitCircle { Position = position };
+
+                    return new Slider
+                    {
+                        Position = position,
+                        SliderVelocityMultiplier = 10,
+                        GenerateTicks = false,
+                        Path = new SliderPath(PathType.LINEAR, new[] { Vector2.Zero, new Vector2(-sign * 20, 0) })
+                    };
+                }, i => i * 100);
+
+                return ((OsuDifficultyAttributes)CreateDifficultyCalculator(map).Calculate(mods)).AimDifficulty;
+            }
+
+            Assert.That(aim(32, false), Is.Zero);
+            Assert.That(aim(32, true), Is.Zero);
+            Assert.That(aim(120, false), Is.Positive);
+            Assert.That(aim(120, true), Is.Positive);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void TestSliderTrackingNeedsOneCommonPosition(bool relax)
+        {
+            Mod[] mods = relax ? [new OsuModRelax()] : [];
+
+            double aim(int length, bool alternate)
+            {
+                var map = createPattern(i => new Slider
+                {
+                    Position = new Vector2(256, 192),
+                    SliderVelocityMultiplier = 10,
+                    GenerateTicks = false,
+                    Path = new SliderPath(PathType.LINEAR, new[] { Vector2.Zero, new Vector2(alternate && i % 2 == 0 ? -length : length, 0) })
+                }, i => i * 100);
+
+                map.Beatmap.ControlPointInfo.Add(0, new TimingControlPoint { BeatLength = 1600 / 6.0 });
+                return ((OsuDifficultyAttributes)CreateDifficultyCalculator(map).Calculate(mods)).AimDifficulty;
+            }
+
+            // The ball is judged 78 or 114 px from the head, with a 90 px follow radius.
+            // At 114 px each slider alone is stationary, but opposite sweeps need different points.
+            Assert.That(aim(294, true), Is.Zero);
+            Assert.That(aim(330, false), Is.Zero);
+            Assert.That(aim(330, true), Is.Positive.And.LessThan(aim(400, true)));
+        }
+
+        [TestCase(false, false)]
+        [TestCase(false, true)]
+        [TestCase(true, false)]
+        [TestCase(true, true)]
+        public void TestPaddingDoesNotImprovePerformance(bool relax, bool blinds)
+        {
+            Mod[] mods = blinds ? [new OsuModBlinds()] : [new OsuModFlashlight()];
+            if (relax)
+                mods = mods.Append<Mod>(new OsuModRelax()).ToArray();
+
+            OsuPerformanceAttributes rate(int pad, bool stack, int ok)
+            {
+                var map = createPattern(i => new HitCircle { Position = new Vector2(i % 2 == 0 ? 96 : 416, 192) }, i => i * 100);
+                for (int i = 0; i < pad; i++)
+                {
+                    double time = 8500 + i * 60;
+                    ((Beatmap)map.Beatmap).HitObjects.Add(stack
+                        ? new HitCircle { StartTime = time, Position = new Vector2(416, 192) }
+                        : new Spinner { StartTime = time, Duration = 50 });
+                }
+
+                var attributes = (OsuDifficultyAttributes)CreateDifficultyCalculator(map).Calculate(mods);
+                return missScore(map, attributes, mods, 0, attributes.MaxCombo, ok: ok);
+            }
+
+            foreach (int ok in new[] { 0, 8 })
+            {
+                var control = rate(0, false, ok);
+                var padded = rate(2000, false, ok);
+                Assert.That(control.Total, Is.Positive);
+                Assert.That(padded.Aim, Is.EqualTo(control.Aim).Within(1e-6));
+                Assert.That(padded.Speed, Is.EqualTo(control.Speed).Within(1e-6));
+                Assert.That(padded.Flashlight, Is.EqualTo(control.Flashlight).Within(1e-6));
+                Assert.That(padded.Total, Is.EqualTo(control.Total).Within(1e-6));
+            }
+
+            if (relax)
+            {
+                // With the same eight mistimed heads the 2000 free greats used
+                // to dilute the error, raising PP more than fourfold.
+                var control = rate(0, false, 8);
+                var stacked = rate(2000, true, 8);
+                Assert.That(stacked.Total, Is.LessThan(control.Total * 1.1));
+                Assert.That(stacked.Flashlight, Is.LessThanOrEqualTo(control.Flashlight * 1.1));
+            }
+
+            // Stacks still require tapping on manual play, but cannot sustain an aim length bonus.
+            Assert.That(rate(2000, true, 0).Aim, Is.LessThan(rate(0, false, 0).Aim * 1.1));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void TestLosingAnotherSliderTailCannotImproveSpeed(bool modSpecific)
+        {
+            var map = GetBeatmap("diffcalc-test");
+            PerformanceCalculator calculator = modSpecific ? new OsuModSpecificPerformanceCalculator() : new OsuPerformanceCalculator();
+            var attributes = new OsuDifficultyAttributes
+            {
+                HitCircleCount = 60,
+                SliderCount = 20,
+                MaxCombo = 120,
+                SpeedDifficulty = 5,
+                SpeedNoteCount = 60,
+                SpeedDifficultStrainCount = 30,
+            };
+
+            OsuPerformanceAttributes rate(int tails)
+            {
+                var score = new ScoreInfo(map.Beatmap.BeatmapInfo, CreateRuleset().RulesetInfo)
+                {
+                    MaxCombo = 72,
+                    Accuracy = 1 - (60 + tails * 150) / 27600.0,
+                    Statistics =
+                    {
+                        [HitResult.Great] = 80, [HitResult.LargeTickHit] = 18,
+                        [HitResult.LargeTickMiss] = 2, [HitResult.SliderTailHit] = 20 - tails
+                    }
+                };
+                return (OsuPerformanceAttributes)calculator.Calculate(score, attributes);
+            }
+
+            var control = rate(0);
+            var worse = rate(1);
+            Assert.That(control.Speed, Is.Positive);
+            Assert.That(worse.Speed, Is.LessThanOrEqualTo(control.Speed));
+            Assert.That(worse.Total, Is.LessThanOrEqualTo(control.Total));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void TestClassicWithSliderHeadAccuracyUsesLazerSliderBreaks(bool modSpecific)
+        {
+            var map = GetBeatmap("diffcalc-test");
+            PerformanceCalculator calculator = modSpecific ? new OsuModSpecificPerformanceCalculator() : new OsuPerformanceCalculator();
+            var attributes = new OsuDifficultyAttributes
+            {
+                HitCircleCount = 425,
+                SliderCount = 363,
+                MaxCombo = 1184,
+                AimDifficulty = 5,
+                AimDifficultStrainCount = 100,
+                AimTopWeightedSliderFactor = 0.5,
+                SpeedDifficulty = 4,
+                SpeedNoteCount = 300,
+                SpeedDifficultStrainCount = 80,
+                SliderFactor = 0.9,
+            };
+
+            OsuPerformanceAttributes rate(params Mod[] mods)
+            {
+                var score = new ScoreInfo(map.Beatmap.BeatmapInfo, CreateRuleset().RulesetInfo)
+                {
+                    Mods = mods,
+                    MaxCombo = 566,
+                    Accuracy = 0.89,
+                    Statistics =
+                    {
+                        [HitResult.Great] = 650,
+                        [HitResult.Ok] = 125,
+                        [HitResult.Meh] = 2,
+                        [HitResult.Miss] = 11,
+                        [HitResult.LargeTickMiss] = 1,
+                        [HitResult.LargeTickHit] = 32,
+                        [HitResult.SliderTailHit] = 341,
+                    },
+                };
+                return (OsuPerformanceAttributes)calculator.Calculate(score, attributes);
+            }
+
+            var lazer = rate();
+            var classicWithHeads = rate(new OsuModClassic { NoSliderHeadAccuracy = { Value = false } });
+            var classicDefault = rate(new OsuModClassic());
+
+            Assert.That(classicWithHeads.AimEstimatedSliderBreaks, Is.Zero);
+            Assert.That(classicWithHeads.EffectiveMissCount, Is.EqualTo(lazer.EffectiveMissCount));
+            Assert.That(classicWithHeads.Aim, Is.EqualTo(lazer.Aim).Within(1e-9));
+            Assert.That(classicDefault.AimEstimatedSliderBreaks, Is.Positive);
         }
 
         [Test]
@@ -876,6 +1270,337 @@ namespace osu.Game.Rulesets.Osu.Tests
             };
 
             return (OsuPerformanceAttributes)new OsuModSpecificPerformanceCalculator().Calculate(score, attributes);
+        }
+
+        [Test]
+        public void TestSpeedDeviationMonotonicityAcrossClassicAndNormalModes()
+        {
+            var ruleset = new OsuRuleset();
+            const int count = 1000;
+
+            foreach (int gap in new[] { 50, 75, 100, 150 })
+            {
+                foreach (int span in new[] { 100, 240, 400 })
+                {
+                    foreach (int od in new[] { 0, 2, 5 })
+                    {
+                        var beatmap = new Beatmap
+                        {
+                            BeatmapInfo = { Ruleset = ruleset.RulesetInfo },
+                            Difficulty = new BeatmapDifficulty { CircleSize = 4, ApproachRate = 8, OverallDifficulty = od, DrainRate = 5, SliderMultiplier = 1.4 },
+                            StackLeniency = 0,
+                        };
+
+                        for (int i = 0; i < count; i++)
+                            beatmap.HitObjects.Add(new HitCircle { StartTime = 1000 + i * gap, Position = new Vector2(256 + (i % 2 == 0 ? -span : span) / 2f, 96 + (i % 3) * 96) });
+
+                        var map = new TestWorkingBeatmap(beatmap);
+
+                        for (int mode = 0; mode < 4; mode++)
+                        {
+                            Mod[] mods = mode switch
+                            {
+                                0 => [],
+                                1 => [new OsuModClassic()],
+                                2 => [new OsuModClassic(), new OsuModScoreV1()],
+                                _ => [new OsuModClassic(), new OsuModScoreV2()],
+                            };
+
+                            var attrs = (OsuDifficultyAttributes)new OsuModSpecificDifficultyCalculator(ruleset.RulesetInfo, map).Calculate(mods);
+
+                            double calc(bool worse)
+                            {
+                                int ok = worse ? 0 : 1;
+                                int meh = worse ? 1 : 0;
+                                double acc = ((count - 1) * 300d + ok * 100d + meh * 50d) / (count * 300d);
+                                int basePoint = worse ? 50 : 100;
+                                long? legacy = mode == 2
+                                    ? (long)(attrs.MaximumLegacyComboScore + count * 300) - (300 - basePoint)
+                                      - (int)((count - 2) * (300 / 25 * attrs.LegacyScoreBaseMultiplier))
+                                      + (int)((count - 2) * (basePoint / 25 * attrs.LegacyScoreBaseMultiplier))
+                                    : null;
+
+                                var score = new ScoreInfo(beatmap.BeatmapInfo, ruleset.RulesetInfo)
+                                {
+                                    Mods = mods,
+                                    Accuracy = acc,
+                                    MaxCombo = count,
+                                    LegacyTotalScore = legacy,
+                                    Statistics = { [HitResult.Great] = count - 1, [HitResult.Ok] = ok, [HitResult.Meh] = meh },
+                                    MaximumStatistics = { [HitResult.Great] = count },
+                                };
+                                return new OsuModSpecificPerformanceCalculator().Calculate(score, attrs).Total;
+                            }
+
+                            double better = calc(false);
+                            double worse = calc(true);
+                            Assert.That(double.IsFinite(better) && double.IsFinite(worse), Is.True);
+                            Assert.That(worse, Is.LessThanOrEqualTo(better + 1e-9), $"gap={gap}, span={span}, od={od}, mode={mode}");
+                        }
+                    }
+                }
+            }
+
+            // Direct sweep across the pLowerBound = 0.01 threshold for OD 0, 5, 10.
+            foreach (int od in new[] { 0, 5, 10 })
+            {
+                double greatW = 80 - 6 * od - 0.5;
+                double okW = 140 - 8 * od - 0.5;
+                double mehW = 200 - 10 * od - 0.5;
+                double cap = okW / Math.Sqrt(3);
+
+                double previous = 0;
+
+                for (int ok = 0; ok <= 100; ok++)
+                {
+                    double? d = OsuPerformanceCalculator.CalculateSpeedDeviation(100, 100, ok, 0, 0, greatW, okW, mehW);
+                    Assert.That(d, Is.Not.Null);
+                    Assert.That(d!.Value, Is.InRange(previous - 1e-12, cap + 1e-12), $"od={od}, ok={ok}");
+                    previous = d.Value;
+                }
+
+                for (int meh = 1; meh <= 100; meh++)
+                {
+                    double? d = OsuPerformanceCalculator.CalculateSpeedDeviation(100, 100, 100 - meh, meh, 0, greatW, okW, mehW);
+                    Assert.That(d, Is.Not.Null);
+                    Assert.That(d!.Value, Is.GreaterThanOrEqualTo(previous - 1e-12), $"od={od}, ok={100 - meh}, meh={meh}");
+                    previous = d.Value;
+                }
+            }
+        }
+
+        [Test]
+        public void TestClassicSliderScoreOrderWithLegacyScore()
+        {
+            var ruleset = new OsuRuleset();
+            var beatmap = new Beatmap
+            {
+                BeatmapInfo = { Ruleset = ruleset.RulesetInfo },
+                Difficulty = new BeatmapDifficulty { CircleSize = 4, ApproachRate = 9, OverallDifficulty = 5, SliderMultiplier = 1.4, SliderTickRate = 1 },
+                StackLeniency = 0,
+            };
+            beatmap.ControlPointInfo.Add(0, new TimingControlPoint { BeatLength = 500 });
+
+            for (int i = 0; i < 50; i++)
+            {
+                double t = 1000 + i * 250;
+                beatmap.HitObjects.Add(new HitCircle { StartTime = t, Position = new Vector2(i % 2 == 0 ? 120 : 392, 192) });
+                beatmap.HitObjects.Add(new Slider
+                {
+                    StartTime = t + 125,
+                    Position = new Vector2(i % 2 == 0 ? 392 : 120, 192),
+                    Path = new SliderPath(PathType.LINEAR, new[] { Vector2.Zero, new Vector2(i % 2 == 0 ? -120 : 120, 0) }),
+                });
+            }
+
+            var map = new TestWorkingBeatmap(beatmap);
+            Mod[] mods = [new OsuModClassic(), new OsuModScoreV1()];
+            var attrs = (OsuDifficultyAttributes)new OsuModSpecificDifficultyCalculator(ruleset.RulesetInfo, map).Calculate(mods);
+            Assert.That(attrs.SliderCount, Is.EqualTo(50));
+
+            OsuPerformanceAttributes rate(int ok, int meh, int miss, long legacy)
+            {
+                int great = 100 - ok - meh - miss;
+                var score = new ScoreInfo(beatmap.BeatmapInfo, ruleset.RulesetInfo)
+                {
+                    Mods = mods,
+                    Accuracy = (great * 300d + ok * 100d + meh * 50d) / 30000d,
+                    MaxCombo = attrs.MaxCombo / 2,
+                    LegacyTotalScore = legacy,
+                    Statistics = { [HitResult.Great] = great, [HitResult.Ok] = ok, [HitResult.Meh] = meh, [HitResult.Miss] = miss },
+                    MaximumStatistics = { [HitResult.Great] = 100 },
+                };
+                return (OsuPerformanceAttributes)new OsuModSpecificPerformanceCalculator().Calculate(score, attrs);
+            }
+
+            const long base_legacy = 450000;
+            var best = rate(9, 0, 1, base_legacy);
+            var worseMeh = rate(8, 1, 1, base_legacy - 50);
+            var worseMiss = rate(8, 0, 2, base_legacy - 100);
+
+            Assert.That(best.ScoreBasedEstimatedMissCount, Is.Null);
+            Assert.That(worseMeh.ScoreBasedEstimatedMissCount, Is.Null);
+            Assert.That(worseMiss.ScoreBasedEstimatedMissCount, Is.Null);
+            Assert.That(worseMeh.EffectiveMissCount, Is.GreaterThanOrEqualTo(best.EffectiveMissCount));
+            Assert.That(worseMiss.EffectiveMissCount, Is.GreaterThanOrEqualTo(worseMeh.EffectiveMissCount));
+            Assert.That(worseMeh.Total, Is.LessThanOrEqualTo(best.Total + 1e-9));
+            Assert.That(worseMiss.Total, Is.LessThanOrEqualTo(worseMeh.Total + 1e-9));
+        }
+
+        [Test]
+        public void TestRelaxManualSpinnerJudgementOrder()
+        {
+            var ruleset = new OsuRuleset();
+            Mod[] mods = [new OsuModRelax()];
+
+            foreach (int gap in new[] { 80, 120, 200, 400 })
+            {
+                foreach (int span in new[] { 100, 200, 340 })
+                {
+                    foreach (int length in new[] { 600, 1200, 2000 })
+                    {
+                        var sb = new StringBuilder();
+                        sb.Append("osu file format v14\n\n[General]\nMode:0\nStackLeniency:0\n\n[Metadata]\nTitle:RX spinner audit\nArtist:Local\nCreator:Local\nVersion:Audit\n\n[Difficulty]\nHPDrainRate:5\nCircleSize:4\nOverallDifficulty:8\nApproachRate:9\nSliderMultiplier:1.4\nSliderTickRate:1\n\n[TimingPoints]\n0,500,4,1,0,100,1,0\n\n[HitObjects]\n");
+                        int t = 1000;
+                        int k = 0;
+
+                        for (int group = 0; group < 4; group++)
+                        {
+                            if (group == 0)
+                            {
+                                sb.Append($"256,192,{t},8,0,{t + length},0:0:0:0:\n");
+                                t += length + gap;
+                            }
+
+                            for (int i = 0; i < (group == 0 ? 3 : 4); i++)
+                            {
+                                sb.Append($"{256 + (k % 2 == 0 ? -span : span) / 2},{96 + (k % 3) * 96},{t},1,0,0:0:0:0:\n");
+                                t += gap;
+                                k++;
+                            }
+
+                            sb.Append($"256,192,{t},8,0,{t + length},0:0:0:0:\n");
+                            t += length + gap;
+                        }
+
+                        using var stream = new MemoryStream(Encoding.UTF8.GetBytes(sb.ToString()));
+                        using var reader = new LineBufferedReader(stream);
+                        var decoded = Decoder.GetDecoder<Beatmap>(reader).Decode(reader);
+                        decoded.BeatmapInfo.Ruleset = ruleset.RulesetInfo;
+                        var wb = new TestWorkingBeatmap(decoded);
+                        var playable = wb.GetPlayableBeatmap(ruleset.RulesetInfo, mods);
+                        var spinners = playable.HitObjects.OfType<Spinner>().ToArray();
+
+                        Assert.That(spinners, Has.Length.EqualTo(5));
+                        Assert.That(spinners.All(s => s.SpinsRequired > 0), Is.True);
+
+                        var attrs = (OsuDifficultyAttributes)new OsuModSpecificDifficultyCalculator(ruleset.RulesetInfo, wb).Calculate(mods);
+                        Assert.That(attrs.AutoSpinnerCount, Is.Zero);
+
+                        double calc(int g)
+                        {
+                            int ok = 16 - g;
+                            var score = new ScoreInfo(decoded.BeatmapInfo, ruleset.RulesetInfo)
+                            {
+                                Mods = mods,
+                                Accuracy = (g * 300d + ok * 100d) / 6000d,
+                                MaxCombo = 4,
+                                Statistics = { [HitResult.Great] = g, [HitResult.Ok] = ok, [HitResult.Miss] = 4 },
+                                MaximumStatistics = { [HitResult.Great] = 20 },
+                            };
+                            return new OsuModSpecificPerformanceCalculator().Calculate(score, attrs).Total;
+                        }
+
+                        double before = calc(1);
+                        double after = calc(2);
+                        Assert.That(after, Is.GreaterThanOrEqualTo(before), $"gap={gap}, span={span}, length={length}");
+                    }
+                }
+            }
+
+            // Positive-PP regime where countGreat < SpinnerCount (3 -> 4 vs 5 manual spinners),
+            // so the old Math.Min(SpinnerCount, countGreat) removal would have decreased accuracy and PP.
+            var posBuilder = new StringBuilder();
+            posBuilder.Append("osu file format v14\n\n[General]\nMode:0\nStackLeniency:0\n\n[Metadata]\nTitle:RX spinner positive\nArtist:Local\nCreator:Local\nVersion:Audit\n\n[Difficulty]\nHPDrainRate:5\nCircleSize:4\nOverallDifficulty:8\nApproachRate:9\nSliderMultiplier:1.4\nSliderTickRate:1\n\n[TimingPoints]\n0,500,4,1,0,100,1,0\n\n[HitObjects]\n");
+            int pt = 1000;
+
+            for (int i = 0; i < 40; i++)
+            {
+                posBuilder.Append($"{256 + (i % 2 == 0 ? -170 : 170)},{96 + (i % 3) * 96},{pt},1,0,0:0:0:0:\n");
+                pt += 120;
+            }
+
+            for (int s = 0; s < 5; s++)
+            {
+                posBuilder.Append($"256,192,{pt},8,0,{pt + 1200},0:0:0:0:\n");
+                pt += 1320;
+            }
+
+            using var posStream = new MemoryStream(Encoding.UTF8.GetBytes(posBuilder.ToString()));
+            using var posReader = new LineBufferedReader(posStream);
+            var posDecoded = Decoder.GetDecoder<Beatmap>(posReader).Decode(posReader);
+            posDecoded.BeatmapInfo.Ruleset = ruleset.RulesetInfo;
+            var posWb = new TestWorkingBeatmap(posDecoded);
+            var posSpinners = posWb.GetPlayableBeatmap(ruleset.RulesetInfo, mods).HitObjects.OfType<Spinner>().ToArray();
+            Assert.That(posSpinners, Has.Length.EqualTo(5));
+            Assert.That(posSpinners.All(s => s.SpinsRequired > 0), Is.True);
+
+            var posAttrs = (OsuDifficultyAttributes)new OsuModSpecificDifficultyCalculator(ruleset.RulesetInfo, posWb).Calculate(mods);
+            Assert.That(posAttrs.AutoSpinnerCount, Is.Zero);
+
+            double posCalc(int g)
+            {
+                int ok = 41 - g;
+                var score = new ScoreInfo(posDecoded.BeatmapInfo, ruleset.RulesetInfo)
+                {
+                    Mods = mods,
+                    Accuracy = (g * 300d + ok * 100d) / (45 * 300d),
+                    MaxCombo = 20,
+                    Statistics = { [HitResult.Great] = g, [HitResult.Ok] = ok, [HitResult.Miss] = 4 },
+                    MaximumStatistics = { [HitResult.Great] = 45 },
+                };
+                return new OsuModSpecificPerformanceCalculator().Calculate(score, posAttrs).Total;
+            }
+
+            double posBefore = posCalc(3);
+            double posAfter = posCalc(4);
+            Assert.That(posBefore, Is.Positive);
+            Assert.That(posAfter, Is.GreaterThan(posBefore));
+        }
+
+        [Test]
+        public void TestTouchDeviceRelaxIncludesSliderTracking()
+        {
+            Mod[] relax = [new OsuModRelax()];
+            Mod[] touch = [new OsuModRelax(), new OsuModTouchDevice()];
+
+            var circles = createPattern(i => new HitCircle { Position = new Vector2(i % 2 == 0 ? 56 : 456, 192) }, i => i * 100);
+            var circleAttrs = (OsuDifficultyAttributes)CreateDifficultyCalculator(circles).Calculate(touch);
+            Assert.That(circleAttrs.RelaxTouchMotion, Is.Zero);
+            Assert.That(perfectScore(circles, circleAttrs, touch).Total, Is.Zero);
+
+            var stationarySliders = createPattern(i => new Slider
+            {
+                Position = new Vector2(i % 2 == 0 ? 56 : 456, 192),
+                SliderVelocityMultiplier = 10,
+                GenerateTicks = false,
+                Path = new SliderPath(PathType.LINEAR, new[] { Vector2.Zero, new Vector2(i % 2 == 0 ? 20 : -20, 0) }),
+            }, i => i * 100);
+            var stationaryAttrs = (OsuDifficultyAttributes)CreateDifficultyCalculator(stationarySliders).Calculate(touch);
+            Assert.That(stationaryAttrs.RelaxTouchMotion, Is.Zero);
+            Assert.That(perfectScore(stationarySliders, stationaryAttrs, touch).Total, Is.Zero);
+
+            var sweepingSliders = createPattern(i => new Slider
+            {
+                Position = new Vector2(i % 2 == 0 ? 56 : 456, 192),
+                SliderVelocityMultiplier = 10,
+                GenerateTicks = false,
+                Path = new SliderPath(PathType.LINEAR, new[] { Vector2.Zero, new Vector2(i % 2 == 0 ? 400 : -400, 0) }),
+            }, i => i * 100);
+            sweepingSliders.Beatmap.ControlPointInfo.Add(0, new TimingControlPoint { BeatLength = 1600 / 6.0 });
+
+            var rxAttrs = (OsuDifficultyAttributes)CreateDifficultyCalculator(sweepingSliders).Calculate(relax);
+            var tdAttrs = (OsuDifficultyAttributes)CreateDifficultyCalculator(sweepingSliders).Calculate(touch);
+
+            Assert.That(tdAttrs.RelaxTouchMotion, Is.GreaterThan(0).And.LessThanOrEqualTo(1));
+            Assert.That(perfectScore(sweepingSliders, rxAttrs, relax).Total, Is.Positive);
+            Assert.That(perfectScore(sweepingSliders, tdAttrs, touch).Total, Is.Positive);
+        }
+
+        [Test]
+        public void TestOsuLegacyScoreSimulatorReuseIsPure()
+        {
+            var map = GetBeatmap("diffcalc-test");
+            var playable = map.GetPlayableBeatmap(CreateRuleset().RulesetInfo);
+            var simulator = new OsuLegacyScoreSimulator();
+
+            var first = simulator.Simulate(map, playable);
+            var second = simulator.Simulate(map, playable);
+
+            Assert.That(second.MaxCombo, Is.EqualTo(first.MaxCombo));
+            Assert.That(second.BonusScore, Is.EqualTo(first.BonusScore));
+            Assert.That(second.ComboScore, Is.EqualTo(first.ComboScore));
+            Assert.That(second.AccuracyScore, Is.EqualTo(first.AccuracyScore));
         }
 
         protected override DifficultyCalculator CreateDifficultyCalculator(IWorkingBeatmap beatmap)
