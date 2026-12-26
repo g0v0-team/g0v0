@@ -14,15 +14,31 @@ namespace osu.Game.Rulesets.Taiko.Tests
     {
         protected override string ResourceAssembly => "osu.Game.Rulesets.Taiko";
 
-        [TestCase(3.3190848563395079d, 200, "diffcalc-test")]
-        [TestCase(3.3190848563395079d, 200, "diffcalc-test-strong")]
+        [TestCase(3.310623812900213d, 200, "diffcalc-test")]
+        [TestCase(3.310623812900213d, 200, "diffcalc-test-strong")]
         public void Test(double expectedStarRating, int expectedMaxCombo, string name)
             => base.Test(expectedStarRating, expectedMaxCombo, name);
 
-        [TestCase(4.4551414906554987d, 200, "diffcalc-test")]
-        [TestCase(4.4551414906554987d, 200, "diffcalc-test-strong")]
+        [TestCase(4.4593478450231014d, 200, "diffcalc-test")]
+        [TestCase(4.4593478450231014d, 200, "diffcalc-test-strong")]
         public void TestClockRateAdjusted(double expectedStarRating, int expectedMaxCombo, string name)
             => Test(expectedStarRating, expectedMaxCombo, name, new TaikoModDoubleTime());
+
+        [TestCase(1)]
+        [TestCase(173)]
+        [TestCase(399)]
+        [TestCase(749)]
+        public void TestOffsetDoesNotChangeRating(int offset)
+        {
+            var beatmap = GetBeatmap("diffcalc-test");
+            var expected = CreateDifficultyCalculator(beatmap).Calculate();
+
+            foreach (var hitObject in beatmap.Beatmap.HitObjects)
+                hitObject.StartTime += offset;
+
+            var shifted = CreateDifficultyCalculator(beatmap).Calculate();
+            Assert.That(shifted.StarRating, Is.EqualTo(expected.StarRating).Within(CHECK_PRECISION));
+        }
 
         protected override DifficultyCalculator CreateDifficultyCalculator(IWorkingBeatmap beatmap) => new TaikoDifficultyCalculator(new TaikoRuleset().RulesetInfo, beatmap);
 

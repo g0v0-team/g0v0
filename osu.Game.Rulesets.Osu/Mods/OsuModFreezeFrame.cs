@@ -36,6 +36,29 @@ namespace osu.Game.Rulesets.Osu.Mods
         //mod breaks normal approach circle preempt
         private double originalPreempt;
 
+        /// <summary>
+        /// The time each of the beatmap's hitobjects is shown for before its approach starts, with this mod applied.
+        /// </summary>
+        public static double[] PreemptExtensions(IBeatmap beatmap)
+        {
+            double[] extensions = new double[beatmap.HitObjects.Count];
+            double lastNewComboTime = 0;
+
+            for (int i = 0; i < beatmap.HitObjects.Count; i++)
+            {
+                if (beatmap.HitObjects[i] is not OsuHitObject obj)
+                    continue;
+
+                if (obj.NewCombo)
+                    lastNewComboTime = obj.StartTime;
+
+                if (obj is not Spinner)
+                    extensions[i] = obj.StartTime - lastNewComboTime;
+            }
+
+            return extensions;
+        }
+
         public void ApplyToBeatmap(IBeatmap beatmap)
         {
             var firstHitObject = beatmap.HitObjects.OfType<OsuHitObject>().FirstOrDefault();

@@ -14,13 +14,29 @@ namespace osu.Game.Rulesets.Catch.Tests
     {
         protected override string ResourceAssembly => "osu.Game.Rulesets.Catch.Tests";
 
-        [TestCase(4.039861734717169d, 127, "diffcalc-test")]
+        [TestCase(4.01137669257173d, 127, "diffcalc-test")]
         public void Test(double expectedStarRating, int expectedMaxCombo, string name)
             => base.Test(expectedStarRating, expectedMaxCombo, name);
 
-        [TestCase(5.1527173897800873d, 127, "diffcalc-test")]
+        [TestCase(5.1807725425763715d, 127, "diffcalc-test")]
         public void TestClockRateAdjusted(double expectedStarRating, int expectedMaxCombo, string name)
             => Test(expectedStarRating, expectedMaxCombo, name, new CatchModDoubleTime());
+
+        [TestCase(1)]
+        [TestCase(173)]
+        [TestCase(399)]
+        [TestCase(749)]
+        public void TestOffsetDoesNotChangeRating(int offset)
+        {
+            var beatmap = GetBeatmap("diffcalc-test");
+            var expected = CreateDifficultyCalculator(beatmap).Calculate();
+
+            foreach (var hitObject in beatmap.Beatmap.HitObjects)
+                hitObject.StartTime += offset;
+
+            var shifted = CreateDifficultyCalculator(beatmap).Calculate();
+            Assert.That(shifted.StarRating, Is.EqualTo(expected.StarRating).Within(CHECK_PRECISION));
+        }
 
         protected override DifficultyCalculator CreateDifficultyCalculator(IWorkingBeatmap beatmap) => new CatchDifficultyCalculator(new CatchRuleset().RulesetInfo, beatmap);
 

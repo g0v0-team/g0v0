@@ -1,5 +1,5 @@
-// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
-// See the LICENCE-OSU file in the repository root for full licence text.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh> & GooGuTeam. Licensed under the MIT Licence.
+// See the LICENCE & LICENCE-OSU file in the repository root for full licence text.
 
 using System;
 using System.Collections.Generic;
@@ -57,7 +57,10 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
         {
             double difficulty = ReadingEvaluator.EvaluateDifficultyOf(current, hasHiddenMod);
 
-            if (Mods.Any(m => m is OsuModTouchDevice))
+            // Without Relax, the touch model replaces the flat Touch Device nerf.
+            if (TouchModel.AppliesTo(Mods))
+                difficulty *= 1 + TouchModel.OCCLUSION_WEIGHT * ((OsuDifficultyHitObject)current).TouchOcclusion;
+            else if (Mods.Any(m => m is OsuModTouchDevice))
                 difficulty = DiffUtils.Pow(difficulty, 0.89);
 
             if (Mods.Any(m => m is OsuModMagnetised))
@@ -67,7 +70,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
             }
 
             if (Mods.Any(m => m is OsuModRelax))
-                difficulty *= 0.4;
+                difficulty *= 0.4 * ((OsuDifficultyHitObject)current).RelaxMovementFactor();
 
             if (Mods.Any(m => m is OsuModAutopilot))
                 difficulty *= 0.1;

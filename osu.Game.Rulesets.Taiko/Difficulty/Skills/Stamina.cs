@@ -60,9 +60,7 @@ namespace osu.Game.Rulesets.Taiko.Difficulty.Skills
             return SingleColourStamina ? DiffUtils.Logistic(-(index - 10) / 2.0, currentStrain) : currentStrain;
         }
 
-        protected override double CalculateInitialStrain(double time, DifficultyHitObject current) =>
-            SingleColourStamina
-                ? 0
-                : currentStrain * strainDecay(time - current.Previous(0).StartTime);
+        // Single-colour stamina has no carry across a window boundary.
+        protected override double StrainDecayBase => SingleColourStamina ? 0 : strain_decay_base;
     }
 }

@@ -5,15 +5,13 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
-using osu.Framework.Extensions.IEnumerableExtensions;
-using osu.Game.Beatmaps;
 using osu.Game.Rulesets.Difficulty;
 using osu.Game.Rulesets.Difficulty.Skills;
 using osu.Game.Rulesets.Difficulty.Utils;
 using osu.Game.Rulesets.Mods;
+using osu.Game.Rulesets.Osu.Difficulty.Preprocessing;
 using osu.Game.Rulesets.Osu.Difficulty.Skills;
 using osu.Game.Rulesets.Osu.Mods;
-using osu.Game.Rulesets.Osu.Objects;
 using osu.Game.Rulesets.Osu.Scoring;
 using osu.Game.Rulesets.Scoring;
 using osu.Game.Scoring;
@@ -31,6 +29,10 @@ namespace osu.Game.Rulesets.Osu.Difficulty
     public class OsuModSpecificPerformanceCalculator : PerformanceCalculator
     {
         public const double RELAX_MULTIPLIER = 1.18;
+
+        public const double RELAX_TOUCH_MOTION_EXPONENT = 0.5;
+
+        private static readonly ScoreProcessor score_processor = new OsuScoreProcessor();
 
         private bool usingClassicSliderAccuracy;
         private bool usingScoreV2;
@@ -83,6 +85,17 @@ namespace osu.Game.Rulesets.Osu.Difficulty
         protected override PerformanceAttributes CreatePerformanceAttributes(IScoreInfo score, Mod[] mods, DifficultyAttributes attributes)
         {
             var osuAttributes = (OsuDifficultyAttributes)attributes;
+            var full = calculate(score, mods, osuAttributes);
+
+            // Relax rates misses by its own route.
+            if (mods.Any(m => m is OsuModRelax))
+                return full;
+
+            return OsuThinning.Apply(score, osuAttributes, full, (s, a) => calculate(s, mods, a));
+        }
+
+        private OsuPerformanceAttributes calculate(IScoreInfo score, Mod[] mods, OsuDifficultyAttributes osuAttributes)
+        {
 
             this.mods = mods;
 
@@ -97,15 +110,26 @@ namespace osu.Game.Rulesets.Osu.Difficulty
             countOk = score.Statistics.GetValueOrDefault(HitResult.Ok);
             countMeh = score.Statistics.GetValueOrDefault(HitResult.Meh);
             countMiss = score.Statistics.GetValueOrDefault(HitResult.Miss);
-            countSliderEndsDropped = osuAttributes.SliderCount - score.Statistics.GetValueOrDefault(HitResult.SliderTailHit);
+            countSliderEndsDropped = Math.Max(0, osuAttributes.SliderCount - score.Statistics.GetValueOrDefault(HitResult.SliderTailHit));
             countSliderTickMiss = score.Statistics.GetValueOrDefault(HitResult.LargeTickMiss);
-            effectiveMissCount = countMiss;
 
-            var difficulty = new BeatmapDifficulty(score.Beatmap!.Difficulty);
+            // Spun Out applies to the share of spinners among all judgements.
+            int allJudgements = totalHits;
 
-            mods.OfType<IApplicableToDifficulty>().ForEach(m => m.ApplyToDifficulty(difficulty));
+            // Relax gets spinners too short to need spinning as free greats. Count only circles and sliders, taking every spinner
+            // to be a great, so that padding a map with such spinners can neither dilute misses nor raise accuracy.
+            if (isRelax)
+            {
+                int spinners = Math.Min(osuAttributes.SpinnerCount, countGreat);
+                accuracy = accuracyWithout(score, spinners);
+                countGreat -= spinners;
+            }
 
-            clockRate = ModUtils.CalculateRateWithMods(mods);
+            aimEstimatedSliderBreaks = speedEstimatedSliderBreaks = 0;
+
+            var difficulty = OsuPerformanceCalculator.GetModdedDifficulty(score, mods);
+
+            clockRate = ModUtils.CalculateEffectiveRateWithMods(mods);
 
             HitWindows hitWindows = new OsuHitWindows();
             hitWindows.SetDifficulty(difficulty.OverallDifficulty);
@@ -114,8 +138,11 @@ namespace osu.Game.Rulesets.Osu.Difficulty
             okHitWindow = hitWindows.WindowFor(HitResult.Ok) / clockRate;
             mehHitWindow = hitWindows.WindowFor(HitResult.Meh) / clockRate;
 
-            approachRate = calculateRateAdjustedApproachRate(difficulty.ApproachRate, clockRate);
+            approachRate = OsuPerformanceCalculator.CalculateRateAdjustedApproachRate(difficulty.ApproachRate, clockRate);
             overallDifficulty = (79.5 - greatHitWindow) / 6;
+            if (isRelax)
+                overallDifficulty = Math.Clamp(overallDifficulty, 0, 10);
+
             drainRate = difficulty.DrainRate;
 
             double comboBasedEstimatedMissCount = calculateComboBasedEstimatedMissCount(osuAttributes);
@@ -146,43 +173,53 @@ namespace osu.Game.Rulesets.Osu.Difficulty
 
             double multiplier = OsuPerformanceCalculator.PERFORMANCE_BASE_MULTIPLIER;
 
+            if (!isRelax)
+                multiplier *= OsuPerformanceCalculator.AccuracyCurveMultiplier(accuracy);
+
             if (mods.Any(m => m is OsuModNoFail))
                 multiplier *= Math.Max(0.90, 1.0 - 0.02 * effectiveMissCount);
 
-            if (mods.Any(m => m is OsuModSpunOut) && totalHits > 0)
-                multiplier *= 1.0 - DiffUtils.Pow((double)osuAttributes.SpinnerCount / totalHits, 0.85);
+            if (mods.Any(m => m is OsuModSpunOut) && allJudgements > 0)
+                multiplier *= 1.0 - DiffUtils.Pow((double)osuAttributes.SpinnerCount / allJudgements, 0.85);
 
-            if (mods.Any(h => h is OsuModRelax))
-            {
-                // https://www.desmos.com/calculator/vspzsop6td
-                // we use OD13.3 as maximum since it's the value at which great hitwidow becomes 0
-                // this is well beyond currently maximum achievable OD which is 12.17 (DTx2 + DA with OD11)
-                double okMultiplier = 0.75 * Math.Max(0.0, overallDifficulty > 0.0 ? 1 - overallDifficulty / 13.33 : 1.0);
-                double mehMultiplier = Math.Max(0.0, overallDifficulty > 0.0 ? 1 - DiffUtils.Pow(overallDifficulty / 13.33, 5) : 1.0);
-
-                // As we're adding Oks and Mehs to an approximated number of combo breaks the result can be higher than total hits in specific scenarios (which breaks some calculations) so we need to clamp it.
-                effectiveMissCount = Math.Min(effectiveMissCount + countOk * okMultiplier + countMeh * mehMultiplier, totalHits);
-
+            if (isRelax)
                 multiplier *= RELAX_MULTIPLIER;
-            }
 
-            speedDeviation = calculateSpeedDeviation(osuAttributes);
+            speedDeviation = isRelax ? null : OsuPerformanceCalculator.CalculateSpeedDeviation(osuAttributes.SpeedNoteCount, totalHits, countOk, countMeh, countMiss, greatHitWindow, okHitWindow, mehHitWindow);
 
             double aimValue = computeAimValue(osuAttributes);
             double speedValue = computeSpeedValue(osuAttributes);
-            double accuracyValue = computeAccuracyValue(osuAttributes);
+            double accuracyValue = isRelax ? 0 : computeAccuracyValue(osuAttributes);
 
             double readingValue = computeReadingValue(osuAttributes);
             double flashlightValue = computeFlashlightValue(osuAttributes);
             double cognitionValue = OsuDifficultyCalculator.SumCognitionDifficulty(readingValue, flashlightValue);
 
             if (isRelax)
-            {
                 aimValue *= 1.715;
-                accuracyValue *= 1.52;
-            }
 
             double totalValue = DiffUtils.Norm(OsuPerformanceCalculator.PERFORMANCE_NORM_EXPONENT, aimValue, speedValue, accuracyValue, cognitionValue) * multiplier;
+
+            if (isRelax && (countMiss > 0 || countOk > 0 || countMeh > 0))
+            {
+                // Spinners too short to need spinning are free greats, so never let them absorb misses.
+                double route = RelaxRoute.Fraction(osuAttributes.RelaxMotionCurve, countMiss, countOk, countMeh);
+                aimValue *= route;
+                flashlightValue *= route;
+                readingValue *= route;
+                totalValue *= route;
+            }
+
+            // On a touch device Relax only needs the motion two fingers still need. The square root keeps ordinary
+            // jump maps at roughly the share upstream leaves for Touch Device, while removing two-spot alternation.
+            if (isRelax && osuAttributes.RelaxTouchMotion is double touchMotion && mods.Any(m => m is OsuModTouchDevice))
+            {
+                double touch = Math.Pow(touchMotion, RELAX_TOUCH_MOTION_EXPONENT);
+                aimValue *= touch;
+                flashlightValue *= touch;
+                readingValue *= touch;
+                totalValue *= touch;
+            }
 
             return new OsuPerformanceAttributes
             {
@@ -234,9 +271,13 @@ namespace osu.Game.Rulesets.Osu.Difficulty
 
             double lengthBonusBase = isRelax ? 0.88 : 0.95;
             double hitMultiple = isRelax ? 0.4 : 0.35;
-            double lengthBonus = lengthBonusBase + hitMultiple * Math.Min(1.0, totalHits / 2000.0) +
-                                 (totalHits > 2000 ? Math.Log10(totalHits / 2000.0) * 0.5 : 0.0);
+            int lengthHits = isRelax ? relaxLength(attributes) : totalHits;
+            double lengthBonus = lengthBonusBase + hitMultiple * Math.Min(1.0, lengthHits / 2000.0) +
+                                 (lengthHits > 2000 ? Math.Log10(lengthHits / 2000.0) * 0.5 : 0.0);
             aimValue *= lengthBonus;
+
+            if (isRelax)
+                aimValue *= relaxAimScale(attributes, OsuPerformanceCalculator.DifficultyToPerformance(attributes.AimDifficulty) * lengthBonus, lengthHits);
 
             if (effectiveMissCount > 0)
             {
@@ -253,20 +294,28 @@ namespace osu.Game.Rulesets.Osu.Difficulty
                 aimValue *= 1.0 + calculateTraceableBonus(attributes.SliderFactor);
             }
 
-            // R* Tweak acc bonus for RX
-            aimValue *= isRelax ? 0.3 + accuracy / 2.0 : accuracy;
+            // Slider tracking is already evaluated above. Apply the steep precision
+            // scaling only to head judgements, keeping the usual small accuracy bonus.
+            if (isRelax)
+            {
+                double headAccuracy = totalHits > 0 ? (6.0 * countGreat + 2 * countOk + countMeh) / (6.0 * totalHits) : 0;
+                aimValue *= (0.3 + accuracy / 2) * DiffUtils.Pow(headAccuracy, 22);
+            }
+            else
+                aimValue *= accuracy;
+
             // It is important to consider accuracy difficulty when scaling with accuracy.
             aimValue *= 0.98 + Math.Pow(Math.Max(0.0, overallDifficulty), 2) / 2500.0;
             // R* Bonus normal clock rate scores
-            if (isRelax && clockRate <= 1.0)
-                aimValue *= 1.20;
+            if (isRelax)
+                aimValue *= relaxClockRateBonus(clockRate);
 
             return aimValue;
         }
 
         private double computeSpeedValue(OsuDifficultyAttributes attributes)
         {
-            if (mods.Any(h => h is OsuModRelax) || speedDeviation == null)
+            if (isRelax || speedDeviation == null)
                 return 0.0;
 
             double speedValue = HarmonicSkill.DifficultyToPerformance(attributes.SpeedDifficulty);
@@ -299,6 +348,41 @@ namespace osu.Game.Rulesets.Osu.Difficulty
 
             return speedValue;
         }
+
+        // The bonus for normal clock rates fades out across the usual speed-up rates instead of
+        // ending at exactly 1, where a rate of 1.01 used to lose more than it gained in difficulty.
+        private static double relaxClockRateBonus(double clockRate) =>
+            1 + relax_clock_rate_bonus * (1 - DiffUtils.Smootherstep(clockRate, 1, relax_clock_rate_bonus_end));
+
+        private const double relax_clock_rate_bonus = 0.2;
+        private const double relax_clock_rate_bonus_end = 1.5;
+
+        // Calibrated on SS. Use the unpenalised aim as the reference so a miss or slider
+        // break cannot increase the multiplier. The entire bonus follows aim penalties.
+        private double relaxAimScale(OsuDifficultyAttributes attributes, double baseAim, int moving)
+        {
+            int targets = attributes.HitCircleCount + attributes.SliderCount;
+            if (targets == 0 || baseAim <= 0)
+                return 1;
+
+            double movement = DiffUtils.Smootherstep(attributes.AimDifficulty, 0, 0.5)
+                              * DiffUtils.Smootherstep(attributes.AimDifficultStrainCount / targets, 0, 0.05);
+            double length = DiffUtils.Pow(moving / 1000.0, moving < 1000 ? 0.3 : 0.1);
+            double reference = baseAim * relaxClockRateBonus(clockRate);
+            double ratio = 205 * Math.Exp(0.415 * (overallDifficulty - 10)) * length / reference;
+            double bonus = 0.87 * DiffUtils.Pow(ratio, 1.05);
+
+            // Relax taps by itself, so a great is lost only by arriving late, and arriving late takes a move
+            // near the limit of the player's speed. The timing bonus is therefore bounded by a multiple of the
+            // aim it follows, smoothly, instead of the former cap of 24 times aim that let easy maps at a high
+            // overall difficulty earn nearly the full bonus.
+            return 1 + movement * bonus / (1 + bonus / relax_timing_aim_limit);
+        }
+
+        /// <summary>
+        /// The most the Relax timing bonus can add, as a multiple of the aim value it scales.
+        /// </summary>
+        private const double relax_timing_aim_limit = 2;
 
         private double computeAccuracyValue(OsuDifficultyAttributes attributes)
         {
@@ -421,96 +505,9 @@ namespace osu.Game.Rulesets.Osu.Difficulty
         }
 
         private double calculateEstimatedSliderBreaks(double topWeightedSliderFactor, OsuDifficultyAttributes attributes)
-        {
-            int nonMissMistakes = countOk + countMeh;
-
-            if ((!usingClassicSliderAccuracy && !usingScoreV2) || nonMissMistakes == 0)
-                return 0;
-
-            double missedComboPercent = 1.0 - (double)scoreMaxCombo / attributes.MaxCombo;
-            double estimatedSliderBreaks = Math.Min(nonMissMistakes, effectiveMissCount * topWeightedSliderFactor);
-
-            // Scores with more Oks and Mehs are more likely to have slider breaks.
-            // We add an arbitrary value to both sides of the division to make it more stable on extreme ends.
-            double nonMissMistakeAdjustment = (nonMissMistakes - estimatedSliderBreaks + 4.5) / (nonMissMistakes + 4);
-
-            // There is a low probability of extra slider breaks on effective miss counts close to 1, as score based calculations are good at indicating if only a single break occurred.
-            estimatedSliderBreaks *= DiffUtils.Smoothstep(effectiveMissCount, 1, 2);
-
-            return estimatedSliderBreaks * nonMissMistakeAdjustment * DiffUtils.Logistic(missedComboPercent, 0.33, 15);
-        }
-
-        /// <summary>
-        /// Estimates player's deviation on speed notes using <see cref="calculateDeviation"/>, assuming worst-case.
-        /// Treats all speed notes as hit circles.
-        /// </summary>
-        private double? calculateSpeedDeviation(OsuDifficultyAttributes attributes)
-        {
-            if (totalSuccessfulHits == 0)
-                return null;
-
-            // Calculate accuracy assuming the worst case scenario
-            double speedNoteCount = attributes.SpeedNoteCount;
-            speedNoteCount += (totalHits - attributes.SpeedNoteCount) * 0.1;
-
-            // Assume worst case: all mistakes were on speed notes
-            double relevantCountMiss = Math.Min(countMiss, speedNoteCount);
-            double relevantCountMeh = Math.Min(countMeh, speedNoteCount - relevantCountMiss);
-            double relevantCountOk = Math.Min(countOk, speedNoteCount - relevantCountMiss - relevantCountMeh);
-            double relevantCountGreat = Math.Max(0, speedNoteCount - relevantCountMiss - relevantCountMeh - relevantCountOk);
-
-            return calculateDeviation(relevantCountGreat, relevantCountOk, relevantCountMeh);
-        }
-
-        /// <summary>
-        /// Estimates the player's tap deviation based on the OD, given number of greats, oks, mehs and misses,
-        /// assuming the player's mean hit error is 0. The estimation is consistent in that two SS scores on the same map with the same settings
-        /// will always return the same deviation. Misses are ignored because they are usually due to misaiming.
-        /// Greats and oks are assumed to follow a normal distribution, whereas mehs are assumed to follow a uniform distribution.
-        /// </summary>
-        private double? calculateDeviation(double relevantCountGreat, double relevantCountOk, double relevantCountMeh)
-        {
-            if (relevantCountGreat + relevantCountOk + relevantCountMeh <= 0)
-                return null;
-
-            // The sample proportion of successful hits.
-            double n = Math.Max(1, relevantCountGreat + relevantCountOk);
-            double p = relevantCountGreat / n;
-
-            // 99% critical value for the normal distribution (one-tailed).
-            const double z = 2.32634787404;
-
-            // We can be 99% confident that the population proportion is at least this value.
-            double pLowerBound = Math.Min(p, (n * p + z * z / 2) / (n + z * z) - z / (n + z * z) * Math.Sqrt(n * p * (1 - p) + z * z / 4));
-
-            double deviation;
-
-            // Tested max precision for the deviation calculation.
-            if (pLowerBound > 0.01)
-            {
-                // Compute deviation assuming greats and oks are normally distributed.
-                deviation = greatHitWindow / (DiffUtils.SQRT2 * DiffUtils.ErfInv(pLowerBound));
-
-                // Subtract the deviation provided by tails that land outside the ok hit window from the deviation computed above.
-                // This is equivalent to calculating the deviation of a normal distribution truncated at +-okHitWindow.
-                double okHitWindowTailAmount = Math.Sqrt(2 / Math.PI) * okHitWindow * Math.Exp(-0.5 * DiffUtils.Pow(okHitWindow / deviation, 2))
-                                               / (deviation * DiffUtils.Erf(okHitWindow / (DiffUtils.SQRT2 * deviation)));
-
-                deviation *= Math.Sqrt(1 - okHitWindowTailAmount);
-            }
-            else
-            {
-                // A tested limit value for the case of a score only containing oks.
-                deviation = okHitWindow / Math.Sqrt(3);
-            }
-
-            // Compute and add the variance for mehs, assuming that they are uniformly distributed.
-            double mehVariance = (mehHitWindow * mehHitWindow + okHitWindow * mehHitWindow + okHitWindow * okHitWindow) / 3;
-
-            deviation = Math.Sqrt(((relevantCountGreat + relevantCountOk) * DiffUtils.Pow(deviation, 2) + relevantCountMeh * mehVariance) / (relevantCountGreat + relevantCountOk + relevantCountMeh));
-
-            return deviation;
-        }
+            => usingClassicSliderAccuracy || usingScoreV2
+                ? OsuPerformanceCalculator.EstimateExtraSliderBreaks(totalImperfectHits, effectiveMissCount, topWeightedSliderFactor, scoreMaxCombo, attributes.MaxCombo)
+                : 0;
 
         // Calculates multiplier for speed to account for improper tapping based on the deviation and speed difficulty
         // https://www.desmos.com/calculator/dmogdhzofn
@@ -567,27 +564,53 @@ namespace osu.Game.Rulesets.Osu.Difficulty
         // to make it more punishing on maps with lower amount of hard sections.
         private double calculateMissPenalty(double missCount, double difficultStrainCount)
         {
-            if (!isRelax) return 0.93 / (missCount / (4 * Math.Log(Math.Max(1, difficultStrainCount))) + 1);
-            if (totalHits <= 0)
-                return 1.0;
+            if (!isRelax)
+                return 0.93 / (missCount / (4 * Math.Log(Math.Max(1, difficultStrainCount))) + 1);
 
-            double missPortion = missCount / totalHits;
-            missPortion = Math.Clamp(missPortion, 0.0, 1.0);
-
-            return 0.97 * DiffUtils.Pow(1.0 - DiffUtils.Pow(missPortion, 0.5), 1.0 + missCount / 1.5);
+            // Saturate the additional combo penalty. Actual misses have already
+            // reduced judgement quality and can also simplify the route.
+            return 0.5 + 0.5 / (1 + missCount / 20);
         }
 
         private double getComboScalingFactor(OsuDifficultyAttributes attributes) =>
             attributes.MaxCombo <= 0 ? 1.0 : Math.Min(DiffUtils.Pow(scoreMaxCombo, 0.8) / DiffUtils.Pow(attributes.MaxCombo, 0.8), 1.0);
 
-        private double calculateRateAdjustedApproachRate(double approachRate, double clockRate)
+        private int totalHits => countGreat + countOk + countMeh + countMiss;
+        private int totalImperfectHits => countOk + countMeh + countMiss;
+
+        /// <summary>
+        /// The accuracy of the score without the given number of greats.
+        /// </summary>
+        private double accuracyWithout(IScoreInfo score, int greats)
         {
-            double preempt = IBeatmapDifficultyInfo.DifficultyRange(approachRate, OsuHitObject.PREEMPT_MAX, OsuHitObject.PREEMPT_MID, OsuHitObject.PREEMPT_MIN) / clockRate;
-            return IBeatmapDifficultyInfo.InverseDifficultyRange(preempt, OsuHitObject.PREEMPT_MAX, OsuHitObject.PREEMPT_MID, OsuHitObject.PREEMPT_MIN);
+            if (greats == 0)
+                return accuracy;
+
+            // The base score of the best judgements that count towards accuracy, as the score processor adds it up.
+            // ScoreV1 and ScoreV2 count only basic judgements (see ScoreProcessor.ResultAffectsAccuracy).
+            bool basicOnly = usingScoreV2 || mods.Any(m => m is ModScoreV1);
+            double maximum = score.MaximumStatistics.Where(s => basicOnly ? s.Key.IsBasic() : s.Key.AffectsAccuracy())
+                                  .Sum(s => (double)s.Value * score_processor.GetBaseScoreForResult(s.Key));
+
+            // Without maximum statistics, take the accuracy to be over judgement counts.
+            if (maximum <= 0)
+                maximum = score_processor.GetBaseScoreForResult(HitResult.Great) * (double)totalHits;
+
+            double removed = score_processor.GetBaseScoreForResult(HitResult.Great) * (double)greats;
+
+            if (maximum <= removed)
+                return accuracy;
+
+            return Math.Clamp((accuracy * maximum - removed) / (maximum - removed), 0, 1);
         }
 
-        private int totalHits => countGreat + countOk + countMeh + countMiss;
-        private int totalSuccessfulHits => countGreat + countOk + countMeh;
-        private int totalImperfectHits => countOk + countMeh + countMiss;
+        // Length counts objects that need the cursor to move. Ranked maps weight 76-100% of their
+        // circles and sliders as movement, mostly partial moves, so allow a quarter on top: padding
+        // with objects hit from a parked cursor then adds little. Older cached attributes without
+        // the movement count fall back to every circle and slider.
+        private const double relax_length_allowance = 1.25;
+
+        private int relaxLength(OsuDifficultyAttributes attributes)
+            => attributes.RelaxMovementCount is double movement ? (int)Math.Round(Math.Min(totalHits, relax_length_allowance * movement)) : totalHits;
     }
 }

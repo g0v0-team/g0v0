@@ -1,5 +1,5 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
-// See the LICENCE-OSU file in the repository root for full licence text.
+﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh> & GooGuTeam. Licensed under the MIT Licence.
+// See the LICENCE & LICENCE-OSU file in the repository root for full licence text.
 
 using System;
 using System.Linq;
@@ -28,9 +28,11 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
 
         private double currentStrain;
 
-        private double strainDecay(double ms) => DiffUtils.Pow(0.15, ms / 1000);
+        private const double strain_decay_base = 0.15;
 
-        protected override double CalculateInitialStrain(double time, DifficultyHitObject current) => currentStrain * strainDecay(time - current.Previous().StartTime);
+        protected override double StrainDecayBase => strain_decay_base;
+
+        private double strainDecay(double ms) => DiffUtils.Pow(strain_decay_base, ms / 1000);
 
         protected override double StrainValueAt(DifficultyHitObject current)
         {
@@ -49,7 +51,8 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
         {
             double difficulty = FlashlightEvaluator.EvaluateDifficultyOf(current, Mods);
 
-            if (Mods.Any(m => m is OsuModTouchDevice))
+            // Without Relax, the touch model replaces the flat Touch Device nerf.
+            if (Mods.Any(m => m is OsuModTouchDevice) && !TouchModel.AppliesTo(Mods))
                 difficulty = DiffUtils.Pow(difficulty, 0.9);
 
             if (Mods.Any(m => m is OsuModMagnetised))
@@ -65,7 +68,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
             }
 
             if (Mods.Any(m => m is OsuModRelax))
-                difficulty *= 0.7;
+                difficulty *= 0.7 * ((OsuDifficultyHitObject)current).RelaxMovementFactor();
 
             if (Mods.Any(m => m is OsuModAutopilot))
                 difficulty *= 0.4;
@@ -77,7 +80,9 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
 
         public override double DifficultyValue()
         {
-            double sum = GetCurrentStrainPeaks().Sum();
+            // The sum of section peaks averaged over every alignment of the sections, so that it
+            // does not depend on where the map's objects fall against absolute time.
+            double sum = AverageSum();
 
             // Account for shorter maps having a higher ratio of 0 combo/100 combo flashlight radius.
             sum *= 0.7 + 0.1 * Math.Min(1.0, totalObjects / 200.0) +
