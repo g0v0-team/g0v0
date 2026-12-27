@@ -47,6 +47,47 @@ namespace osu.Game.Rulesets.Osu.UI
                 ? null
                 : new SettingsNote.Data(RulesetSettingsStrings.SliderViewportCustomSizeDescription, SettingsNote.Type.Warning), true);
 
+            var cursorDanceEnabled = config.GetBindable<bool>(OsuRulesetSetting.CursorDanceEnabled);
+
+            var cursorDanceMoverItem = new SettingsItemV2(new FormEnumDropdown<CursorDanceMover>
+            {
+                Caption = RulesetSettingsStrings.CursorDanceMover,
+                HintText = RulesetSettingsStrings.CursorDanceMoverDescription,
+                Current = config.GetBindable<CursorDanceMover>(OsuRulesetSetting.CursorDanceMover),
+            })
+            {
+                Keywords = new[] { "autoplay", "cursor", "dance" },
+            };
+
+            var cursorDanceSpinnerMoverItem = new SettingsItemV2(new FormEnumDropdown<CursorDanceSpinnerMover>
+            {
+                Caption = RulesetSettingsStrings.CursorDanceSpinnerMover,
+                HintText = RulesetSettingsStrings.CursorDanceSpinnerMoverDescription,
+                Current = config.GetBindable<CursorDanceSpinnerMover>(OsuRulesetSetting.CursorDanceSpinnerMover),
+            })
+            {
+                Keywords = new[] { "autoplay", "cursor", "dance", "spinner" },
+            };
+
+            var cursorDanceSpinnerRadiusItem = new SettingsItemV2(new FormSliderBar<double>
+            {
+                Caption = RulesetSettingsStrings.CursorDanceSpinnerRadius,
+                HintText = RulesetSettingsStrings.CursorDanceSpinnerRadiusDescription,
+                Current = config.GetBindable<double>(OsuRulesetSetting.CursorDanceSpinnerRadius),
+                KeyboardStep = 5,
+                LabelFormat = v => $"{v:0} px",
+            })
+            {
+                Keywords = new[] { "autoplay", "cursor", "dance", "spinner" },
+            };
+
+            cursorDanceEnabled.BindValueChanged(v =>
+            {
+                cursorDanceMoverItem.CanBeShown.Value = v.NewValue;
+                cursorDanceSpinnerMoverItem.CanBeShown.Value = v.NewValue;
+                cursorDanceSpinnerRadiusItem.CanBeShown.Value = v.NewValue;
+            }, true);
+
             Children = new Drawable[]
             {
                 new SettingsItemV2(new FormCheckBox
@@ -93,6 +134,18 @@ namespace osu.Game.Rulesets.Osu.UI
                     Caption = RulesetSettingsStrings.CursorRipples,
                     Current = config.GetBindable<bool>(OsuRulesetSetting.ShowCursorRipples)
                 }),
+                new SettingsItemV2(new FormCheckBox
+                {
+                    Caption = RulesetSettingsStrings.CursorDance,
+                    HintText = RulesetSettingsStrings.CursorDanceDescription,
+                    Current = cursorDanceEnabled,
+                })
+                {
+                    Keywords = new[] { "autoplay", "cursor", "dance" },
+                },
+                cursorDanceMoverItem,
+                cursorDanceSpinnerMoverItem,
+                cursorDanceSpinnerRadiusItem,
                 new SettingsItemV2(new FormEnumDropdown<PlayfieldBorderStyle>
                 {
                     Caption = RulesetSettingsStrings.PlayfieldBorderStyle,

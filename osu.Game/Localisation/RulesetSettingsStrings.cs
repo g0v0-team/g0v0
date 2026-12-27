@@ -413,6 +413,81 @@ namespace osu.Game.Localisation
         /// </summary>
         public static LocalisableString NegativeSpinnersInterruptSnakingDescription => new TranslatableString(getKey(@"negative_spinners_interrupt_snaking_description"), @"Like legacy, let spinners that end before they start stop later slider bodies from drawing or snaking in. Disabled treats such spinners as ending at their start time.");
 
+        /// <summary>
+        /// "Cursor Dance"
+        /// </summary>
+        public static LocalisableString CursorDance => new TranslatableString(getKey(@"cursor_dance"), @"Cursor Dance");
+
+        /// <summary>
+        /// "Make the Autoplay cursor move along a chosen pattern between hit objects. Only applies to Autoplay in the osu! ruleset."
+        /// </summary>
+        public static LocalisableString CursorDanceDescription => new TranslatableString(getKey(@"cursor_dance_description"), @"Make the Autoplay cursor move along a chosen pattern between hit objects. Only applies to Autoplay in the osu! ruleset.");
+
+        /// <summary>
+        /// "Cursor dance style"
+        /// </summary>
+        public static LocalisableString CursorDanceMover => new TranslatableString(getKey(@"cursor_dance_mover"), @"Cursor dance style");
+
+        /// <summary>
+        /// "How the cursor moves between hit objects. Sliders are always followed along their path to keep Autoplay accurate."
+        /// </summary>
+        public static LocalisableString CursorDanceMoverDescription => new TranslatableString(getKey(@"cursor_dance_mover_description"), @"How the cursor moves between hit objects. Sliders are always followed along their path to keep Autoplay accurate.");
+
+        /// <summary>
+        /// "Spinner cursor style"
+        /// </summary>
+        public static LocalisableString CursorDanceSpinnerMover => new TranslatableString(getKey(@"cursor_dance_spinner_mover"), @"Spinner cursor style");
+
+        /// <summary>
+        /// "Shape traced by the cursor while spinning."
+        /// </summary>
+        public static LocalisableString CursorDanceSpinnerMoverDescription => new TranslatableString(getKey(@"cursor_dance_spinner_mover_description"), @"Shape traced by the cursor while spinning.");
+
+        /// <summary>
+        /// "Spinner cursor radius"
+        /// </summary>
+        public static LocalisableString CursorDanceSpinnerRadius => new TranslatableString(getKey(@"cursor_dance_spinner_radius"), @"Spinner cursor radius");
+
+        /// <summary>
+        /// "Radius of the cursor path while spinning."
+        /// </summary>
+        public static LocalisableString CursorDanceSpinnerRadiusDescription => new TranslatableString(getKey(@"cursor_dance_spinner_radius_description"), @"Radius of the cursor path while spinning.");
+
+        /// <summary>
+        /// "Spline"
+        /// </summary>
+        public static LocalisableString CursorDanceMoverSpline => new TranslatableString(getKey(@"cursor_dance_mover_spline"), @"Spline");
+
+        /// <summary>
+        /// "Bezier"
+        /// </summary>
+        public static LocalisableString CursorDanceMoverBezier => new TranslatableString(getKey(@"cursor_dance_mover_bezier"), @"Bezier");
+
+        /// <summary>
+        /// "Half circle"
+        /// </summary>
+        public static LocalisableString CursorDanceMoverHalfCircle => new TranslatableString(getKey(@"cursor_dance_mover_half_circle"), @"Half circle");
+
+        /// <summary>
+        /// "Linear"
+        /// </summary>
+        public static LocalisableString CursorDanceMoverLinear => new TranslatableString(getKey(@"cursor_dance_mover_linear"), @"Linear");
+
+        /// <summary>
+        /// "Axis"
+        /// </summary>
+        public static LocalisableString CursorDanceMoverAxis => new TranslatableString(getKey(@"cursor_dance_mover_axis"), @"Axis");
+
+        /// <summary>
+        /// "Circle"
+        /// </summary>
+        public static LocalisableString CursorDanceSpinnerMoverCircle => new TranslatableString(getKey(@"cursor_dance_spinner_mover_circle"), @"Circle");
+
+        /// <summary>
+        /// "Heart"
+        /// </summary>
+        public static LocalisableString CursorDanceSpinnerMoverHeart => new TranslatableString(getKey(@"cursor_dance_spinner_mover_heart"), @"Heart");
+
         private static string getKey(string key) => $@"{prefix}:{key}";
     }
 }

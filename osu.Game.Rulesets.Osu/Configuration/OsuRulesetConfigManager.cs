@@ -15,6 +15,11 @@ namespace osu.Game.Rulesets.Osu.Configuration
         // ReSharper disable once PrivateFieldCanBeConvertedToLocalVariable
         private readonly IBindable<bool>? legacyHoldsAsSpinners;
 
+        private readonly IBindable<bool>? cursorDanceEnabled;
+        private readonly IBindable<CursorDanceMover>? cursorDanceMover;
+        private readonly IBindable<CursorDanceSpinnerMover>? cursorDanceSpinnerMover;
+        private readonly IBindable<double>? cursorDanceSpinnerRadius;
+
         public OsuRulesetConfigManager(SettingsStore? settings, RulesetInfo ruleset, int? variant = null)
             : base(settings, ruleset, variant)
         {
@@ -24,7 +29,29 @@ namespace osu.Game.Rulesets.Osu.Configuration
             {
                 legacyHoldsAsSpinners = GetBindable<bool>(OsuRulesetSetting.LegacyHoldsAsSpinners);
                 legacyHoldsAsSpinners.BindValueChanged(v => OsuBeatmapConverter.LegacyHoldsAsSpinners = v.NewValue, true);
+
+                cursorDanceEnabled = GetBindable<bool>(OsuRulesetSetting.CursorDanceEnabled);
+                cursorDanceMover = GetBindable<CursorDanceMover>(OsuRulesetSetting.CursorDanceMover);
+                cursorDanceSpinnerMover = GetBindable<CursorDanceSpinnerMover>(OsuRulesetSetting.CursorDanceSpinnerMover);
+                cursorDanceSpinnerRadius = GetBindable<double>(OsuRulesetSetting.CursorDanceSpinnerRadius);
+
+                cursorDanceEnabled.BindValueChanged(_ => updateCursorDanceSettings(), true);
+                cursorDanceMover.BindValueChanged(_ => updateCursorDanceSettings());
+                cursorDanceSpinnerMover.BindValueChanged(_ => updateCursorDanceSettings());
+                cursorDanceSpinnerRadius.BindValueChanged(_ => updateCursorDanceSettings());
             }
+        }
+
+        private void updateCursorDanceSettings()
+        {
+            if (cursorDanceEnabled == null || cursorDanceMover == null || cursorDanceSpinnerMover == null || cursorDanceSpinnerRadius == null)
+                return;
+
+            OsuCursorDanceSettingsProvider.SetCurrent(new CursorDanceConfig(
+                cursorDanceEnabled.Value,
+                cursorDanceMover.Value,
+                cursorDanceSpinnerMover.Value,
+                cursorDanceSpinnerRadius.Value));
         }
 
         protected override void InitialiseDefaults()
@@ -47,6 +74,11 @@ namespace osu.Game.Rulesets.Osu.Configuration
             SetDefault(OsuRulesetSetting.SliderViewportCustomSize, "1920x1080");
             SetDefault(OsuRulesetSetting.LegacyHoldsAsSpinners, false);
             SetDefault(OsuRulesetSetting.NegativeSpinnersInterruptSnaking, false);
+
+            SetDefault(OsuRulesetSetting.CursorDanceEnabled, false);
+            SetDefault(OsuRulesetSetting.CursorDanceMover, CursorDanceMover.Spline);
+            SetDefault(OsuRulesetSetting.CursorDanceSpinnerMover, CursorDanceSpinnerMover.Circle);
+            SetDefault(OsuRulesetSetting.CursorDanceSpinnerRadius, 80.0, 10.0, 200.0);
 
             SetDefault(OsuRulesetSetting.ReplayClickMarkersEnabled, false);
             SetDefault(OsuRulesetSetting.ReplayFrameMarkersEnabled, false);
@@ -82,5 +114,9 @@ namespace osu.Game.Rulesets.Osu.Configuration
         SliderViewportCustomSize,
         LegacyHoldsAsSpinners,
         NegativeSpinnersInterruptSnaking,
+        CursorDanceEnabled,
+        CursorDanceMover,
+        CursorDanceSpinnerMover,
+        CursorDanceSpinnerRadius,
     }
 }
