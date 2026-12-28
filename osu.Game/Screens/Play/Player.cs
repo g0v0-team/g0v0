@@ -1320,10 +1320,19 @@ namespace osu.Game.Screens.Play
 
             if (score.ScoreInfo.Ruleset.IsLegacyRuleset())
             {
-                using (var stream = new MemoryStream())
+                try
                 {
-                    new LegacyScoreEncoder(score, GameplayState.Beatmap).Encode(stream);
-                    replayReader = new ByteArrayArchiveReader(stream.ToArray(), "replay.osr");
+                    using (var stream = new MemoryStream())
+                    {
+                        new LegacyScoreEncoder(score, GameplayState.Beatmap).Encode(stream);
+                        replayReader = new ByteArrayArchiveReader(stream.ToArray(), "replay.osr");
+                    }
+                }
+                catch (ArgumentException ex) when (ex.ParamName == @"replayFrame")
+                {
+                    // The replay contains frames that have no legacy representation. Keep the score and
+                    // still surface the encoder failure instead of failing the whole import.
+                    Logger.Error(ex, "Failed to encode legacy replay for score; importing score without replay.");
                 }
             }
 

@@ -41,6 +41,10 @@ namespace osu.Game.Database
             if (beatmapInfo == null)
                 return base.GetFileContents(model, file);
 
+            // Only legacy rulesets can be re-encoded; keep the original file for custom rulesets.
+            if (!beatmapInfo.Ruleset.IsLegacyRuleset())
+                return base.GetFileContents(model, file);
+
             // Read the beatmap contents and skin
             using var contentStream = base.GetFileContents(model, file);
 
