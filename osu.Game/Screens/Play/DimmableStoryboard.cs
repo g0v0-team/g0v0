@@ -146,7 +146,9 @@ namespace osu.Game.Screens.Play
         private void onStoryboardCreated(DrawableStoryboard storyboard)
         {
             Add(storyboard);
-            OverlayLayerContainer.Add(storyboard.OverlayLayer.CreateProxy());
+
+            if (storyboard.OverlayLayer != null)
+                OverlayLayerContainer.Add(storyboard.OverlayLayer.CreateProxy());
         }
     }
 }

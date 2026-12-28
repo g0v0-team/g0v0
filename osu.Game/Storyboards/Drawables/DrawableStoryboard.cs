@@ -133,7 +133,7 @@ namespace osu.Game.Storyboards.Drawables
             hasStoryboardEnded.Value = lastEventEndTime == null || Time.Current >= lastEventEndTime;
         }
 
-        public DrawableStoryboardLayer OverlayLayer => Children.Single(layer => layer.Name == "Overlay");
+        public DrawableStoryboardLayer? OverlayLayer => Children.SingleOrDefault(layer => layer.Name == "Overlay");
 
         private void updateLayerVisibility()
         {
