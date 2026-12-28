@@ -1,6 +1,7 @@
 // Copyright (c) GooGuTeam. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using osu.Framework.Bindables;
@@ -17,8 +18,19 @@ namespace osu.Game.Recording.Export
         {
             foreach (var pair in values)
             {
-                if (ConfigStore.TryGetValue(pair.Key, out var bindable) && bindable is IParseable parseable)
+                if (!ConfigStore.TryGetValue(pair.Key, out var bindable) || bindable is not IParseable parseable)
+                    continue;
+
+                try
+                {
+                    // Settings snapshots are produced with the current culture's formatting (e.g. localised dates).
+                    parseable.Parse(pair.Value, CultureInfo.CurrentCulture);
+                }
+                catch (FormatException)
+                {
+                    // Fall back to invariant for values formatted with the invariant culture.
                     parseable.Parse(pair.Value, CultureInfo.InvariantCulture);
+                }
             }
 
             SetValue(OsuSetting.GameplayLeaderboard, false);
