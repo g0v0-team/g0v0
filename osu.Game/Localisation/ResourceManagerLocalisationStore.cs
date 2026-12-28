@@ -20,7 +20,16 @@ namespace osu.Game.Localisation
 
         public ResourceManagerLocalisationStore(string cultureCode)
         {
-            EffectiveCulture = new CultureInfo(cultureCode);
+            try
+            {
+                EffectiveCulture = new CultureInfo(cultureCode);
+            }
+            catch (CultureNotFoundException)
+            {
+                // Some trimmed/invariant runtimes have no ICU and only support the invariant culture.
+                // Resource lookups then fall back to the neutral (English) resources instead of failing to load.
+                EffectiveCulture = CultureInfo.InvariantCulture;
+            }
         }
 
         public void Dispose()
