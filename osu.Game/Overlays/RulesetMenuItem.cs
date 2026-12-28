@@ -16,7 +16,7 @@ namespace osu.Game.Overlays
                 action.Invoke();
             })
         {
-            State.Value = overlayRulesetSelector.Current.Value.Equals(rulesetInfo);
+            State.Value = overlayRulesetSelector.Current.Value?.Equals(rulesetInfo) == true;
         }
     }
 }
