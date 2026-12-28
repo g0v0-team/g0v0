@@ -207,8 +207,13 @@ namespace osu.Game.Online.Chat
                 return;
             }
 
+            // A message can arrive twice (e.g. echo resolution racing with a channel sync). Keep the existing copy
+            // instead of throwing and dropping the update.
             if (Messages.Contains(final))
-                throw new InvalidOperationException("Attempted to add the same message again");
+            {
+                PendingMessageResolved?.Invoke(echo, final);
+                return;
+            }
 
             Messages.Add(final);
 
