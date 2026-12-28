@@ -131,7 +131,7 @@ namespace osu.Game.Online.Spectator
 
             Schedule(() =>
             {
-                if (scoreInfo == null)
+                if (scoreInfo == null || bundle.Frames.Count == 0)
                     return;
 
                 replayFrames.Add(new TimedFrame(bundle.Frames.First().Time, bundle.Header));
