@@ -85,7 +85,7 @@ namespace osu.Game.Screens.Play
                     if (scorePreparationStarted)
                         return;
 
-                    previousBest = response.Scores.Where(s => s.Passed && s.PP is { } pp && double.IsFinite(pp))
+                    previousBest = response.Scores.Where(s => s.Passed && s.PP is { } pp && double.IsFinite(pp) && rulesets.GetRuleset(s.RulesetID) != null)
                                            .OrderByDescending(s => s.PP).FirstOrDefault()?.ToScoreInfo(rulesets, Beatmap.Value.BeatmapInfo);
                 }
             };

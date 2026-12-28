@@ -52,7 +52,8 @@ namespace osu.Game.Overlays.Profile.Sections.Ranks
         [BackgroundDependencyLoader]
         private void load(RulesetStore rulesets)
         {
-            var ruleset = rulesets.GetRuleset(Score.RulesetID)?.CreateInstance() ?? throw new InvalidOperationException($"Ruleset with ID of {Score.RulesetID} not found locally");
+            var rulesetInfo = rulesets.GetRuleset(Score.RulesetID);
+            var ruleset = rulesetInfo?.CreateInstance();
 
             AddInternal(new ProfileItemContainer
             {
@@ -138,7 +139,7 @@ namespace osu.Game.Overlays.Profile.Sections.Ranks
                                         Origin = Anchor.CentreRight,
                                         Direction = FillDirection.Horizontal,
                                         Spacing = new Vector2(2),
-                                        Children = Score.Mods.Select(m => m.ToMod(ruleset)).AsOrdered().Select(mod => new ModIcon(mod)
+                                        Children = Score.Mods.Select(m => ruleset != null ? m.ToMod(ruleset) : (Mod)new UnknownMod(m.Acronym)).AsOrdered().Select(mod => new ModIcon(mod)
                                         {
                                             Scale = new Vector2(0.35f)
                                         }).ToList(),

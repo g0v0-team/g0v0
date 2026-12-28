@@ -130,7 +130,8 @@ namespace osu.Game.Online.Leaderboards
 
                         var result = LeaderboardScores.Success
                         (
-                            response.Scores.Select(s => s.ToScoreInfo(rulesets, newCriteria.Beatmap))
+                            response.Scores.Where(s => rulesets.GetRuleset(s.RulesetID) != null)
+                                    .Select(s => s.ToScoreInfo(rulesets, newCriteria.Beatmap))
                                     .OrderByTotalScore()
                                     .Select((s, idx) =>
                                     {
@@ -140,7 +141,9 @@ namespace osu.Game.Online.Leaderboards
                                     .ToArray(),
                             scoresRequested: newRequest.ScoresRequested,
                             totalScores: response.ScoresCount,
-                            response.UserScore?.CreateScoreInfo(rulesets, newCriteria.Beatmap)
+                            response.UserScore != null && rulesets.GetRuleset(response.UserScore.Score.RulesetID) != null
+                                ? response.UserScore.CreateScoreInfo(rulesets, newCriteria.Beatmap)
+                                : null
                         );
                         inFlightOnlineRequest = null;
                         scores.Value = result;

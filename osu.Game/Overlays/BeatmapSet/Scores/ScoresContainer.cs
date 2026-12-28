@@ -82,14 +82,23 @@ namespace osu.Game.Overlays.BeatmapSet.Scores
                     MD5Hash = apiBeatmap.MD5Hash
                 };
 
-                var scores = value.Scores.Select(s => s.ToScoreInfo(rulesets, beatmapInfo)).OrderByTotalScore().ToArray();
+                var scores = value.Scores.Where(s => rulesets.GetRuleset(s.RulesetID) != null)
+                                  .Select(s => s.ToScoreInfo(rulesets, beatmapInfo))
+                                  .OrderByTotalScore()
+                                  .ToArray();
+
+                if (scores.Length == 0)
+                    return;
+
                 var topScore = scores.First();
 
                 scoreTable.DisplayScores(scores, apiBeatmap.Status.GrantsPerformancePoints());
                 scoreTable.Show();
 
                 var userScore = value.UserScore;
-                var userScoreInfo = userScore?.Score.ToScoreInfo(rulesets, beatmapInfo);
+                var userScoreInfo = userScore?.Score != null && rulesets.GetRuleset(userScore.Score.RulesetID) != null
+                    ? userScore.Score.ToScoreInfo(rulesets, beatmapInfo)
+                    : null;
 
                 topScoresContainer.Add(new DrawableTopScore(topScore));
 
