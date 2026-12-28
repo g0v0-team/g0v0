@@ -76,7 +76,7 @@ namespace osu.Game.Overlays.News.Displays
         }
 
         public void AddPosts(IEnumerable<APINewsPost> posts, bool morePostsAvailable) => Schedule(() =>
-            LoadComponentsAsync(posts.Select(p => new NewsCard(p)).ToList(), loaded =>
+            LoadComponentsAsync((posts ?? Enumerable.Empty<APINewsPost>()).Select(p => new NewsCard(p)).ToList(), loaded =>
             {
                 content.AddRange(loaded);
                 showMore.IsLoading = false;
