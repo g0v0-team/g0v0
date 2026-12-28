@@ -59,7 +59,7 @@ namespace osu.Game.Utils
             if (DebugUtils.IsNUnitRunning)
                 return;
 
-            if (!game.IsDeployedBuild || !OfficialServer.IsOfficialUrl(game.CreateEndpoints().WebsiteUrl))
+            if (!game.IsDeployedBuild || !isOfficialDeployment(game.CreateEndpoints()))
                 return;
 
             string? dsn = getConfiguredDsn();
@@ -99,7 +99,7 @@ namespace osu.Game.Utils
             if (sentrySession == null)
                 return;
 
-            if (!OfficialServer.IsOfficialUrl(game.CreateEndpoints().WebsiteUrl))
+            if (!isOfficialDeployment(game.CreateEndpoints()))
             {
                 Logger.NewEntry -= processLogEntry;
                 sentrySession.Dispose();
@@ -268,9 +268,40 @@ namespace osu.Game.Utils
             unchecked((int)0x80070070), // ERROR_DISK_FULL
         ];
 
+        private static bool isOfficialDeployment(EndpointConfiguration endpoints)
+        {
+            static bool isOfficial(string? url) => OfficialServer.IsOfficialUrl(url);
+
+            return isOfficial(endpoints.WebsiteUrl)
+                   && isOfficial(endpoints.APIUrl)
+                   && isOfficial(endpoints.SpectatorUrl)
+                   && isOfficial(endpoints.MultiplayerUrl)
+                   && isOfficial(endpoints.MetadataUrl)
+                   && (endpoints.BeatmapSubmissionServiceUrl == null || isOfficial(endpoints.BeatmapSubmissionServiceUrl));
+        }
+
+        private static bool isTransientSignalRException(Exception exception)
+        {
+            switch (exception)
+            {
+                // SignalR raises these when a call races with the connection closing or being disposed.
+                case ObjectDisposedException ode:
+                    return ode.ObjectName == @"Microsoft.AspNetCore.SignalR.Client.HubConnection";
+
+                case InvalidOperationException ioe:
+                    return ioe.Message.Contains(@"cannot be called if the connection is not active", StringComparison.OrdinalIgnoreCase)
+                           && ioe.StackTrace?.Contains(@"Microsoft.AspNetCore.SignalR.Client", StringComparison.Ordinal) == true;
+            }
+
+            return false;
+        }
+
         private bool shouldSubmitException(Exception exception)
         {
             if (IsLocalUserConnectivityException(exception))
+                return false;
+
+            if (isTransientSignalRException(exception))
                 return false;
 
             switch (exception)
