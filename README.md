@@ -52,6 +52,9 @@ see [Connect from the Client](https://docs.g0v0.top/en/g0v0/login-from-client.ht
   from [torii](https://github.com/ShikkesoraSIM/torii) by ShikkesoraSIM, MIT licensed. Our thanks to
   ShikkesoraSIM for the
   legacy interface work.
+- [**danser-go**](https://github.com/Wieku/danser-go) — the idea for the Cursor Dance autoplay option and its
+  movement modes comes from danser-go's Cursor Dance feature. The implementation in this repository is a
+  purely independent reimplementation.
 
 ## Licence
 

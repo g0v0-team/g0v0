@@ -6,12 +6,15 @@ using System.Linq;
 using NUnit.Framework;
 using osu.Framework.Testing;
 using osu.Game.Rulesets.Mods;
+using osu.Game.Rulesets.Objects;
 using osu.Game.Rulesets.Osu.Beatmaps;
+using osu.Game.Rulesets.Osu.Configuration;
 using osu.Game.Rulesets.Osu.Mods;
 using osu.Game.Rulesets.Osu.Objects;
 using osu.Game.Rulesets.Osu.Replays;
 using osu.Game.Rulesets.Replays;
 using osu.Game.Tests.Visual;
+using osuTK;
 
 namespace osu.Game.Rulesets.Osu.Tests
 {
@@ -108,6 +111,102 @@ namespace osu.Game.Rulesets.Osu.Tests
             return generated.Frames.OfType<OsuReplayFrame>()
                             .Where(f => f.Time >= spinner.StartTime && f.Time <= spinner.EndTime)
                             .ToArray();
+        }
+
+        [TestCase(CursorDanceMover.Spline)]
+        [TestCase(CursorDanceMover.Bezier)]
+        [TestCase(CursorDanceMover.HalfCircle)]
+        [TestCase(CursorDanceMover.Linear)]
+        [TestCase(CursorDanceMover.Axis)]
+        public void TestCursorDanceMover(CursorDanceMover mover)
+        {
+            var beatmap = createCursorDanceBeatmap();
+            var replay = new OsuAutoGenerator(beatmap, [], new CursorDanceConfig(true, mover, CursorDanceSpinnerMover.Circle, 100)).Generate();
+            var frames = replay.Frames.OfType<OsuReplayFrame>().OrderBy(f => f.Time).ToList();
+
+            Assert.That(frames, Is.Not.Empty);
+
+            foreach (var frame in frames)
+            {
+                Assert.That(float.IsFinite(frame.Position.X) && float.IsFinite(frame.Position.Y), Is.True);
+                Assert.That(frame.Position.X, Is.InRange(0, UI.OsuPlayfield.BASE_SIZE.X));
+                Assert.That(frame.Position.Y, Is.InRange(0, UI.OsuPlayfield.BASE_SIZE.Y));
+            }
+
+            foreach (var hitCircle in beatmap.HitObjects.OfType<HitCircle>())
+            {
+                var clickFrame = frames.Last(f => f.Time == hitCircle.StartTime && f.Actions.Any());
+                Assert.That(Vector2.Distance(clickFrame.Position, hitCircle.StackedPosition), Is.LessThanOrEqualTo((float)hitCircle.Radius), $"{mover} at circle {hitCircle.StartTime}");
+            }
+
+            var slider = beatmap.HitObjects.OfType<Slider>().Single();
+            var sliderFrame = frames.Last(f => f.Time == slider.StartTime && f.Actions.Any());
+            Assert.That(Vector2.Distance(sliderFrame.Position, slider.StackedPosition), Is.LessThanOrEqualTo((float)slider.Radius));
+
+            double sampleTime = slider.StartTime + slider.Duration * 0.5;
+            var sliderSample = frames.OrderBy(f => Math.Abs(f.Time - sampleTime)).First();
+            double progress = Math.Clamp((sliderSample.Time - slider.StartTime) / slider.Duration, 0, 1);
+            Assert.That(Vector2.Distance(sliderSample.Position, slider.StackedPositionAt(progress)), Is.LessThanOrEqualTo((float)slider.Radius), $"{mover} on slider");
+        }
+
+        [TestCase(CursorDanceSpinnerMover.Circle)]
+        [TestCase(CursorDanceSpinnerMover.Heart)]
+        public void TestCursorDanceSpinner(CursorDanceSpinnerMover spinnerMover)
+        {
+            var beatmap = createCursorDanceBeatmap();
+            var replay = new OsuAutoGenerator(beatmap, [], new CursorDanceConfig(true, CursorDanceMover.Spline, spinnerMover, 100)).Generate();
+            var frames = replay.Frames.OfType<OsuReplayFrame>().ToList();
+            var spinner = beatmap.HitObjects.OfType<Spinner>().Single();
+            var spinnerFrames = frames.Where(f => f.Time >= spinner.StartTime && f.Time <= spinner.EndTime).ToList();
+
+            Assert.That(spinnerFrames, Is.Not.Empty);
+            Assert.That(spinnerFrames.All(f => float.IsFinite(f.Position.X) && float.IsFinite(f.Position.Y)), Is.True);
+            Assert.That(spinnerFrames.Select(f => f.Position).Distinct().Count(), Is.GreaterThan(2));
+        }
+
+        [Test]
+        public void TestDisabledCursorDanceUnchanged()
+        {
+            var beatmap = createCursorDanceBeatmap();
+            var withDisabled = new OsuAutoGenerator(beatmap, [], CursorDanceConfig.Default).Generate().Frames.OfType<OsuReplayFrame>()
+                                                                                           .Select(f => (f.Time, f.Position, string.Join(",", f.Actions))).ToList();
+            var without = new OsuAutoGenerator(beatmap, []).Generate().Frames.OfType<OsuReplayFrame>()
+                                                           .Select(f => (f.Time, f.Position, string.Join(",", f.Actions))).ToList();
+
+            Assert.That(withDisabled, Is.EqualTo(without));
+        }
+
+        private static OsuBeatmap createCursorDanceBeatmap()
+        {
+            var beatmap = new OsuBeatmap();
+            beatmap.ControlPointInfo.Add(0, new osu.Game.Beatmaps.ControlPoints.TimingControlPoint { BeatLength = 500 });
+
+            beatmap.HitObjects.Add(new HitCircle { StartTime = 1000, Position = new Vector2(100, 100) });
+            beatmap.HitObjects.Add(new HitCircle { StartTime = 1500, Position = new Vector2(400, 300) });
+            beatmap.HitObjects.Add(new HitCircle { StartTime = 1800, Position = new Vector2(250, 220) });
+
+            var slider = new Slider
+            {
+                StartTime = 2200,
+                Position = new Vector2(350, 100),
+                Path = new SliderPath(new[]
+                {
+                    new PathControlPoint(),
+                    new PathControlPoint(new Vector2(100, 0))
+                }),
+            };
+            slider.ApplyDefaults(beatmap.ControlPointInfo, beatmap.Difficulty);
+            beatmap.HitObjects.Add(slider);
+
+            beatmap.HitObjects.Add(new HitCircle { StartTime = 4500, Position = new Vector2(150, 250) });
+
+            var spinner = new Spinner { StartTime = 5000, Duration = 1000, Position = new Vector2(256, 192) };
+            spinner.ApplyDefaults(beatmap.ControlPointInfo, beatmap.Difficulty);
+            beatmap.HitObjects.Add(spinner);
+
+            beatmap.HitObjects.Add(new HitCircle { StartTime = 6500, Position = new Vector2(200, 150) });
+
+            return beatmap;
         }
 
         [TestCase(-1, true)]

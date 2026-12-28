@@ -13,7 +13,10 @@ using osu.Framework.Graphics;
 using osu.Game.Replays;
 using osu.Game.Rulesets.Mods;
 using osu.Game.Rulesets.Objects;
+using osu.Game.Rulesets.Replays;
 using osu.Game.Rulesets.Osu.Beatmaps;
+using osu.Game.Rulesets.Osu.Configuration;
+using osu.Game.Rulesets.Osu.Replays.CursorDance;
 using osu.Game.Rulesets.Osu.Scoring;
 using osu.Game.Rulesets.Scoring;
 
@@ -38,6 +41,7 @@ namespace osu.Game.Rulesets.Osu.Replays
         #region Constants
 
         private readonly HitWindows defaultHitWindows;
+        private readonly CursorDanceConfig? cursorDance;
 
         /// <summary>
         /// What easing to use when moving between hitobjects
@@ -48,11 +52,12 @@ namespace osu.Game.Rulesets.Osu.Replays
 
         #region Construction / Initialisation
 
-        public OsuAutoGenerator(IBeatmap beatmap, IReadOnlyList<Mod> mods)
+        public OsuAutoGenerator(IBeatmap beatmap, IReadOnlyList<Mod> mods, CursorDanceConfig? cursorDance = null)
             : base(beatmap, mods)
         {
             defaultHitWindows = new OsuHitWindows();
             defaultHitWindows.SetDifficulty(Beatmap.Difficulty.OverallDifficulty);
+            this.cursorDance = cursorDance is { Enabled: true } ? cursorDance : null;
         }
 
         #endregion
@@ -88,7 +93,55 @@ namespace osu.Game.Rulesets.Osu.Replays
                 addHitObjectReplay(h);
             }
 
+            if (cursorDance != null)
+                applyCursorDance(cursorDance);
+
             return Replay;
+        }
+
+        private void applyCursorDance(CursorDanceConfig config)
+        {
+            var trajectory = new CursorDanceTrajectory(Beatmap.HitObjects, config, ApplyModsToTimeDelta);
+            var originalFrames = Frames.OfType<OsuReplayFrame>().ToList();
+
+            if (originalFrames.Count == 0)
+                return;
+
+            var newFrames = new List<ReplayFrame>(originalFrames.Count * 2);
+
+            for (int i = 0; i < originalFrames.Count; i++)
+            {
+                OsuReplayFrame current = originalFrames[i];
+                current.Position = trajectory.PositionAt(current.Time);
+                newFrames.Add(current);
+
+                if (i == originalFrames.Count - 1)
+                    break;
+
+                OsuReplayFrame next = originalFrames[i + 1];
+                double gap = next.Time - current.Time;
+                double step = GetFrameDelay(current.Time);
+
+                if (!double.IsFinite(step) || step <= 0 || gap <= step * 1.5)
+                    continue;
+
+                for (double time = current.Time + step; time < next.Time - 0.01;)
+                {
+                    var sample = new OsuReplayFrame(time, trajectory.PositionAt(time));
+                    sample.Actions.AddRange(current.Actions);
+                    newFrames.Add(sample);
+
+                    double nextStep = GetFrameDelay(time);
+
+                    if (!double.IsFinite(nextStep) || nextStep <= 0)
+                        break;
+
+                    time += nextStep;
+                }
+            }
+
+            Frames.Clear();
+            Frames.AddRange(newFrames);
         }
 
         private void addDelayedMovements(OsuHitObject h, OsuHitObject prev)
