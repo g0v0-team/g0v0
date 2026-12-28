@@ -288,14 +288,23 @@ namespace osu.Game.Skinning
             // If deserialisation using SkinLayoutInfo fails, attempt to deserialise using the old naked list.
             if (layout == null)
             {
-                var deserializedContent = JsonConvert.DeserializeObject<IEnumerable<SerialisedDrawableInfo>>(jsonContent);
-                if (deserializedContent == null)
+                try
+                {
+                    var deserializedContent = JsonConvert.DeserializeObject<IEnumerable<SerialisedDrawableInfo>>(jsonContent);
+
+                    if (deserializedContent == null)
+                        return null;
+
+                    layout = new SkinLayoutInfo { Version = 0 };
+                    layout.Update(null, deserializedContent.ToArray());
+
+                    Logger.Log($"Ferrying {deserializedContent.Count()} components in {target} to global section of new {nameof(SkinLayoutInfo)} format");
+                }
+                catch (JsonException ex)
+                {
+                    Logger.Log($"Deserialising skin layout to {nameof(SerialisedDrawableInfo)}[] also failed, ignoring layout for {target}.\nDetails: {ex}");
                     return null;
-
-                layout = new SkinLayoutInfo { Version = 0 };
-                layout.Update(null, deserializedContent.ToArray());
-
-                Logger.Log($"Ferrying {deserializedContent.Count()} components in {target} to global section of new {nameof(SkinLayoutInfo)} format");
+                }
             }
 
             for (int i = layout.Version + 1; i <= SkinLayoutInfo.LATEST_VERSION; i++)
