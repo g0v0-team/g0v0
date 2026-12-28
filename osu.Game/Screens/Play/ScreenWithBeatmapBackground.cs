@@ -3,6 +3,7 @@
 
 using System;
 using System.Diagnostics;
+using osu.Framework.Logging;
 using osu.Framework.Screens;
 using osu.Game.Screens.Backgrounds;
 
@@ -15,6 +16,12 @@ namespace osu.Game.Screens.Play
         public void ApplyToBackground(Action<BackgroundScreenBeatmap> action)
         {
             Debug.Assert(this.IsCurrentScreen());
+
+            if (!this.IsCurrentScreen())
+            {
+                Logger.Log($"Skipping background update for non-current screen {GetType().Name}.", level: LogLevel.Debug);
+                return;
+            }
 
             base.ApplyToBackground(b => action.Invoke((BackgroundScreenBeatmap)b));
         }
