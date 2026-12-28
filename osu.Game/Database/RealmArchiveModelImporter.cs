@@ -533,7 +533,12 @@ namespace osu.Game.Database
                 string shortened = file.Substring(prefix.Length).ToStandardisedPath();
 
                 if (!seenFilenames.Add(shortened))
-                    throw new InvalidOperationException($@"Multiple files with the name ""{shortened}"" (ignoring case) are present. Only one of them can be kept.");
+                {
+                    // Some community archives contain case-insensitive duplicates; keep the first and carry on
+                    // rather than failing the entire import.
+                    Logger.Log($@"Archive contains multiple files with the name ""{shortened}"" (ignoring case); keeping the first.");
+                    continue;
+                }
 
                 yield return (file, shortened);
             }
