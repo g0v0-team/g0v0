@@ -127,13 +127,23 @@ namespace osu.Game.Scoring.Legacy
                     {
                         LegacyReplaySoloScoreInfo readScore = JsonConvert.DeserializeObject<LegacyReplaySoloScoreInfo>(reader.ReadToEnd());
 
-                        Debug.Assert(readScore != null);
+                        if (readScore == null)
+                            return;
 
                         score.ScoreInfo.OnlineID = readScore.OnlineID;
-                        score.ScoreInfo.Statistics = readScore.Statistics;
-                        score.ScoreInfo.MaximumStatistics = readScore.MaximumStatistics;
-                        score.ScoreInfo.Mods = readScore.Mods.Select(m => m.ToMod(currentRuleset)).ToArray();
-                        score.ScoreInfo.ClientVersion = readScore.ClientVersion;
+
+                        if (readScore.Statistics != null)
+                            score.ScoreInfo.Statistics = readScore.Statistics;
+
+                        if (readScore.MaximumStatistics != null)
+                            score.ScoreInfo.MaximumStatistics = readScore.MaximumStatistics;
+
+                        if (readScore.Mods != null)
+                            score.ScoreInfo.Mods = readScore.Mods.Select(m => m.ToMod(currentRuleset)).ToArray();
+
+                        if (readScore.ClientVersion != null)
+                            score.ScoreInfo.ClientVersion = readScore.ClientVersion;
+
                         decodedRank = readScore.Rank;
                         if (readScore.UserID > 1)
                             score.ScoreInfo.RealmUser.OnlineID = readScore.UserID;
@@ -143,7 +153,8 @@ namespace osu.Game.Scoring.Legacy
                         else
                             PopulateTotalScoreWithoutMods(score.ScoreInfo);
 
-                        score.ScoreInfo.Pauses.AddRange(readScore.Pauses);
+                        if (readScore.Pauses != null)
+                            score.ScoreInfo.Pauses.AddRange(readScore.Pauses);
                     });
                 }
             }
