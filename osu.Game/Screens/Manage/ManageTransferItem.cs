@@ -37,14 +37,25 @@ namespace osu.Game.Screens.Manage
 
         public ManageRulesetEntry? Ruleset { get; init; }
 
-        public static ManageTransferItem ForBeatmapSet(ManageBeatmapSetEntry set, List<ManageFile> files) => new ManageTransferItem
+        public static ManageTransferItem ForBeatmapSet(ManageBeatmapSetEntry set, List<ManageFile> files)
         {
-            Content = ManageContentType.Beatmaps,
-            Key = set.Key,
-            Name = string.IsNullOrEmpty(set.Artist) ? set.Title : $@"{set.Artist} - {set.Title}",
-            Files = files,
-            BeatmapSet = set,
-        };
+            string name = string.IsNullOrEmpty(set.Artist) ? set.Title : $@"{set.Artist} - {set.Title}";
+
+            // osu!stable expects beatmap folders to be named "{OnlineID} {Artist} - {Title}" so
+            // that it can associate the folder with its online beatmap set without relying on
+            // timestamp or content-based heuristics.
+            if (set.OnlineID > 0)
+                name = $@"{set.OnlineID} {name}";
+
+            return new ManageTransferItem
+            {
+                Content = ManageContentType.Beatmaps,
+                Key = set.Key,
+                Name = name,
+                Files = files,
+                BeatmapSet = set,
+            };
+        }
 
         public static ManageTransferItem ForSkin(ManageSkinEntry skin, List<ManageFile> files) => new ManageTransferItem
         {

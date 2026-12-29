@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using NUnit.Framework;
@@ -154,6 +155,69 @@ namespace osu.Game.Tests.NonVisual.Manage
             Assert.That(result.Written, Is.Zero);
             Assert.That(result.SkippedKeys, Is.EquivalentTo(new[] { duplicate.Key, conflict.Key }));
             Assert.That(result.ConflictKeys, Is.EqualTo(new[] { conflict.Key }));
+        }
+
+        [Test]
+        public async Task TestWritesBeatmapSetFolderWithOnlineIdPrefix()
+        {
+            installationPath = createInstallation();
+            using var instance = new StableManageInstance(installationPath);
+
+            var item = ManageTransferItem.ForBeatmapSet(new ManageBeatmapSetEntry
+            {
+                Key = @"new",
+                OnlineID = 54321,
+                Title = @"New Song",
+                Artist = @"New Artist",
+                Difficulties = new List<ManageDifficultyEntry>
+                {
+                    new ManageDifficultyEntry { MD5Hash = @"abc" },
+                },
+            }, new List<ManageFile>
+            {
+                new ManageFile
+                {
+                    Filename = @"New Artist - New Song (Tester) [Easy].osu",
+                    Open = () => new MemoryStream(Encoding.UTF8.GetBytes("osu file format v14")),
+                },
+            });
+
+            var result = await instance.WriteAsync(new[] { item }, null, CancellationToken.None);
+
+            Assert.That(result.WrittenKeys, Is.EqualTo(new[] { item.Key }));
+            Assert.That(Directory.Exists(Path.Combine(installationPath, @"Songs", @"54321 New Artist - New Song")), Is.True);
+            Assert.That(Directory.Exists(Path.Combine(installationPath, @"Songs", @"New Artist - New Song")), Is.False);
+        }
+
+        [Test]
+        public async Task TestWritesUnsubmittedBeatmapSetFolderWithoutPrefix()
+        {
+            installationPath = createInstallation();
+            using var instance = new StableManageInstance(installationPath);
+
+            var item = ManageTransferItem.ForBeatmapSet(new ManageBeatmapSetEntry
+            {
+                Key = @"unsubmitted",
+                OnlineID = -1,
+                Title = @"Unsubmitted Song",
+                Artist = @"Test Artist",
+                Difficulties = new List<ManageDifficultyEntry>
+                {
+                    new ManageDifficultyEntry { MD5Hash = @"def" },
+                },
+            }, new List<ManageFile>
+            {
+                new ManageFile
+                {
+                    Filename = @"Test Artist - Unsubmitted Song (Tester) [Hard].osu",
+                    Open = () => new MemoryStream(Encoding.UTF8.GetBytes("osu file format v14")),
+                },
+            });
+
+            var result = await instance.WriteAsync(new[] { item }, null, CancellationToken.None);
+
+            Assert.That(result.WrittenKeys, Is.EqualTo(new[] { item.Key }));
+            Assert.That(Directory.Exists(Path.Combine(installationPath, @"Songs", @"Test Artist - Unsubmitted Song")), Is.True);
         }
 
         [Test]
