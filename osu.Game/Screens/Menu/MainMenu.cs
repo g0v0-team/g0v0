@@ -231,6 +231,12 @@ namespace osu.Game.Screens.Menu
                     },
                     OnExit = e =>
                     {
+                        if (!host.CanExit)
+                        {
+                            trySuspendToBackground();
+                            return;
+                        }
+
                         exitConfirmedViaHoldOrClick = e is MouseEvent;
                         this.Exit();
                     },
@@ -673,8 +679,19 @@ namespace osu.Game.Screens.Menu
             updateBackgroundState();
         }
 
+        private void trySuspendToBackground()
+        {
+            if (host.CanSuspendToBackground)
+                host.SuspendToBackground();
+        }
+
         public override bool OnExiting(ScreenExitEvent e)
         {
+            if (!host.CanExit)
+            {
+                trySuspendToBackground();
+                return true;
+            }
             bool requiresConfirmation =
                 // we need to have a dialog overlay to confirm in the first place.
                 dialogOverlay != null
