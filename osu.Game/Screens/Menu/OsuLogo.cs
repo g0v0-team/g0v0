@@ -1,5 +1,5 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
-// See the LICENCE-OSU file in the repository root for full licence text.
+﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh> & GooGuTeam. Licensed under the MIT Licence.
+// See the LICENCE & LICENCE-OSU file in the repository root for full licence text.
 
 #nullable disable
 
@@ -76,6 +76,11 @@ namespace osu.Game.Screens.Menu
         public float SizeForFlow => logo == null ? 0 : logo.DrawSize.X * logo.Scale.X * logoBounceContainer.Scale.X * logoHoverContainer.Scale.X;
 
         public bool IsTracking { get; set; }
+
+        /// <summary>
+        /// Whether this logo should accept positional input. Used to prevent interaction while the logo is visually hidden (e.g. pure mode).
+        /// </summary>
+        public bool InputEnabled { get; set; } = true;
 
         private readonly Sprite ripple;
 
@@ -382,7 +387,7 @@ namespace osu.Game.Screens.Menu
             }
         }
 
-        public override bool HandlePositionalInput => base.HandlePositionalInput && Alpha > 0.2f;
+        public override bool HandlePositionalInput => base.HandlePositionalInput && Alpha > 0.2f && InputEnabled;
 
         protected override bool OnMouseDown(MouseDownEvent e)
         {

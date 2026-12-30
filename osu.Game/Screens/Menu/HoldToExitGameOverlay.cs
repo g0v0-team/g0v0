@@ -1,5 +1,5 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
-// See the LICENCE-OSU file in the repository root for full licence text.
+﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh> & GooGuTeam. Licensed under the MIT Licence.
+// See the LICENCE & LICENCE-OSU file in the repository root for full licence text.
 
 using osu.Framework.Input.Bindings;
 using osu.Framework.Input.Events;
@@ -12,6 +12,12 @@ namespace osu.Game.Screens.Menu
     {
         protected override bool AllowMultipleFires => true;
 
+        /// <summary>
+        /// Whether the back action should start a hold-to-exit confirmation.
+        /// Disabled while pure mode is active so back can leave pure mode instead of exiting the game.
+        /// </summary>
+        public bool Enabled { get; set; } = true;
+
         public void Abort() => AbortConfirm();
 
         public HoldToExitGameOverlay()
@@ -22,6 +28,9 @@ namespace osu.Game.Screens.Menu
         public bool OnPressed(KeyBindingPressEvent<GlobalAction> e)
         {
             if (e.Repeat)
+                return false;
+
+            if (!Enabled)
                 return false;
 
             if (e.Action == GlobalAction.Back)

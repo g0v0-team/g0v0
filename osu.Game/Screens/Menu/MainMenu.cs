@@ -111,6 +111,21 @@ namespace osu.Game.Screens.Menu
 
         private HoldToExitGameOverlay holdToExitGameOverlay;
 
+        internal bool PureModeActive { get; private set; }
+
+        internal PureModeHoldButton PureModeButton { get; private set; }
+
+        internal PureModePlayerBar PureModeBar { get; private set; }
+
+        [CanBeNull]
+        internal OsuLogo OwnedLogo { get; private set; }
+
+        internal bool PureModeElementsHidden => buttonsContainer.Alpha <= 0.01f && logoTarget.Alpha <= 0.01f && bottomElementsFlow.Alpha <= 0.01f;
+        internal bool PureModeElementsVisible => buttonsContainer.Alpha >= 0.99f && logoTarget.Alpha >= 0.99f && bottomElementsFlow.Alpha >= 0.99f;
+
+        [Resolved(canBeNull: true)]
+        private OsuGame osuGame { get; set; }
+
         private bool exitConfirmedViaDialog;
         private bool exitConfirmedViaHoldOrClick;
 
@@ -138,9 +153,6 @@ namespace osu.Game.Screens.Menu
 
         [CanBeNull]
         private IDisposable logoProxy;
-
-        [CanBeNull]
-        private OsuLogo ownedLogo;
 
         [BackgroundDependencyLoader(true)]
         private void load(BeatmapListingOverlay beatmapListing, SettingsOverlay settings, SessionStatics statics, AudioManager audio)
@@ -286,7 +298,13 @@ namespace osu.Game.Screens.Menu
                         }
                     }
                 },
-                holdToExitGameOverlay?.CreateProxy() ?? Empty()
+                holdToExitGameOverlay?.CreateProxy() ?? Empty(),
+                PureModeBar = new PureModePlayerBar(),
+                PureModeButton = new PureModeHoldButton
+                {
+                    Toggle = () => setPureMode(!PureModeActive),
+                    ExitRequested = () => setPureMode(false),
+                },
             });
 
             Buttons.StateChanged += _ =>
@@ -350,12 +368,9 @@ namespace osu.Game.Screens.Menu
             }
 
             bool legacy = legacyMenuEnabled.Value;
-            if (sideFlashes != null)
-                sideFlashes.Alpha = legacy ? 0 : 1;
-            if (seasonalLighting != null)
-                seasonalLighting.Alpha = legacy ? 0 : 1;
-            if (kiaiFountains != null)
-                kiaiFountains.Alpha = legacy ? 0 : 1;
+            sideFlashes?.Alpha = legacy ? 0 : 1;
+            seasonalLighting?.Alpha = legacy ? 0 : 1;
+            kiaiFountains?.Alpha = legacy ? 0 : 1;
 
             if (backgroundReady)
                 updateBackgroundState();
@@ -363,6 +378,12 @@ namespace osu.Game.Screens.Menu
 
         private void updateBackgroundState()
         {
+            if (PureModeActive)
+            {
+                ApplyToBackground(b => b.FadeColour(Color4.White, 500, Easing.OutSine));
+                return;
+            }
+
             float baseDim = useFestiveLighting ? 0.84f : 1;
 
             if (legacyMenuEnabled.Value)
@@ -391,6 +412,11 @@ namespace osu.Game.Screens.Menu
         {
             bool legacy = e.NewValue;
 
+            if (legacy && PureModeActive)
+                setPureMode(false, instant: true);
+
+            PureModeButton?.Enabled = !legacy;
+
             Buttons.ReturnToTopOnIdle = !legacy;
 
             buttonsContainer.ClearTransforms();
@@ -400,12 +426,9 @@ namespace osu.Game.Screens.Menu
             bottomElementsFlow.Alpha = legacy ? 0 : 1;
             Buttons.Alpha = legacy ? 0 : 1;
 
-            if (sideFlashes != null)
-                sideFlashes.Alpha = legacy ? 0 : 1;
-            if (seasonalLighting != null)
-                seasonalLighting.Alpha = legacy ? 0 : 1;
-            if (kiaiFountains != null)
-                kiaiFountains.Alpha = legacy ? 0 : 1;
+            sideFlashes?.Alpha = legacy ? 0 : 1;
+            seasonalLighting?.Alpha = legacy ? 0 : 1;
+            kiaiFountains?.Alpha = legacy ? 0 : 1;
 
             legacyButtons.ClearTransforms();
             legacyButtons.Position = Vector2.Zero;
@@ -424,12 +447,12 @@ namespace osu.Game.Screens.Menu
 
             logoTarget?.Alpha = legacy ? 0 : 1;
 
-            if (ownedLogo != null && this.IsCurrentScreen())
+            if (OwnedLogo != null && this.IsCurrentScreen())
             {
                 logoProxy?.Dispose();
                 logoProxy = null;
-                ownedLogo.ClearTransforms();
-                ownedLogo.Alpha = legacy ? 0 : 1;
+                OwnedLogo.ClearTransforms();
+                OwnedLogo.Alpha = legacy ? 0 : 1;
 
                 if (legacy)
                 {
@@ -439,14 +462,74 @@ namespace osu.Game.Screens.Menu
                 }
                 else
                 {
-                    attachLogoToButtons(ownedLogo);
-                    logoProxy = ownedLogo.ProxyToContainer(logoTarget);
+                    attachLogoToButtons(OwnedLogo);
+                    logoProxy = OwnedLogo.ProxyToContainer(logoTarget);
                     Buttons.State = ButtonSystemState.TopLevel;
                 }
             }
 
             if (backgroundReady)
                 updateBackgroundState();
+        }
+
+        /// <summary>
+        /// Enters or leaves pure mode, which hides the menu elements to reveal the background.
+        /// </summary>
+        private void setPureMode(bool enabled, bool instant = false)
+        {
+            if (PureModeActive == enabled)
+                return;
+
+            if (enabled && legacyMenuEnabled.Value)
+                return;
+
+            PureModeActive = enabled;
+
+            OwnedLogo?.InputEnabled = !enabled;
+
+            PureModeButton?.Active = enabled;
+
+            double duration = instant ? 0 : 300;
+
+            if (enabled)
+            {
+                buttonsContainer.FadeOut(duration, Easing.OutQuint);
+                logoTarget.FadeOut(duration, Easing.OutQuint);
+                bottomElementsFlow.FadeOut(duration, Easing.OutQuint);
+
+                if (holdToExitGameOverlay != null)
+                {
+                    holdToExitGameOverlay.Abort();
+                    holdToExitGameOverlay.Enabled = false;
+                }
+
+                PureModeBar?.Activate();
+
+                osuGame?.Toolbar?.ForceHidden = true;
+
+                ApplyToBackground(b => b.FadeColour(Color4.White, instant ? 0 : 500, Easing.OutSine));
+            }
+            else
+            {
+                buttonsContainer.FadeIn(duration, Easing.OutQuint);
+                logoTarget.FadeIn(duration, Easing.OutQuint);
+                bottomElementsFlow.FadeIn(duration, Easing.OutQuint);
+
+                holdToExitGameOverlay?.Enabled = true;
+
+                PureModeBar?.Deactivate();
+
+                if (osuGame?.Toolbar != null)
+                {
+                    osuGame.Toolbar.ForceHidden = false;
+
+                    if (!instant && IsLoaded && this.IsCurrentScreen() && !legacyMenuEnabled.Value)
+                        osuGame.Toolbar.Show();
+                }
+
+                if (backgroundReady)
+                    updateBackgroundState();
+            }
         }
 
         public void ReturnToOsuLogo()
@@ -516,7 +599,8 @@ namespace osu.Game.Screens.Menu
         protected override void LogoArriving(OsuLogo logo, bool resuming)
         {
             base.LogoArriving(logo, resuming);
-            ownedLogo = logo;
+            OwnedLogo = logo;
+            logo.InputEnabled = !PureModeActive;
 
             if (legacyMenuEnabled.Value)
             {
@@ -595,7 +679,7 @@ namespace osu.Game.Screens.Menu
 
         protected override void LogoSuspending(OsuLogo logo)
         {
-            ownedLogo = null;
+            OwnedLogo = null;
             var seq = logo.FadeOut(300, Easing.InSine)
                           .ScaleTo(0.2f, 300, Easing.InSine);
 
@@ -609,7 +693,7 @@ namespace osu.Game.Screens.Menu
         protected override void LogoExiting(OsuLogo logo)
         {
             base.LogoExiting(logo);
-            ownedLogo = null;
+            OwnedLogo = null;
 
             logoProxy?.Dispose();
             logoProxy = null;
@@ -618,6 +702,9 @@ namespace osu.Game.Screens.Menu
         public override void OnSuspending(ScreenTransitionEvent e)
         {
             base.OnSuspending(e);
+
+            if (PureModeActive)
+                setPureMode(false, instant: true);
 
             backgroundEditor.Hide();
 
@@ -692,6 +779,7 @@ namespace osu.Game.Screens.Menu
                 trySuspendToBackground();
                 return true;
             }
+
             bool requiresConfirmation =
                 // we need to have a dialog overlay to confirm in the first place.
                 dialogOverlay != null
@@ -724,6 +812,9 @@ namespace osu.Game.Screens.Menu
 
                 return true;
             }
+
+            if (PureModeActive)
+                setPureMode(false, instant: true);
 
             Buttons.State = ButtonSystemState.Exit;
             OverlayActivationMode.Value = OverlayActivation.Disabled;
