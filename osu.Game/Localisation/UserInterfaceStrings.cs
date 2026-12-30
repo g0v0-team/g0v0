@@ -466,6 +466,16 @@ namespace osu.Game.Localisation
         public static LocalisableString LegacyNotificationsDescription => new TranslatableString(getKey(@"legacy_notifications_description"), @"Show notifications as legacy toasts in the bottom right corner. They are still kept in the notification panel.");
 
         /// <summary>
+        /// "Legacy dialogs"
+        /// </summary>
+        public static LocalisableString LegacyDialogs => new TranslatableString(getKey(@"legacy_dialogs"), @"Legacy dialogs");
+
+        /// <summary>
+        /// "Show popup dialogs in the fullscreen legacy style."
+        /// </summary>
+        public static LocalisableString LegacyDialogsDescription => new TranslatableString(getKey(@"legacy_dialogs_description"), @"Show popup dialogs in the fullscreen legacy style.");
+
+        /// <summary>
         /// "Skin aspect ratio"
         /// </summary>
         public static LocalisableString LegacySongSelectAspectRatio => new TranslatableString(getKey(@"legacy_song_select_aspect_ratio"), @"Skin aspect ratio");

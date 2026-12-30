@@ -109,6 +109,7 @@ namespace osu.Game.Configuration
             SetDefault(OsuSetting.LegacySongSelectAspectRatio, LegacySongSelectAspectRatio.FollowWindow);
             SetDefault(OsuSetting.LegacyFpsCounter, false);
             SetDefault(OsuSetting.LegacyNotifications, false);
+            SetDefault(OsuSetting.LegacyDialogs, false);
 
             // Online settings
             SetDefault(OsuSetting.Username, string.Empty);
@@ -595,6 +596,7 @@ namespace osu.Game.Configuration
         LegacySongSelectAspectRatio,
         LegacyFpsCounter,
         LegacyNotifications,
+        LegacyDialogs,
 
         /// <summary>
         /// Uses the mod-specific difficulty and performance algorithms of rulesets which provide them (for example Relax in osu!).

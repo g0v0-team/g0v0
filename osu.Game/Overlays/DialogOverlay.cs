@@ -1,5 +1,5 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
-// See the LICENCE-OSU file in the repository root for full licence text.
+﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh> & GooGuTeam. Licensed under the MIT Licence.
+// See the LICENCE & LICENCE-OSU file in the repository root for full licence text.
 
 #nullable disable
 
@@ -9,7 +9,6 @@ using osu.Framework.Graphics.Containers;
 using osu.Game.Overlays.Dialog;
 using osu.Game.Graphics.Containers;
 using osu.Game.Input.Bindings;
-using System.Linq;
 using JetBrains.Annotations;
 using osu.Framework.Allocation;
 using osu.Framework.Graphics.Shapes;
@@ -64,10 +63,7 @@ namespace osu.Game.Overlays
                     },
                     dialogContainer = new Container
                     {
-                        Anchor = Anchor.Centre,
-                        Origin = Anchor.Centre,
-                        AutoSizeAxes = Axes.Y,
-                        Width = 500,
+                        RelativeSizeAxes = Axes.Both,
                     },
                 },
             };
@@ -101,8 +97,15 @@ namespace osu.Game.Overlays
                 }
 
                 Logger.Log($"{nameof(DialogOverlay)}: Showing dialog {dialog}");
+
+                bool wasVisible = State.Value == Visibility.Visible;
+
                 dialogContainer.Add(dialog);
                 Show();
+
+                // when replacing a dialog while the overlay is already visible, PopIn() is not invoked again.
+                if (wasVisible)
+                    updateDimLayer();
 
                 dialog.State.BindValueChanged(state =>
                 {
@@ -135,14 +138,14 @@ namespace osu.Game.Overlays
 
         protected override bool OnMouseDown(MouseDownEvent e)
         {
-            closeOnMouseUp = !dialogContainer.ReceivePositionalInputAt(e.ScreenSpaceMousePosition);
+            closeOnMouseUp = CurrentDialog?.ReceivePositionalInputAt(e.ScreenSpaceMousePosition) != true;
 
             return base.OnMouseDown(e);
         }
 
         protected override void OnMouseUp(MouseUpEvent e)
         {
-            if (closeOnMouseUp && !dialogContainer.ReceivePositionalInputAt(e.ScreenSpaceMousePosition))
+            if (closeOnMouseUp && CurrentDialog?.ReceivePositionalInputAt(e.ScreenSpaceMousePosition) != true)
                 Hide();
 
             base.OnMouseUp(e);
@@ -157,7 +160,16 @@ namespace osu.Game.Overlays
                 RestoreDuration = 100,
             });
 
-            dimLayer.FadeTo(0.5f, PopupDialog.ENTER_DURATION, Easing.OutQuint);
+            updateDimLayer();
+        }
+
+        private void updateDimLayer()
+        {
+            // legacy dialogs draw their own (darker) backdrop as part of the dialog.
+            if (CurrentDialog?.UsesLegacyStyle == true)
+                dimLayer.FadeTo(0, 100);
+            else
+                dimLayer.FadeTo(0.5f, PopupDialog.ENTER_DURATION, Easing.OutQuint);
         }
 
         protected override void PopOut()
@@ -180,11 +192,7 @@ namespace osu.Game.Overlays
             switch (e.Action)
             {
                 case GlobalAction.Select:
-                    var clickableButton =
-                        CurrentDialog?.Buttons.OfType<PopupDialogOkButton>().FirstOrDefault() ??
-                        CurrentDialog?.Buttons.First();
-
-                    clickableButton?.TriggerClick();
+                    CurrentDialog?.PerformDefaultAction();
                     return true;
             }
 

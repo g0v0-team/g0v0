@@ -1,5 +1,5 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
-// See the LICENCE-OSU file in the repository root for full licence text.
+﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh> & GooGuTeam. Licensed under the MIT Licence.
+// See the LICENCE & LICENCE-OSU file in the repository root for full licence text.
 
 using System.Collections.Generic;
 using System.Linq;
@@ -14,6 +14,7 @@ using osu.Framework.Graphics.Shapes;
 using osu.Framework.Graphics.Sprites;
 using osu.Framework.Input.Events;
 using osu.Framework.Localisation;
+using osu.Game.Configuration;
 using osu.Game.Graphics.Backgrounds;
 using osu.Game.Graphics.Containers;
 using osuTK;
@@ -40,6 +41,16 @@ namespace osu.Game.Overlays.Dialog
         private readonly TextFlowContainer header;
         private readonly TextFlowContainer body;
 
+        private LegacyDialogLayout? legacyLayout;
+
+        /// <summary>
+        /// Whether this dialog is currently displayed in the legacy style.
+        /// </summary>
+        public bool UsesLegacyStyle { get; private set; }
+
+        [Resolved]
+        private OsuConfigManager? config { get; set; }
+
         protected override Container<Drawable> Content => content;
 
         public Container MainContent { get; private set; }
@@ -64,6 +75,7 @@ namespace osu.Game.Overlays.Dialog
 
                 headerText = value;
                 header.Text = value;
+                legacyLayout?.SetHeader(value);
             }
         }
 
@@ -81,6 +93,7 @@ namespace osu.Game.Overlays.Dialog
 
                 body.Text = value;
                 body.TextAnchor = bodyText.ToString().Contains('\n') ? Anchor.TopLeft : Anchor.TopCentre;
+                legacyLayout?.SetBody(value);
             }
         }
 
@@ -125,12 +138,15 @@ namespace osu.Game.Overlays.Dialog
                             actionInvoked = true;
                     };
                 }
+
+                legacyLayout?.SetButtons(buttonsContainer.Children);
             }
         }
 
         protected PopupDialog()
         {
-            RelativeSizeAxes = Axes.X;
+            RelativeSizeAxes = Axes.None;
+            Width = 500;
             AutoSizeAxes = Axes.Y;
 
             Anchor = Anchor.Centre;
@@ -276,6 +292,58 @@ namespace osu.Game.Overlays.Dialog
             flashSample = audio.Samples.Get(@"UI/default-select-disabled");
         }
 
+        protected override void LoadComplete()
+        {
+            // Decide the style before calling base.LoadComplete(), which may trigger PopIn().
+            // Dialogs with custom main content (forms, text boxes, etc.) always keep the lazer style.
+            UsesLegacyStyle = config?.Get<bool>(OsuSetting.LegacyDialogs) == true && MainContent.Children.Count == 0;
+
+            if (UsesLegacyStyle)
+                prepareLegacyLayout();
+
+            base.LoadComplete();
+        }
+
+        private void prepareLegacyLayout()
+        {
+            // Remove the lazer card so it can neither take up layout space nor receive input.
+            RemoveInternal(content, false);
+
+            AutoSizeAxes = Axes.None;
+            RelativeSizeAxes = Axes.Both;
+            Width = 1;
+            Height = 1;
+
+            legacyLayout = new LegacyDialogLayout
+            {
+                Alpha = 0,
+                ButtonActivated = invokeLegacyButtonAction,
+            };
+
+            AddInternal(legacyLayout);
+
+            legacyLayout.SetHeader(headerText);
+            legacyLayout.SetBody(bodyText);
+            legacyLayout.SetButtons(buttonsContainer.Children);
+        }
+
+        private void invokeLegacyButtonAction(PopupDialogButton button)
+        {
+            // The buttons' actions are wrapped in the Buttons setter to handle hiding the dialog.
+            button.Action?.Invoke();
+        }
+
+        private void invokeButton(PopupDialogButton? button)
+        {
+            if (button == null)
+                return;
+
+            if (UsesLegacyStyle)
+                legacyLayout?.Trigger(button);
+            else
+                button.TriggerClick();
+        }
+
         /// <summary>
         /// Programmatically clicks the first <see cref="PopupDialogOkButton"/>.
         /// </summary>
@@ -288,14 +356,25 @@ namespace osu.Game.Overlays.Dialog
         {
             // Buttons are regularly added in BDL or LoadComplete, so let's schedule to ensure
             // they are ready to be pressed.
-            Scheduler.AddOnce(() => Buttons.OfType<T>().FirstOrDefault()?.TriggerClick());
+            Scheduler.AddOnce(() => invokeButton(Buttons.OfType<T>().FirstOrDefault()));
         }
+
+        /// <summary>
+        /// Programmatically clicks the first <see cref="PopupDialogOkButton"/>, or the first button if there is none.
+        /// </summary>
+        public void PerformDefaultAction() => invokeButton(Buttons.OfType<PopupDialogOkButton>().FirstOrDefault() ?? Buttons.FirstOrDefault());
 
         public void Flash()
         {
-            flashLayer.FadeInFromZero(80, Easing.OutQuint)
-                      .Then()
-                      .FadeOutFromOne(1500, Easing.OutQuint);
+            if (UsesLegacyStyle)
+                legacyLayout?.Flash();
+            else
+            {
+                flashLayer.FadeInFromZero(80, Easing.OutQuint)
+                          .Then()
+                          .FadeOutFromOne(1500, Easing.OutQuint);
+            }
+
             flashSample?.Play();
         }
 
@@ -325,6 +404,12 @@ namespace osu.Game.Overlays.Dialog
         {
             actionInvoked = false;
 
+            if (UsesLegacyStyle)
+            {
+                legacyLayout?.FadeIn(200, Easing.OutQuint);
+                return;
+            }
+
             // Reset various animations but only if the dialog animation fully completed
             if (content.Alpha == 0)
             {
@@ -344,9 +429,17 @@ namespace osu.Game.Overlays.Dialog
         protected override void PopOut()
         {
             if (!actionInvoked)
+            {
                 // In the case a user did not choose an action before a hide was triggered, press the last button.
                 // This is presumed to always be a sane default "cancel" action.
-                buttonsContainer.Last().TriggerClick();
+                invokeButton(buttonsContainer.LastOrDefault());
+            }
+
+            if (UsesLegacyStyle)
+            {
+                legacyLayout?.FadeOut(200, Easing.OutQuint);
+                return;
+            }
 
             content
                 .ScaleTo(0.7f, EXIT_DURATION, Easing.Out)
@@ -355,8 +448,10 @@ namespace osu.Game.Overlays.Dialog
 
         private void pressButtonAtIndex(int index)
         {
-            if (index < Buttons.Count())
-                Buttons.Skip(index).First().TriggerClick();
+            var buttons = Buttons.ToList();
+
+            if (index < buttons.Count)
+                invokeButton(buttons[index]);
         }
     }
 }
