@@ -29,7 +29,16 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators.Speed
             var osuCurrObj = (OsuDifficultyHitObject)current;
 
             double strainTime = osuCurrObj.AdjustedDeltaTime;
-            double doubleTapFeasibility = 1.0 - osuCurrObj.CalculateDoubleTapFeasibility((OsuDifficultyHitObject?)osuCurrObj.Next());
+            var next = (OsuDifficultyHitObject?)osuCurrObj.Next();
+            double doubleTapFeasibility = next?.BaseObject is not Spinner ? osuCurrObj.CalculateDoubleTapFeasibility(next) : 0;
+
+            // A short/long pair which can share a tap action is governed by its two-note cycle,
+            // not the shortest interval alone.
+            if (next != null && doubleTapFeasibility > 0)
+            {
+                double pairInterval = Math.Max(strainTime, (osuCurrObj.AdjustedDeltaTime + next.AdjustedDeltaTime) / 2);
+                strainTime = double.Lerp(strainTime, pairInterval, doubleTapFeasibility);
+            }
 
             // Cap deltatime to the OD 300 hitwindow.
             // 0.93 is derived from making sure 260bpm OD8 streams aren't nerfed harshly, whilst 0.92 limits the effect of the cap.
@@ -48,7 +57,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators.Speed
             speedDifficulty *= highBpmBonus(osuCurrObj.AdjustedDeltaTime);
 
             // Apply penalty if there's doubletappable doubles
-            return speedDifficulty * doubleTapFeasibility;
+            return speedDifficulty * (1 - doubleTapFeasibility);
         }
 
         private static double highBpmBonus(double ms) => 1 / (1 - DiffUtils.Pow(0.3, ms / 1000));

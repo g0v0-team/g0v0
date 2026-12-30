@@ -4,29 +4,245 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using osu.Game.Beatmaps;
+using osu.Game.Beatmaps.ControlPoints;
+using osu.Game.Beatmaps.Legacy;
 using osu.Game.Rulesets.Difficulty;
 using osu.Game.Rulesets.Difficulty.Preprocessing;
 using osu.Game.Rulesets.Difficulty.Skills;
 using osu.Game.Rulesets.Difficulty.Utils;
 using osu.Game.Rulesets.Mods;
 using osu.Game.Rulesets.Objects;
+using osu.Game.Rulesets.Objects.Legacy;
+using osu.Game.Rulesets.Objects.Types;
+using osu.Game.Rulesets.Osu.Beatmaps;
 using osu.Game.Rulesets.Osu.Difficulty.Preprocessing;
 using osu.Game.Rulesets.Osu.Difficulty.Skills;
 using osu.Game.Rulesets.Osu.Difficulty.Utils;
 using osu.Game.Rulesets.Osu.Mods;
 using osu.Game.Rulesets.Osu.Objects;
+using osu.Game.Rulesets.Scoring;
+using osu.Game.Scoring;
 using osu.Game.Utils;
+using osuTK;
 
 namespace osu.Game.Rulesets.Osu.Difficulty
 {
     public class OsuDifficultyCalculator : DifficultyCalculator
     {
-        public override int Version => 20261220;
+        private const int max_slider_control_points = 500;
+        private const double max_slider_expected_distance = 10_000;
+        private const double max_slider_duration = 30_000;
+        private const double max_slider_estimated_ticks = 200;
+        private const double coincident_start_time_epsilon = 1e-3;
+        private const double memory_mod_ordering_margin = 1.05;
+
+        private readonly IRulesetInfo targetRulesetInfo;
+        private protected IRulesetInfo TargetRulesetInfo => targetRulesetInfo;
+        private bool enforceMemoryModOrdering = true;
+
+        public override int Version => 20261228;
 
         public OsuDifficultyCalculator(IRulesetInfo ruleset, IWorkingBeatmap beatmap)
             : base(ruleset, beatmap)
         {
+            targetRulesetInfo = ruleset;
+        }
+
+        private protected virtual OsuDifficultyCalculator CreateReferenceCalculator()
+            => new OsuDifficultyCalculator(targetRulesetInfo, WorkingBeatmap);
+
+        // Treat Aspire/2B pathological sliders as hit circles before ApplyDefaults so neither
+        // slider path evaluation nor nested tick generation runs on them. Normal ranked sliders
+        // and gameplay beatmaps remain untouched.
+        protected override IBeatmap CreatePlayableBeatmap(IRulesetInfo targetRuleset, Mod[] mods, CancellationToken cancellationToken)
+        {
+            IBeatmap? sanitized = createSanitizedBeatmap(WorkingBeatmap.Beatmap);
+            return sanitized != null
+                ? new FlatWorkingBeatmap(sanitized).GetPlayableBeatmap(targetRuleset, mods, cancellationToken)
+                : base.CreatePlayableBeatmap(targetRuleset, mods, cancellationToken);
+        }
+
+        private static IBeatmap? createSanitizedBeatmap(IBeatmap? source)
+        {
+            if (source == null || source.HitObjects.Count == 0)
+                return null;
+
+            var hitObjects = source.HitObjects;
+            bool hasSlider = false;
+
+            for (int i = 0; i < hitObjects.Count; i++)
+            {
+                if (hitObjects[i] is IHasPathWithRepeats)
+                {
+                    hasSlider = true;
+                    break;
+                }
+            }
+
+            if (!hasSlider)
+                return null;
+
+            double[] finiteTimes = new double[hitObjects.Count];
+            int finiteCount = 0;
+
+            for (int i = 0; i < hitObjects.Count; i++)
+            {
+                double startTime = hitObjects[i].StartTime;
+                if (double.IsFinite(startTime))
+                    finiteTimes[finiteCount++] = startTime;
+            }
+
+            Array.Sort(finiteTimes, 0, finiteCount);
+
+            bool[]? isAspire = null;
+
+            for (int i = 0; i < hitObjects.Count; i++)
+            {
+                var obj = hitObjects[i];
+                if (obj is not IHasPathWithRepeats pathObj)
+                    continue;
+
+                if (!isAspireSlider(obj, pathObj, source, hasCoincidentStartTime(finiteTimes, finiteCount, obj.StartTime)))
+                    continue;
+
+                isAspire ??= new bool[hitObjects.Count];
+                isAspire[i] = true;
+            }
+
+            if (isAspire == null)
+                return null;
+
+            if (source is OsuBeatmap osuBeatmap)
+            {
+                var copy = new List<OsuHitObject>(hitObjects.Count);
+                for (int i = 0; i < hitObjects.Count; i++)
+                    copy.Add(isAspire[i] ? createCircleFromSlider(hitObjects[i]) : osuBeatmap.HitObjects[i]);
+
+                var clone = (OsuBeatmap)osuBeatmap.Clone();
+                clone.HitObjects = copy;
+                return clone;
+            }
+
+            var genericCopy = new List<HitObject>(hitObjects.Count);
+            for (int i = 0; i < hitObjects.Count; i++)
+                genericCopy.Add(isAspire[i] ? createCircleFromSlider(hitObjects[i]) : hitObjects[i]);
+
+            if (source is Beatmap baseBeatmap)
+            {
+                var clone = (Beatmap)baseBeatmap.Clone();
+                clone.HitObjects = genericCopy;
+                return clone;
+            }
+
+            return new Beatmap
+            {
+                BeatmapInfo = source.BeatmapInfo,
+                Difficulty = source.Difficulty.Clone(),
+                ControlPointInfo = source.ControlPointInfo,
+                Breaks = source.Breaks,
+                HitObjects = genericCopy,
+                AudioLeadIn = source.AudioLeadIn,
+                StackLeniency = source.StackLeniency,
+                SpecialStyle = source.SpecialStyle,
+                LetterboxInBreaks = source.LetterboxInBreaks,
+                WidescreenStoryboard = source.WidescreenStoryboard,
+                EpilepsyWarning = source.EpilepsyWarning,
+                SamplesMatchPlaybackRate = source.SamplesMatchPlaybackRate,
+                DistanceSpacing = source.DistanceSpacing,
+                GridSize = source.GridSize,
+                TimelineZoom = source.TimelineZoom,
+                Countdown = source.Countdown,
+                CountdownOffset = source.CountdownOffset,
+                Bookmarks = source.Bookmarks,
+                SliderVelocityPresets = source.SliderVelocityPresets,
+                BeatmapVersion = source.BeatmapVersion,
+            };
+        }
+
+        private static bool hasCoincidentStartTime(double[] sortedTimes, int count, double startTime)
+        {
+            if (!double.IsFinite(startTime))
+                return false;
+
+            int index = Array.BinarySearch(sortedTimes, 0, count, startTime);
+            if (index < 0)
+                return false;
+
+            return (index > 0 && Math.Abs(startTime - sortedTimes[index - 1]) < coincident_start_time_epsilon)
+                   || (index + 1 < count && Math.Abs(sortedTimes[index + 1] - startTime) < coincident_start_time_epsilon);
+        }
+
+        private static bool isAspireSlider(HitObject obj, IHasPathWithRepeats pathObj, IBeatmap beatmap, bool sharesStartTime)
+        {
+            if (sharesStartTime || !double.IsFinite(obj.StartTime))
+                return true;
+
+            SliderPath? path = pathObj.Path;
+            if (path == null || path.ControlPoints.Count > max_slider_control_points)
+                return true;
+
+            double? expectedDistance = path.ExpectedDistance.Value;
+            if (expectedDistance is double distance && (!double.IsFinite(distance) || distance < 0 || distance > max_slider_expected_distance))
+                return true;
+
+            if (pathObj.RepeatCount < 0)
+                return true;
+
+            TimingControlPoint timingPoint = beatmap.ControlPointInfo.TimingPointAt(obj.StartTime);
+            double beatLength = timingPoint.LegacyBeatLength ?? timingPoint.BeatLength;
+            if (!double.IsFinite(beatLength) || beatLength <= 0)
+                return true;
+
+            if (expectedDistance is double validLength && validLength > 0)
+            {
+                double adjustedBeatLength = obj is IHasSliderVelocity sliderVelocity
+                    ? LegacyRulesetExtensions.GetPrecisionAdjustedBeatLength(sliderVelocity, timingPoint, OsuRuleset.SHORT_NAME)
+                    : beatLength;
+                double velocity = OsuHitObject.BASE_SCORING_DISTANCE * beatmap.Difficulty.SliderMultiplier / adjustedBeatLength;
+                double spanCount = (double)pathObj.RepeatCount + 1;
+                double duration = validLength / velocity * spanCount;
+
+                if (!double.IsFinite(velocity) || velocity <= 0 || !double.IsFinite(duration) || duration <= 0 || duration > max_slider_duration)
+                    return true;
+
+                bool generateTicks = (obj as IHasGenerateTicks)?.GenerateTicks ?? true;
+                if (generateTicks && beatmap.Difficulty.SliderTickRate > 0)
+                {
+                    double tickDistanceMultiplier = obj is Slider osuSlider
+                        ? osuSlider.TickDistanceMultiplier
+                        : beatmap.BeatmapVersion < 8 && beatmap.ControlPointInfo is LegacyControlPointInfo legacyControlPoints
+                            ? 1f / legacyControlPoints.DifficultyPointAt(obj.StartTime).SliderVelocity
+                            : 1;
+                    double scoringDistance = velocity * beatLength;
+                    double tickDistance = scoringDistance / beatmap.Difficulty.SliderTickRate * tickDistanceMultiplier;
+
+                    if (!double.IsFinite(tickDistance) || tickDistance <= 0)
+                        return true;
+
+                    double estimatedTicks = Math.Floor(validLength / tickDistance) * spanCount;
+                    if (!double.IsFinite(estimatedTicks) || estimatedTicks > max_slider_estimated_ticks)
+                        return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static HitCircle createCircleFromSlider(HitObject slider)
+        {
+            var positionData = slider as IHasPosition;
+            var comboData = slider as IHasCombo;
+
+            return new HitCircle
+            {
+                StartTime = slider.StartTime,
+                Samples = slider.Samples,
+                Position = positionData?.Position ?? Vector2.Zero,
+                NewCombo = comboData?.NewCombo ?? false,
+                ComboOffset = comboData?.ComboOffset ?? 0,
+            };
         }
 
         protected override Mod CreatePlayableMod(Mod mod) =>
@@ -82,7 +298,159 @@ namespace osu.Game.Rulesets.Osu.Difficulty
                 }
             }
 
+            if (enforceMemoryModOrdering && beatmap is not ProgressiveCalculationBeatmap)
+                applyMemoryModOrdering(attributes, mods);
+
             return attributes;
+        }
+
+        // Enforce BL > FL+EZ+HD > FL+HD > FL on both StarRating and SS PP when standard visual
+        // memory mods are active. The recursion is strictly downward and terminates within 3 levels.
+        private void applyMemoryModOrdering(OsuDifficultyAttributes attributes, Mod[] mods)
+        {
+            Mod[]? referenceMods = buildMemoryReferenceMods(mods, out bool recurse);
+            if (referenceMods == null)
+                return;
+
+            var referenceCalculator = CreateReferenceCalculator();
+            referenceCalculator.enforceMemoryModOrdering = recurse;
+            var reference = (OsuDifficultyAttributes)referenceCalculator.Calculate(referenceMods);
+
+            if (reference.StarRating <= 0 || reference.FlashlightDifficulty is not > 0)
+                return;
+
+            bool useRelaxSkill = this is OsuModSpecificDifficultyCalculator;
+            double referencePp = calculateSyntheticPerfectPp(reference, referenceMods, useRelaxSkill);
+            if (referencePp <= 0)
+                return;
+
+            double targetSr = reference.StarRating * memory_mod_ordering_margin;
+            double targetPp = referencePp * memory_mod_ordering_margin;
+
+            double currentFl = attributes.FlashlightDifficulty ?? 0;
+            double currentSr = starRatingWithFlashlight(attributes, currentFl);
+            double currentPp = calculateSyntheticPerfectPp(attributes, mods, useRelaxSkill);
+
+            if (currentSr >= targetSr && currentPp >= targetPp)
+                return;
+
+            double low = currentFl;
+            double high = Math.Max(reference.FlashlightDifficulty.Value * memory_mod_ordering_margin, Math.Max(1, low));
+            double? originalFl = attributes.FlashlightDifficulty;
+
+            while (high < 1e4)
+            {
+                attributes.FlashlightDifficulty = high;
+                if (starRatingWithFlashlight(attributes, high) >= targetSr
+                    && calculateSyntheticPerfectPp(attributes, mods, useRelaxSkill) >= targetPp)
+                    break;
+
+                low = high;
+                high *= 2;
+            }
+
+            if (high >= 1e4)
+            {
+                attributes.FlashlightDifficulty = originalFl;
+                return;
+            }
+
+            for (int i = 0; i < 40; i++)
+            {
+                double mid = (low + high) / 2;
+                attributes.FlashlightDifficulty = mid;
+                if (starRatingWithFlashlight(attributes, mid) >= targetSr
+                    && calculateSyntheticPerfectPp(attributes, mods, useRelaxSkill) >= targetPp)
+                    high = mid;
+                else
+                    low = mid;
+            }
+
+            attributes.FlashlightDifficulty = high;
+            attributes.StarRating = starRatingWithFlashlight(attributes, high);
+        }
+
+        private static Mod[]? buildMemoryReferenceMods(Mod[] mods, out bool recurse)
+        {
+            recurse = false;
+
+            bool hasBlinds = mods.Any(m => m is OsuModBlinds);
+            bool hasStandardHidden = mods.OfType<OsuModHidden>().Any(m => !m.OnlyFadeApproachCircles.Value);
+            bool hasEasy = mods.Any(m => m is OsuModEasy);
+            bool hasHardRock = mods.Any(m => m is OsuModHardRock);
+            bool hasDefaultFlashlight = mods.OfType<OsuModFlashlight>().Any(m => m.SizeMultiplier.Value <= 1.0f && m.ComboBasedSize.Value);
+
+            if (hasBlinds)
+            {
+                var list = mods.Where(m => m is not OsuModBlinds).Select(m => m.DeepClone()).ToList();
+
+                if (!list.OfType<OsuModFlashlight>().Any())
+                    list.Add(new OsuModFlashlight());
+
+                if (!hasStandardHidden)
+                {
+                    list.RemoveAll(m => m is OsuModHidden);
+                    list.Add(new OsuModHidden());
+                }
+
+                if (!hasEasy && !hasHardRock)
+                    list.Add(new OsuModEasy());
+
+                recurse = true;
+                return list.ToArray();
+            }
+
+            if (hasDefaultFlashlight && hasStandardHidden && hasEasy)
+            {
+                recurse = true;
+                return mods.Where(m => m is not OsuModEasy).Select(m => m.DeepClone()).ToArray();
+            }
+
+            if (hasDefaultFlashlight && hasStandardHidden && !hasEasy)
+            {
+                recurse = false;
+                return mods.Where(m => m is not OsuModHidden { OnlyFadeApproachCircles.Value: false }).Select(m => m.DeepClone()).ToArray();
+            }
+
+            return null;
+        }
+
+        private double starRatingWithFlashlight(OsuDifficultyAttributes attributes, double flashlightRating)
+        {
+            double baseAimPerformance = OsuPerformanceCalculator.DifficultyToPerformance(attributes.AimDifficulty);
+            double baseSpeedPerformance = HarmonicSkill.DifficultyToPerformance(attributes.SpeedDifficulty);
+            double baseReadingPerformance = HarmonicSkill.DifficultyToPerformance(attributes.ReadingDifficulty);
+            double baseFlashlightPerformance = flashlightRating > 0 ? Flashlight.DifficultyToPerformance(flashlightRating) : 0;
+            double baseCognitionPerformance = SumCognitionDifficulty(baseReadingPerformance, baseFlashlightPerformance);
+            double basePerformance = DiffUtils.Norm(OsuPerformanceCalculator.PERFORMANCE_NORM_EXPONENT, baseAimPerformance, baseSpeedPerformance, baseCognitionPerformance);
+            return calculateStarRating(basePerformance);
+        }
+
+        private double calculateSyntheticPerfectPp(OsuDifficultyAttributes attributes, Mod[] mods, bool useRelaxSkill)
+        {
+            int totalHits = attributes.HitCircleCount + attributes.SliderCount + attributes.SpinnerCount;
+            if (totalHits <= 0)
+                return 0;
+
+            var rulesetInfo = WorkingBeatmap.BeatmapInfo.Ruleset as RulesetInfo ?? targetRulesetInfo as RulesetInfo ?? new OsuRuleset().RulesetInfo;
+            var info = new BeatmapInfo
+            {
+                Ruleset = rulesetInfo,
+                Difficulty = new BeatmapDifficulty(WorkingBeatmap.Beatmap.Difficulty),
+            };
+            var score = new ScoreInfo(info, rulesetInfo)
+            {
+                Mods = mods,
+                MaxCombo = attributes.MaxCombo,
+                Accuracy = 1,
+                Statistics =
+                {
+                    [HitResult.Great] = totalHits,
+                    [HitResult.SliderTailHit] = attributes.SliderCount,
+                },
+            };
+
+            return new OsuPerformanceCalculation(score, mods, attributes, useRelaxSkill).Calculate().Total;
         }
 
         /// <summary>
@@ -95,7 +463,17 @@ namespace osu.Game.Rulesets.Osu.Difficulty
 
             var skills = CreateSkills(thinned, mods);
 
-            foreach (var hitObject in SortObjects(createDifficultyHitObjects(thinned, mods)))
+            // The retained objects already have the modded preempt from the original map.
+            // Extract their original combo extensions instead of recomputing them on the subset.
+            Dictionary<HitObject, double>? originalExtensions = null;
+            if (mods.Any(m => m is OsuModFreezeFrame))
+            {
+                double[] extensions = OsuModFreezeFrame.PreemptExtensions(beatmap);
+                originalExtensions = beatmap.HitObjects.Select((h, i) => (h, extension: extensions[i]))
+                                            .ToDictionary(p => p.h, p => p.extension);
+            }
+
+            foreach (var hitObject in SortObjects(createDifficultyHitObjects(thinned, mods, originalExtensions)))
             {
                 foreach (var skill in skills)
                     skill.Process(hitObject);
@@ -246,7 +624,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty
 
         private static bool requiresInput(HitObject obj) => obj is not Spinner { IsAutoCompleted: true };
 
-        private List<DifficultyHitObject> createDifficultyHitObjects(IBeatmap beatmap, Mod[] mods)
+        private List<DifficultyHitObject> createDifficultyHitObjects(IBeatmap beatmap, Mod[] mods, IReadOnlyDictionary<HitObject, double>? originalExtensions = null)
         {
             List<DifficultyHitObject> objects = new List<DifficultyHitObject>(beatmap.HitObjects.Count);
 
@@ -259,7 +637,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty
 
             // Freeze Frame lengthens the preempt of every object by the time since its combo started. Keep that apart,
             // so the extra time on screen counts only towards reading and the approach rate stays the beatmap's.
-            double[]? freezeFrameExtensions = mods.Any(m => m is OsuModFreezeFrame) ? OsuModFreezeFrame.PreemptExtensions(beatmap) : null;
+            double[]? freezeFrameExtensions = originalExtensions == null && mods.Any(m => m is OsuModFreezeFrame) ? OsuModFreezeFrame.PreemptExtensions(beatmap) : null;
 
             // Keep original indices for Freeze Frame and original timestamps for the gap across skipped spinners.
             var hits = beatmap.HitObjects;
@@ -281,7 +659,9 @@ namespace osu.Game.Rulesets.Osu.Difficulty
                 var current = ramp == null
                     ? new OsuDifficultyHitObject(hits[i], hits[previous], clockRate, objects, objects.Count, next)
                     : new OsuDifficultyHitObject(hits[i], hits[previous], ramp.ApplyToRate(hits[i].StartTime), ramp.ToPlayTime, objects, objects.Count, next);
-                if (freezeFrameExtensions != null)
+                if (originalExtensions != null)
+                    current.FreezeFrameExtension = originalExtensions[hits[i]];
+                else if (freezeFrameExtensions != null)
                     current.FreezeFrameExtension = freezeFrameExtensions[i];
 
                 current.CalculateOverlapFlow();

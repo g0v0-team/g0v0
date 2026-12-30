@@ -218,6 +218,35 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
         public double TravelTime { get; private set; }
 
         /// <summary>
+        /// Unfloored tracked duration in play time (including a time ramp, when active).
+        /// </summary>
+        public double TrackingDuration { get; private set; }
+
+        /// <summary>
+        /// Smoothly account for brief high-velocity tracking as a fraction of the interval it occupies.
+        /// Low-speed or sustained sliders keep the existing rating.
+        /// </summary>
+        internal double SliderBurstWeight(double interval)
+        {
+            if (TravelTime <= 0 || interval <= 0)
+                return 0;
+
+            double velocity = TravelDistance / TravelTime;
+            double occupancy = TrackingDuration / interval;
+            return DiffUtils.Smootherstep(velocity, 1.4, 2.5) * (1 - DiffUtils.Smootherstep(occupancy, 0.38, 0.50));
+        }
+
+        internal double EffectiveSliderVelocity(double distance, double interval)
+        {
+            if (TravelTime <= 0)
+                return 0;
+
+            double peak = distance / TravelTime;
+            double average = distance / Math.Max(TravelTime, interval);
+            return double.Lerp(peak, average, SliderBurstWeight(interval));
+        }
+
+        /// <summary>
         /// The position of the cursor at the point of completion of this <see cref="OsuDifficultyHitObject"/> if it is a <see cref="Slider"/>
         /// and was hit with as few movements as possible.
         /// </summary>
@@ -714,6 +743,27 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
         }
 
         /// <summary>
+        /// Measures how much a short-long pair of nearby circles represents a stationary tap rather than distinct cursor motion.
+        /// </summary>
+        internal double StationaryTapPairFactor
+        {
+            get
+            {
+                if (BaseObject is not HitCircle || LastObject is not HitCircle || Next() is not OsuDifficultyHitObject next || next.BaseObject is Spinner)
+                    return 0;
+
+                double imbalance = 1 - Math.Max(0, DeltaTime) / Math.Max(1, next.DeltaTime);
+                // Suppress only as much as the existing tapping evaluator considers
+                // the two taps shareable. An ordinary 2:1 rhythm has little or no
+                // double-tap feasibility even if its first movement is stationary.
+                double sharedTapWeight = HitWindowGreat > 0 ? CalculateDoubleTapFeasibility(next) : 0;
+                return DiffUtils.Smootherstep(imbalance, 0.3, 0.7)
+                       * (1 - DiffUtils.Smootherstep(JumpDistance, NORMALISED_RADIUS * 0.05, NORMALISED_RADIUS))
+                       * sharedTapWeight;
+            }
+        }
+
+        /// <summary>
         /// Returns how possible is it to doubletap this object together with the next one and get perfect judgement in range from 0 to 1
         /// </summary>
         public double CalculateDoubleTapFeasibility(OsuDifficultyHitObject? nextObj)
@@ -778,8 +828,8 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
             {
                 // Bonus for repeat sliders until a better per nested object strain system can be achieved.
                 double repeatBonus = Math.Max(1, DiffUtils.Pow(currentSlider.RepeatCount, 0.3));
-                TravelDistance = Math.Min(LazyTravelDistance * repeatBonus, maximum_slider_velocity * LazyTravelTime / clockRate);
-                TravelTime = Math.Max(LazyTravelTime / clockRate, MIN_DELTA_TIME);
+                TravelDistance = Math.Min(LazyTravelDistance * repeatBonus, maximum_slider_velocity * TrackingDuration);
+                TravelTime = Math.Max(TrackingDuration, MIN_DELTA_TIME);
             }
 
             MinimumJumpTime = AdjustedDeltaTime;
@@ -802,7 +852,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
 
             if (LastObject is Slider && lastDifficultyObject != null)
             {
-                double lastTravelTime = Math.Max(lastDifficultyObject.LazyTravelTime / clockRate, MIN_DELTA_TIME);
+                double lastTravelTime = lastDifficultyObject.TravelTime;
                 MinimumJumpTime = Math.Max(AdjustedDeltaTime - lastTravelTime, MIN_DELTA_TIME);
 
                 //
@@ -916,6 +966,9 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
             double nextStartTime = next?.StartTime ?? double.PositiveInfinity;
             bool interrupted = TrackingInterrupted = nextStartTime < trackingEndTime;
             LazyTravelTime = Math.Max(0, Math.Min(trackingEndTime, nextStartTime) - slider.StartTime);
+            TrackingDuration = toPlayTime == null
+                ? LazyTravelTime / ClockRate
+                : Math.Max(0, ToPlayTime(slider.StartTime + LazyTravelTime) - ToPlayTime(slider.StartTime));
 
             if (LazyTravelTime == 0)
             {
@@ -987,7 +1040,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
 
             // Use actual available time, not the 25 ms denominator floor. Constrain both
             // the path and its endpoint so excess movement cannot leak into the next jump.
-            double distanceLimit = maximum_slider_velocity * LazyTravelTime / ClockRate;
+            double distanceLimit = maximum_slider_velocity * TrackingDuration;
 
             if (LazyTravelDistance > distanceLimit)
             {
@@ -1026,15 +1079,53 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
             double spanProgress = Math.Min(1, LazyTravelTime / slider.SpanDuration);
             double travelled = slider.Distance * spanProgress;
             int count = Math.Clamp((int)Math.Ceiling(travelled / (radius / 4)), 1, 256);
-            var ball = new Vector2[count + 1];
+            var samples = new List<Vector2>(count + 1);
 
             for (int i = 0; i <= count; i++)
+                samples.Add(clampToPlayfield(head + slider.Path.PositionAt(spanProgress * i / count)));
+
+            // The sampled path can alias an arbitrarily short reversal. Include every
+            // vertex of the traversed polyline and every clipping corner. A repeat
+            // retraces the same polyline, so one complete span includes its extrema.
+            var path = new List<Vector2>();
+            slider.Path.GetPathToProgress(path, 0, spanProgress);
+            var extrema = new List<Vector2>(path.Count);
+            if (path.Count > 0)
+                extrema.Add(clampToPlayfield(head + path[0]));
+
+            for (int i = 1; i < path.Count; i++)
             {
-                double progress = spanProgress * i / count;
-                ball[i] = clampToPlayfield(head + slider.Path.PositionAt(progress));
+                Vector2 from = head + path[i - 1];
+                Vector2 to = head + path[i];
+                extrema.Add(clampToPlayfield(to));
 
-                trackingExtent = Math.Max(trackingExtent, (ball[i] - head).Length);
+                // Clamping a segment to the window is piecewise linear. Add the
+                // breakpoints at all four bounds before taking its convex hull.
+                float margin = OsuHitObject.OBJECT_RADIUS;
+                addCrossing(from.X, to.X, -margin);
+                addCrossing(from.X, to.X, OsuPlayfield.BASE_SIZE.X + margin);
+                addCrossing(from.Y, to.Y, -margin);
+                addCrossing(from.Y, to.Y, OsuPlayfield.BASE_SIZE.Y + margin);
 
+                void addCrossing(float a, float b, float bound)
+                {
+                    if (a == b)
+                        return;
+
+                    float t = (bound - a) / (b - a);
+                    if (t > 0 && t < 1)
+                        extrema.Add(clampToPlayfield(Vector2.Lerp(from, to, t)));
+                }
+            }
+
+            // The farthest-distance objective sees only the convex hull. Keep the
+            // existing sample order for ordinary paths, adding exact extrema.
+            samples.AddRange(convexHull(extrema));
+            var ball = samples.ToArray();
+
+            foreach (var point in ball)
+            {
+                trackingExtent = Math.Max(trackingExtent, (point - head).Length);
                 if (ordinary == 1 && trackingExtent >= 2 * radius + follow + 0.05)
                     return 1;
             }
@@ -1116,6 +1207,36 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
             double allowance = radius + follow - radius * assumed_slider_radius / NORMALISED_RADIUS;
             double excursion = excess / (excess + allowance);
             return double.Lerp(excursion, DiffUtils.Smootherstep(excess, 0, radius), ordinary);
+        }
+
+        private static IEnumerable<Vector2> convexHull(List<Vector2> points)
+        {
+            var sorted = points.Distinct().OrderBy(p => p.X).ThenBy(p => p.Y).ToArray();
+            if (sorted.Length <= 2)
+                return sorted;
+
+            var hull = new List<Vector2>();
+            static double cross(Vector2 a, Vector2 b, Vector2 c) =>
+                ((double)b.X - a.X) * ((double)c.Y - a.Y) - ((double)b.Y - a.Y) * ((double)c.X - a.X);
+
+            foreach (var point in sorted)
+            {
+                while (hull.Count >= 2 && cross(hull[^2], hull[^1], point) <= 0)
+                    hull.RemoveAt(hull.Count - 1);
+                hull.Add(point);
+            }
+
+            int lower = hull.Count;
+            for (int i = sorted.Length - 2; i >= 0; i--)
+            {
+                var point = sorted[i];
+                while (hull.Count > lower && cross(hull[^2], hull[^1], point) <= 0)
+                    hull.RemoveAt(hull.Count - 1);
+                hull.Add(point);
+            }
+
+            hull.RemoveAt(hull.Count - 1);
+            return hull;
         }
 
         private static Vector2 clampToPlayfield(Vector2 position)

@@ -48,6 +48,23 @@ namespace osu.Game.Rulesets.Osu.Tests
             Assert.That(frozen.Objects.Zip(plain.Objects).All(p => p.First.Preempt >= p.Second.Preempt));
         }
 
+        [Test]
+        public void TestThinningPreservesFreezeFrameApproach()
+        {
+            var beatmap = GetBeatmap("diffcalc-test");
+            var plain = calculate(beatmap, [new OsuModFlashlight()]);
+            var frozen = calculate(beatmap, [new OsuModFlashlight(), new OsuModFreezeFrame()]);
+            var a = plain.ThinnedDifficulty!;
+            var b = frozen.ThinnedDifficulty!;
+            Assert.That(b.Length, Is.EqualTo(a.Length));
+            for (int i = 0; i < a.Length; i++)
+            {
+                Assert.That(b[i].AimDifficulty, Is.EqualTo(a[i].AimDifficulty).Within(1e-10));
+                Assert.That(b[i].SpeedDifficulty, Is.EqualTo(a[i].SpeedDifficulty).Within(1e-10));
+                Assert.That(b[i].FlashlightDifficulty, Is.EqualTo(a[i].FlashlightDifficulty).Within(1e-10));
+            }
+        }
+
         private static OsuDifficultyAttributes calculate(IWorkingBeatmap beatmap, Mod[] mods)
             => (OsuDifficultyAttributes)(mods.Any(m => m is OsuModRelax)
                 ? new OsuModSpecificDifficultyCalculator(new OsuRuleset().RulesetInfo, beatmap)

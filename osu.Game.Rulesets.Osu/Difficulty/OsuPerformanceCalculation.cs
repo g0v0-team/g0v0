@@ -274,14 +274,15 @@ namespace osu.Game.Rulesets.Osu.Difficulty
             }
 
             // TC bonuses are excluded when blinds is present as the increased visual difficulty is unimportant when notes cannot be seen.
-            if (mods.Any(m => m is OsuModBlinds))
+            // When FlashlightDifficulty is populated for Blinds, memory difficulty is already accounted for there without double-counting aim.
+            if (mods.Any(m => m is OsuModBlinds) && attributes.FlashlightDifficulty == null)
             {
                 // Only aimed objects add memory load. Diminishing returns keep long maps
                 // from getting an unbounded multiplier on top of the usual length bonus.
                 double memory = lengthHits / (1 + lengthHits / 1000.0);
                 aimValue *= 1.3 + memory * 0.0016 / (1 + 2 * effectiveMissCount) * DiffUtils.Pow(accuracy, 16) * (1 - 0.003 * drainRate * drainRate);
             }
-            else if (mods.Any(m => m is OsuModTraceable))
+            else if (mods.Any(m => m is OsuModTraceable) && !mods.Any(m => m is OsuModBlinds))
             {
                 aimValue *= 1.0 + calculateTraceableBonus(attributes.SliderFactor);
             }
@@ -316,7 +317,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty
                 speedValue *= calculateMissPenalty(relevantMissCount, attributes.SpeedDifficultStrainCount);
             }
 
-            if (mods.Any(m => m is OsuModBlinds))
+            if (mods.Any(m => m is OsuModBlinds) && attributes.FlashlightDifficulty == null)
             {
                 // Increasing the speed value by object count for Blinds isn't ideal, so the minimum buff is given.
                 speedValue *= 1.12;
@@ -410,9 +411,9 @@ namespace osu.Game.Rulesets.Osu.Difficulty
             }
 
             // Increasing the accuracy value by object count for Blinds isn't ideal, so the minimum buff is given.
-            if (mods.Any(m => m is OsuModBlinds))
+            if (mods.Any(m => m is OsuModBlinds) && attributes.FlashlightDifficulty == null)
                 accuracyValue *= 1.14;
-            else if (mods.Any(m => m is OsuModTraceable))
+            else if (mods.Any(m => m is OsuModTraceable) && !mods.Any(m => m is OsuModBlinds))
             {
                 // Decrease bonus for AR > 10
                 accuracyValue *= 1 + 0.08 * DiffUtils.ReverseLerp(approachRate, 11.5, 10);
@@ -423,7 +424,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty
 
         private double computeFlashlightValue()
         {
-            if (!mods.Any(h => h is OsuModFlashlight) || attributes.FlashlightDifficulty == null)
+            if (!mods.Any(h => h is OsuModFlashlight or OsuModBlinds) || attributes.FlashlightDifficulty == null)
                 return 0.0;
 
             double flashlightValue = Flashlight.DifficultyToPerformance(attributes.FlashlightDifficulty.Value);
@@ -434,8 +435,8 @@ namespace osu.Game.Rulesets.Osu.Difficulty
 
             flashlightValue *= getComboScalingFactor();
 
-            // Scale the flashlight value with accuracy _slightly_.
-            flashlightValue *= 0.5 + accuracy / 2.0;
+            // Scale the flashlight value with accuracy strongly enough to discourage 50-spam mashing.
+            flashlightValue *= DiffUtils.Pow(accuracy, 2);
 
             return flashlightValue;
         }

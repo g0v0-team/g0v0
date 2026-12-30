@@ -24,6 +24,9 @@ namespace osu.Game.Rulesets.Osu.Difficulty
         {
         }
 
+        private protected override OsuDifficultyCalculator CreateReferenceCalculator()
+            => new OsuModSpecificDifficultyCalculator(TargetRulesetInfo, WorkingBeatmap);
+
         private protected override Skill CreateAimSkill(Mod[] mods, bool includeSliders) =>
             mods.Any(m => m is OsuModRelax) ? new Relax(mods, includeSliders) : base.CreateAimSkill(mods, includeSliders);
 

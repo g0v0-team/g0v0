@@ -45,10 +45,11 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators.Aim
             double currDistance = withSliderTravelDistance ? osuCurrObj.AimJumpDistance : osuCurrObj.JumpDistance;
             double currVelocity = currDistance / osuCurrObj.AdjustedDeltaTime;
 
-            // But if the last object is a slider, then we extend the travel velocity through the slider into the current object.
+            // But if the last object is a slider, then we extend the effective travel velocity through the slider into the current object.
             if (osuLastObj.BaseObject is Slider && withSliderTravelDistance)
             {
-                double sliderDistance = osuLastObj.AimLazyTravelDistance + osuCurrObj.AimJumpDistance;
+                double sliderTravelVelocity = osuLastObj.EffectiveSliderVelocity(osuLastObj.AimLazyTravelDistance, osuCurrObj.AdjustedDeltaTime);
+                double sliderDistance = Math.Min(osuLastObj.AimLazyTravelDistance, sliderTravelVelocity * osuCurrObj.AdjustedDeltaTime) + osuCurrObj.AimJumpDistance;
                 currVelocity = Math.Max(currVelocity, sliderDistance / osuCurrObj.AdjustedDeltaTime);
             }
 
@@ -92,7 +93,8 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators.Aim
 
                 if (osuLastObj.BaseObject is Slider && withSliderTravelDistance)
                 {
-                    double sliderDistance = osuLastObj.AimLazyTravelDistance + osuCurrObj.AimJumpDistance;
+                    double sliderTravelVelocity = osuLastObj.EffectiveSliderVelocity(osuLastObj.AimLazyTravelDistance, osuCurrObj.AdjustedDeltaTime);
+                    double sliderDistance = Math.Min(osuLastObj.AimLazyTravelDistance, sliderTravelVelocity * osuCurrObj.AdjustedDeltaTime) + osuCurrObj.AimJumpDistance;
                     wideAngleCurrVelocity = Math.Max(wideAngleCurrVelocity, sliderDistance / DiffUtils.Pow(osuCurrObj.AdjustedDeltaTime, wide_angle_time_scale));
                 }
 
@@ -148,13 +150,15 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators.Aim
                 // Penalize for rhythm changes.
                 velocityChangeBonus *= DiffUtils.Pow(Math.Min(osuCurrObj.AdjustedDeltaTime, osuLastObj.AdjustedDeltaTime) / Math.Max(osuCurrObj.AdjustedDeltaTime, osuLastObj.AdjustedDeltaTime), 2);
 
-                snapDifficulty += velocityChangeBonus * velocity_change_multiplier;
+                double movementWeight = 1 - Math.Max(osuCurrObj.StationaryTapPairFactor, osuLastObj.StationaryTapPairFactor);
+                snapDifficulty += velocityChangeBonus * movementWeight * velocity_change_multiplier;
             }
 
             // Reward sliders based on velocity.
             if (osuCurrObj.BaseObject is Slider && withSliderTravelDistance)
             {
-                double sliderBonus = osuCurrObj.AimTravelDistance / osuCurrObj.TravelTime;
+                double availableTime = Math.Max(osuCurrObj.TravelTime, (osuCurrObj.Next() as OsuDifficultyHitObject)?.AdjustedDeltaTime ?? osuCurrObj.TravelTime);
+                double sliderBonus = osuCurrObj.EffectiveSliderVelocity(osuCurrObj.AimTravelDistance, availableTime);
                 snapDifficulty += (sliderBonus < 1 ? sliderBonus : DiffUtils.Pow(sliderBonus, 0.75)) * slider_multiplier;
             }
 

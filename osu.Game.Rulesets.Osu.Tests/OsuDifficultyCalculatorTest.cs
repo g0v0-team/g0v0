@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh> & GooGuTeam. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh> & GooGuTeam. Licensed under the MIT Licence.
 // See the LICENCE & LICENCE-OSU file in the repository root for full licence text.
 
 using System.Collections.Generic;
@@ -25,11 +25,11 @@ namespace osu.Game.Rulesets.Osu.Tests
         [TestCase(1.3134593806500212d, 54, "zero-length-sliders")]
         [TestCase(0.40867325147697559d, 4, "very-fast-slider")]
         [TestCase(0.90216398954679766d, 6, "nan-slider")]
-        [TestCase(6.3163254827049702d, 2359, "801165")] // real world test
+        [TestCase(6.316165270091871d, 2359, "801165")] // real world test
         public void Test(double expectedStarRating, int expectedMaxCombo, string name)
             => base.Test(expectedStarRating, expectedMaxCombo, name);
 
-        [TestCase(9.3615944168369616d, 239, "diffcalc-test")]
+        [TestCase(9.3618070240002851d, 239, "diffcalc-test")]
         [TestCase(1.6714978445824937d, 54, "zero-length-sliders")]
         [TestCase(0.53588473186572561d, 4, "very-fast-slider")]
         public void TestClockRateAdjusted(double expectedStarRating, int expectedMaxCombo, string name)

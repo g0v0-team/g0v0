@@ -1,6 +1,7 @@
 // Copyright (c) GooGuTeam. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
+using System;
 using System.Collections.Generic;
 using NUnit.Framework;
 using osu.Game.Beatmaps;
@@ -227,6 +228,46 @@ namespace osu.Game.Rulesets.Osu.Tests
             Assert.That(atBoundary, Is.GreaterThanOrEqualTo(belowBoundary));
             Assert.That(insideTolerance, Is.GreaterThanOrEqualTo(atBoundary));
             Assert.That(pastTolerance, Is.EqualTo(1));
+        }
+
+        [Test]
+        public void TestMappedTrackingDurationUsesBothEndpoints()
+        {
+            var slider = createSlider(2000, 333.3333333333333);
+            double playTime(double t) => 500 * Math.Log(1 + t / 500);
+            var next = new HitCircle { StartTime = slider.EndTime + 200, Position = centre };
+            next.ApplyDefaults(new ControlPointInfo(), difficulty);
+            var objects = new List<DifficultyHitObject>();
+            var current = new OsuDifficultyHitObject(slider, new HitCircle(), 1, playTime, objects, 0, next);
+            objects.Add(current);
+            double expected = playTime(slider.StartTime + current.LazyTravelTime) - playTime(slider.StartTime);
+            Assert.That(current.TrackingDuration, Is.EqualTo(expected).Within(1e-9));
+            Assert.That(current.TravelTime, Is.EqualTo(Math.Max(expected, OsuDifficultyHitObject.MIN_DELTA_TIME)).Within(1e-9));
+            Assert.That(current.TravelDistance, Is.LessThanOrEqualTo(4.8 * expected + 1e-6));
+            Assert.That(current.TrackingDuration, Is.LessThan(current.LazyTravelTime));
+            var following = new OsuDifficultyHitObject(next, slider, 2, playTime, objects, 1, null);
+            Assert.That(following.MinimumJumpTime, Is.EqualTo(Math.Max(following.AdjustedDeltaTime - current.TravelTime, OsuDifficultyHitObject.MIN_DELTA_TIME)).Within(1e-9));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void TestExactPathVerticesPreventSamplingAliasing(bool excursion)
+        {
+            var path = new List<Vector2> { Vector2.Zero };
+            for (int i = 0; i < 8000; i++)
+            {
+                if (i == 10 && excursion)
+                {
+                    path.Add(new Vector2(260, 0));
+                    path.Add(Vector2.Zero);
+                }
+                path.Add(new Vector2(20, 0));
+                path.Add(Vector2.Zero);
+            }
+
+            var slider = createSlider(0, 333.3333333333333, path: path.ToArray());
+            var current = new OsuDifficultyHitObject(slider, new HitCircle(), 1, new List<DifficultyHitObject>(), 0);
+            Assert.That(current.RelaxSliderStationary, Is.EqualTo(!excursion));
         }
 
         private static Slider createSlider(int length, double beatLength, int repeats = 0, Vector2[]? path = null, double velocity = 10, bool ticks = false, bool classic = false)

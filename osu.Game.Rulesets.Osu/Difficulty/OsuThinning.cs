@@ -213,7 +213,19 @@ namespace osu.Game.Rulesets.Osu.Difficulty
                     result = other;
             }
 
-            return result.Total < full.Total ? result : full;
+            // Only the awarded performance components are capped. The diagnostics
+            // describe the original score and must not come from the synthetic thinned play.
+            if (result.Total < full.Total)
+            {
+                full.Aim = result.Aim;
+                full.Speed = result.Speed;
+                full.Accuracy = result.Accuracy;
+                full.Flashlight = result.Flashlight;
+                full.Reading = result.Reading;
+                full.Total = result.Total;
+            }
+
+            return full;
         }
 
         private static int kept(OsuDifficultyAttributes thinned) => thinned.HitCircleCount + thinned.SliderCount;

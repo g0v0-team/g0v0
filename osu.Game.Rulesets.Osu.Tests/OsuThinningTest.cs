@@ -1,4 +1,4 @@
-﻿// Copyright (c) GooGuTeam. Licensed under the MIT Licence.
+// Copyright (c) GooGuTeam. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
@@ -26,6 +26,44 @@ namespace osu.Game.Rulesets.Osu.Tests
     [TestFixture]
     public class OsuThinningTest
     {
+        [TestCase(50, 50)]
+        [TestCase(60, 37.89291416275995)]
+        public void TestThinningKeepsFullScoreDiagnostics(int misses, double expected)
+        {
+            var attributes = new OsuDifficultyAttributes
+            {
+                HitCircleCount = 100,
+                ThinnedDifficulty = [
+                    new OsuDifficultyAttributes { HitCircleCount = 25 },
+                    new OsuDifficultyAttributes { HitCircleCount = 50 },
+                    new OsuDifficultyAttributes { HitCircleCount = 75 },
+                ]
+            };
+            var score = new ScoreInfo { Statistics = { [HitResult.Miss] = misses } };
+            var full = new OsuPerformanceAttributes
+            {
+                Total = 100, Aim = 70, Speed = 30, EffectiveMissCount = 42,
+                SpeedDeviation = 17, ComboBasedEstimatedMissCount = 43, ScoreBasedEstimatedMissCount = 44,
+                AimEstimatedSliderBreaks = 7, SpeedEstimatedSliderBreaks = 8
+            };
+            var result = OsuThinning.Apply(score, attributes, full, (_, a) => new OsuPerformanceAttributes
+            {
+                Total = a.HitCircleCount, Aim = a.HitCircleCount * 0.7, Speed = a.HitCircleCount * 0.3,
+                EffectiveMissCount = 1, SpeedDeviation = 2, ComboBasedEstimatedMissCount = 3,
+                ScoreBasedEstimatedMissCount = 4, AimEstimatedSliderBreaks = 5, SpeedEstimatedSliderBreaks = 6,
+            });
+            Assert.That(result, Is.SameAs(full));
+            Assert.That(result.Total, Is.EqualTo(expected).Within(1e-12));
+            Assert.That(result.Aim, Is.EqualTo(expected * 0.7).Within(1e-12));
+            Assert.That(result.Speed, Is.EqualTo(expected * 0.3).Within(1e-12));
+            Assert.That(result.EffectiveMissCount, Is.EqualTo(42));
+            Assert.That(result.SpeedDeviation, Is.EqualTo(17));
+            Assert.That(result.ComboBasedEstimatedMissCount, Is.EqualTo(43));
+            Assert.That(result.ScoreBasedEstimatedMissCount, Is.EqualTo(44));
+            Assert.That(result.AimEstimatedSliderBreaks, Is.EqualTo(7));
+            Assert.That(result.SpeedEstimatedSliderBreaks, Is.EqualTo(8));
+        }
+
         [Test]
         public void TestFittsScalingAboveCircleSizeSevenIsUnchanged()
         {

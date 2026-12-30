@@ -26,8 +26,16 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators.Aim
             var osuCurrObj = (OsuDifficultyHitObject)current;
             var osuPrevObj = current.Index > 0 ? (OsuDifficultyHitObject)current.Previous() : null;
 
+            double previousTravel = 0;
+
+            if (includeSliders && osuPrevObj?.BaseObject is Slider)
+            {
+                double sliderTravelVelocity = osuPrevObj.EffectiveSliderVelocity(osuPrevObj.AimLazyTravelDistance, osuCurrObj.AdjustedDeltaTime);
+                previousTravel = Math.Min(osuPrevObj.AimLazyTravelDistance, sliderTravelVelocity * osuCurrObj.AdjustedDeltaTime);
+            }
+
             double distance = includeSliders
-                ? (osuPrevObj?.AimLazyTravelDistance ?? 0) + osuCurrObj.AimJumpDistance
+                ? previousTravel + osuCurrObj.AimJumpDistance
                 : osuCurrObj.JumpDistance;
 
             double distanceScaled = Math.Min(distance, distance_cap) / distance_cap;

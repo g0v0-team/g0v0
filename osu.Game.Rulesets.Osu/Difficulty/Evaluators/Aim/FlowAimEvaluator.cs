@@ -34,8 +34,9 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators.Aim
 
             if (osuLastObj.BaseObject is Slider && withSliderTravelDistance)
             {
-                // If the last object is a slider, then we extend the travel velocity through the slider into the current object.
-                double sliderDistance = osuLastObj.AimLazyTravelDistance + osuCurrObj.AimJumpDistance;
+                // If the last object is a slider, extend the effective travel velocity through the slider into the current object.
+                double sliderTravelVelocity = osuLastObj.EffectiveSliderVelocity(osuLastObj.AimLazyTravelDistance, osuCurrObj.AdjustedDeltaTime);
+                double sliderDistance = Math.Min(osuLastObj.AimLazyTravelDistance, sliderTravelVelocity * osuCurrObj.AdjustedDeltaTime) + osuCurrObj.AimJumpDistance;
                 currVelocity = Math.Max(currVelocity, sliderDistance / osuCurrObj.AdjustedDeltaTime);
             }
 
@@ -96,13 +97,15 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators.Aim
                 flowDifficulty += overlapVelocityBuff *
                                   distRatio *
                                   overlappedNotesWeight *
+                                  (1 - Math.Max(osuCurrObj.StationaryTapPairFactor, osuLastObj.StationaryTapPairFactor)) *
                                   velocity_change_multiplier;
             }
 
             if (osuCurrObj.BaseObject is Slider && withSliderTravelDistance)
             {
                 // Include slider velocity to make velocity more consistent with snap
-                flowDifficulty += osuCurrObj.AimTravelDistance / osuCurrObj.TravelTime;
+                double availableTime = Math.Max(osuCurrObj.TravelTime, (osuCurrObj.Next() as OsuDifficultyHitObject)?.AdjustedDeltaTime ?? osuCurrObj.TravelTime);
+                flowDifficulty += osuCurrObj.EffectiveSliderVelocity(osuCurrObj.AimTravelDistance, availableTime);
             }
 
             // Final velocity is being raised to a power because flow difficulty scales harder with both high distance and time, and we want to account for that

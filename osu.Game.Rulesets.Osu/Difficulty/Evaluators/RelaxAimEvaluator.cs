@@ -49,9 +49,11 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators
             // can be tracked without moving add any travel.
             if (withSliderTravelDistance && last.RelaxFollowsSlider)
             {
-                double travelVelocity = last.RelaxTravelDistance / last.TravelTime;
-                double movementVelocity = current.RelaxMinimumJumpDistance / current.RelaxMinimumJumpTime;
-                currVelocity = Math.Max(currVelocity, movementVelocity + travelVelocity);
+                // Tracking and the following jump are sequential movements; never sum their peak speeds.
+                double combinedTime = Math.Max(current.RelaxDeltaTime, last.TravelTime + current.RelaxMinimumJumpTime);
+                double peak = Math.Max(last.RelaxTravelDistance / last.TravelTime, current.RelaxMinimumJumpDistance / current.RelaxMinimumJumpTime);
+                double average = (last.RelaxTravelDistance + current.RelaxMinimumJumpDistance) / combinedTime;
+                currVelocity = Math.Max(currVelocity, double.Lerp(peak, average, last.SliderBurstWeight(combinedTime)));
             }
 
             // As above, do the same for the previous hitobject.
@@ -59,9 +61,10 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators
 
             if (withSliderTravelDistance && lastLast.RelaxFollowsSlider)
             {
-                double travelVelocity = lastLast.RelaxTravelDistance / lastLast.TravelTime;
-                double movementVelocity = last.RelaxMinimumJumpDistance / last.RelaxMinimumJumpTime;
-                prevVelocity = Math.Max(prevVelocity, movementVelocity + travelVelocity);
+                double combinedTime = Math.Max(last.RelaxDeltaTime, lastLast.TravelTime + last.RelaxMinimumJumpTime);
+                double peak = Math.Max(lastLast.RelaxTravelDistance / lastLast.TravelTime, last.RelaxMinimumJumpDistance / last.RelaxMinimumJumpTime);
+                double average = (lastLast.RelaxTravelDistance + last.RelaxMinimumJumpDistance) / combinedTime;
+                prevVelocity = Math.Max(prevVelocity, double.Lerp(peak, average, lastLast.SliderBurstWeight(combinedTime)));
             }
 
             double wideAngleBonus = 0;
@@ -137,11 +140,11 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators
                 velocityChangeBonus = overlapVelocityBuff * distRatio;
 
                 double bonusBase = Math.Min(current.RelaxDeltaTime, last.RelaxDeltaTime) / Math.Max(current.RelaxDeltaTime, last.RelaxDeltaTime);
-                velocityChangeBonus *= DiffUtils.Pow(bonusBase, 2);
+                velocityChangeBonus *= DiffUtils.Pow(bonusBase, 2) * (1 - Math.Max(current.StationaryTapPairFactor, last.StationaryTapPairFactor));
             }
 
             if (last.RelaxFollowsSlider)
-                sliderBonus = last.RelaxTravelDistance / last.TravelTime;
+                sliderBonus = last.EffectiveSliderVelocity(last.RelaxTravelDistance, current.RelaxDeltaTime);
 
             aimStrain += wiggleBonus * wiggle_multiplier;
 

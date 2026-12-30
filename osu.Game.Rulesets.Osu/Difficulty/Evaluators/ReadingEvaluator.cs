@@ -25,7 +25,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators
 
             double velocity = Math.Max(1, currObj.LazyJumpDistance / currObj.AdjustedDeltaTime); // Only allow velocity to buff
 
-            double currentVisibleObjectDensity = retrieveCurrentVisibleObjectDensity(currObj);
+            double currentVisibleObjectDensity = retrieveCurrentVisibleObjectDensity(currObj, weightedByDistance: false);
             double pastObjectDifficultyInfluence = getPastObjectDifficultyInfluence(currObj);
 
             double constantAngleNerfFactor = getConstantAngleNerfFactor(currObj);
@@ -33,7 +33,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators
             double noteDensityDifficulty = calculateDensityDifficulty(nextObj, velocity, constantAngleNerfFactor, pastObjectDifficultyInfluence, currentVisibleObjectDensity);
 
             double hiddenDifficulty = hidden
-                ? calculateHiddenDifficulty(currObj, pastObjectDifficultyInfluence, currentVisibleObjectDensity, velocity, constantAngleNerfFactor)
+                ? calculateHiddenDifficulty(currObj, pastObjectDifficultyInfluence, retrieveCurrentVisibleObjectDensity(currObj, weightedByDistance: true), velocity, constantAngleNerfFactor)
                 : 0;
 
             double preemptDifficulty = calculatePreemptDifficulty(velocity, constantAngleNerfFactor, currObj.ApproachPreempt);
@@ -128,14 +128,24 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators
 
             double hiddenDifficulty = (preemptFactor + densityFactor) * constantAngleNerfFactor * velocity * 0.01;
 
-            // Apply a soft cap to general HD reading to account for partial memorization
-            hiddenDifficulty = DiffUtils.Pow(hiddenDifficulty, 0.4) * hidden_multiplier;
+            // Apply a soft cap to general HD reading to account for partial memorization.
+            // Scale by real movement so stationary or micro-spaced deathstacks cannot farm HD/EZHD reading.
+            double movementFactor = Math.Min(currObj.AimMovementFactor(true), DiffUtils.Smootherstep(currObj.LazyJumpDistance, 20, OsuDifficultyHitObject.NORMALISED_RADIUS));
+            hiddenDifficulty = DiffUtils.Pow(hiddenDifficulty, 0.4) * hidden_multiplier * movementFactor;
 
             var previousObj = (OsuDifficultyHitObject)currObj.Previous();
 
             // Buff perfect stacks only if current note is completely invisible at the time you click the previous note.
+            // Cap effective speed scaling below 100 ms and require real map movement so stationary stacks cannot explode.
             if (currObj.LazyJumpDistance == 0 && currObj.OpacityAt(previousObj.BaseObject.StartTime, true) == 0 && previousObj.StartTime > currObj.StartTime - currObj.Preempt)
-                hiddenDifficulty += hidden_multiplier * 2500 / DiffUtils.Pow(currObj.AdjustedDeltaTime, 1.5); // Perfect stacks are harder the less time between notes
+            {
+                const double min_stack_time = 100;
+                double stackTime = Math.Max(currObj.AdjustedDeltaTime, min_stack_time);
+                double bpmScale = currObj.AdjustedDeltaTime < min_stack_time
+                    ? highBpmBonus(min_stack_time) / highBpmBonus(currObj.AdjustedDeltaTime)
+                    : 1;
+                hiddenDifficulty += hidden_multiplier * 2500 / DiffUtils.Pow(stackTime, 1.5) * bpmScale * currObj.AimMovementFactor(true);
+            }
 
             return hiddenDifficulty;
         }
@@ -179,7 +189,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators
         }
 
         // Returns the density of objects visible at the point in time the current object needs to be clicked capped by the reading window.
-        private static double retrieveCurrentVisibleObjectDensity(OsuDifficultyHitObject current)
+        private static double retrieveCurrentVisibleObjectDensity(OsuDifficultyHitObject current, bool weightedByDistance)
         {
             double visibleObjectCount = 0;
 
@@ -193,8 +203,9 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators
 
                 double timeBetweenCurrAndLoopObj = hitObject.StartTime - current.StartTime;
                 double timeNerfFactor = getTimeNerfFactor(timeBetweenCurrAndLoopObj);
+                double distanceWeight = weightedByDistance ? DiffUtils.Smootherstep(hitObject.LazyJumpDistance, 15, distance_influence_threshold) : 1;
 
-                visibleObjectCount += hitObject.OpacityAt(current.BaseObject.StartTime, false) * timeNerfFactor;
+                visibleObjectCount += hitObject.OpacityAt(current.BaseObject.StartTime, false) * timeNerfFactor * distanceWeight;
 
                 hitObject = (OsuDifficultyHitObject?)hitObject.Next();
             }
@@ -218,7 +229,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators
             OsuDifficultyHitObject? loopObjPrev1 = null;
             OsuDifficultyHitObject? loopObjPrev2 = null;
 
-            while (currentTimeGap < minimum_angle_relevancy_time)
+            while (currentTimeGap < minimum_angle_relevancy_time - OsuDifficultyHitObject.TIME_ROUNDING_MARGIN)
             {
                 var loopObj = (OsuDifficultyHitObject)current.Previous(index);
 
