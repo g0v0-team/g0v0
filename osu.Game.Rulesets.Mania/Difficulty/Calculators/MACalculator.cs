@@ -483,10 +483,15 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Calculators
             if (!sorted)
                 noteSeq.Sort(compareNotes);
 
-            // Only the column index was used from the newly grouped lists.
-            int[] nextColumnIndex = new int[keyCount];
-            foreach (var note in noteSeq)
-                note.ColumnIndex = nextColumnIndex[note.Column]++;
+            // Assign each note's column index from noteSeqByColumn directly, since
+            // release-step lookups index into noteSeqByColumn and unstable sorting of
+            // noteSeq can reorder stacked notes sharing (Head, Column).
+            for (int k = 0; k < keyCount; k++)
+            {
+                List<Note> columnNotes = noteSeqByColumn[k];
+                for (int i = 0; i < columnNotes.Count; i++)
+                    columnNotes[i].ColumnIndex = i;
+            }
 
             List<Note> LNSeq = noteSeq.Where(n => n.Tail >= 0).ToList();
             List<Note> tailSeq = LNSeq.OrderBy(n => n.Tail).ToList();

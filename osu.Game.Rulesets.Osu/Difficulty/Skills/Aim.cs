@@ -50,13 +50,23 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
 
         protected override double StrainValueAt(DifficultyHitObject current)
         {
+            var hit = (OsuDifficultyHitObject)current;
+            double movement = Mods.Any(m => m is OsuModRelax) ? hit.RelaxMovementFactor(IncludeSliders) : hit.AimMovementFactor(IncludeSliders);
+            double distance = IncludeSliders ? Math.Max(hit.AimJumpDistance, hit.AimTravelDistance) : hit.JumpDistance;
+            double lengthWeight = movement * DiffUtils.Smootherstep(distance, 0, OsuDifficultyHitObject.NORMALISED_RADIUS / 2.0);
+
+            if (hit.OverlapFlow is double flow)
+                lengthWeight = hit.ApplyOverlapFlow(lengthWeight, 1, flow);
+
+            movementCount += lengthWeight;
+
             if (Mods.Any(m => m is OsuModAutopilot))
                 return 0;
 
-            double decay = strainDecay(((OsuDifficultyHitObject)current).AdjustedDeltaTime);
+            double decay = strainDecay(hit.AdjustedDeltaTime);
 
             currentStrain *= decay;
-            currentStrain += calculateAdjustedDifficulty(current) * (1 - decay);
+            currentStrain += calculateAdjustedDifficulty(hit, movement) * (1 - decay);
 
             if (current.BaseObject is Slider)
                 sliderStrains.Add(currentStrain);
@@ -64,32 +74,26 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
             return currentStrain;
         }
 
-        private double calculateAdjustedDifficulty(DifficultyHitObject current)
+        private double calculateAdjustedDifficulty(OsuDifficultyHitObject hit, double movement)
         {
             const double skill_multiplier_snap = 70.9;
             const double skill_multiplier_agility = 2.35;
             const double skill_multiplier_flow = 242.0;
 
-            double snapDifficulty = SnapAimEvaluator.EvaluateDifficultyOf(current, IncludeSliders) * skill_multiplier_snap;
-            double agilityDifficulty = AgilityEvaluator.EvaluateDifficultyOf(current, IncludeSliders) * skill_multiplier_agility;
-            double flowDifficulty = FlowAimEvaluator.EvaluateDifficultyOf(current, IncludeSliders) * skill_multiplier_flow;
+            double snapDifficulty = SnapAimEvaluator.EvaluateDifficultyOf(hit, IncludeSliders) * skill_multiplier_snap;
+            double agilityDifficulty = AgilityEvaluator.EvaluateDifficultyOf(hit, IncludeSliders) * skill_multiplier_agility;
+            double flowDifficulty = FlowAimEvaluator.EvaluateDifficultyOf(hit, IncludeSliders) * skill_multiplier_flow;
 
-            double totalDifficulty = calculateTotalValue(snapDifficulty, agilityDifficulty, flowDifficulty, ((OsuDifficultyHitObject)current).TouchDirectFactor);
+            double totalDifficulty = calculateTotalValue(snapDifficulty, agilityDifficulty, flowDifficulty, hit.TouchDirectFactor);
 
-            var hit = (OsuDifficultyHitObject)current;
-            double movement = Mods.Any(m => m is OsuModRelax) ? hit.RelaxMovementFactor(IncludeSliders) : hit.AimMovementFactor(IncludeSliders);
             double jump = totalDifficulty * movement;
-            double distance = IncludeSliders ? Math.Max(hit.AimJumpDistance, hit.AimTravelDistance) : hit.JumpDistance;
-            double lengthWeight = movement * DiffUtils.Smootherstep(distance, 0, OsuDifficultyHitObject.NORMALISED_RADIUS / 2.0);
 
             if (hit.OverlapFlow is double flow)
             {
                 double tracking = flow * skill_multiplier_flow;
                 jump = hit.ApplyOverlapFlow(jump, totalDifficulty, tracking);
-                lengthWeight = hit.ApplyOverlapFlow(lengthWeight, 1, flow);
             }
 
-            movementCount += lengthWeight;
             totalDifficulty = jump;
 
             if (Mods.Any(m => m is OsuModMagnetised))
@@ -98,7 +102,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
                 totalDifficulty *= 1.0 - magnetisedStrength;
             }
 
-            totalDifficulty *= 0.985 + DiffUtils.Pow(Math.Max(0, ((OsuDifficultyHitObject)current).OverallDifficulty), 2) / 4000;
+            totalDifficulty *= 0.985 + DiffUtils.Pow(Math.Max(0, hit.OverallDifficulty), 2) / 4000;
             totalDifficulty = hit.CompressLowPrecisionStrain(totalDifficulty);
 
             return totalDifficulty;

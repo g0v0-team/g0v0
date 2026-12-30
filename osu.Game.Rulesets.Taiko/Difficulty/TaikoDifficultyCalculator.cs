@@ -206,7 +206,11 @@ namespace osu.Game.Rulesets.Taiko.Difficulty
                 double end = Math.Min(Math.Min(r.Current.End, v.Current.End), Math.Min(c.Current.End, s.Current.End));
 
                 if (end > start)
-                    addInterval(start, end, valueAt(start), valueAt(end));
+                {
+                    double startValue = valueAt(start);
+                    double tailFloor = Math.Max(1e-300, startValue * 1e-15);
+                    addInterval(start, end, startValue, valueAt(end), tailFloor);
+                }
 
                 if ((r.Current.End <= end && !r.MoveNext()) || (v.Current.End <= end && !v.MoveNext()) ||
                     (c.Current.End <= end && !c.MoveNext()) || (s.Current.End <= end && !s.MoveNext()))
@@ -220,10 +224,10 @@ namespace osu.Game.Rulesets.Taiko.Difficulty
             double valueAt(double t) => combine(r.Current.ValueAt(t), v.Current.ValueAt(t), c.Current.ValueAt(t), s.Current.ValueAt(t));
 
             // A norm of different exponentials is not itself exponential. Interpolate in log space,
-            // subdividing only where the midpoint differs by more than one part per million.
-            void addInterval(double from, double to, double top, double bottom)
+            // subdividing where the midpoint differs from the geometric mean or where the tail decays below the floor.
+            void addInterval(double from, double to, double top, double bottom, double tailFloor)
             {
-                if (top <= 0)
+                if (top <= tailFloor)
                     return;
 
                 if (top - bottom <= top * 1e-7)
@@ -235,14 +239,33 @@ namespace osu.Game.Rulesets.Taiko.Difficulty
                 double mid = (from + to) / 2;
                 double middle = valueAt(mid);
 
-                if (mid > from && mid < to && Math.Abs(middle - Math.Sqrt(top * bottom)) > top * 1e-6)
+                if (bottom <= tailFloor)
                 {
-                    addInterval(from, mid, top, middle);
-                    addInterval(mid, to, middle, bottom);
+                    if (mid > from && mid < to)
+                    {
+                        addInterval(from, mid, top, middle, tailFloor);
+                        addInterval(mid, to, middle, bottom, tailFloor);
+                    }
+
                     return;
                 }
 
-                curve.AddDecaying(top, to - from, (to - from) / Math.Log(top / bottom));
+                double geometricMean = Math.Sqrt(top) * Math.Sqrt(bottom);
+
+                if (mid > from && mid < to && Math.Abs(middle - geometricMean) > geometricMean * 1e-6)
+                {
+                    addInterval(from, mid, top, middle, tailFloor);
+                    addInterval(mid, to, middle, bottom, tailFloor);
+                    return;
+                }
+
+                double logRatio = Math.Log(top) - Math.Log(bottom);
+                if (!(logRatio > 0) || !double.IsFinite(logRatio))
+                    return;
+
+                double kappa = (to - from) / logRatio;
+                if (kappa > 0 && double.IsFinite(kappa))
+                    curve.AddDecaying(top, to - from, kappa);
             }
         }
 

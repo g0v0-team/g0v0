@@ -540,5 +540,210 @@ namespace osu.Game.Rulesets.Osu.Tests
             Assert.That(ss, Is.Positive);
             Assert.That(meh40, Is.LessThan(ss * 0.5));
         }
+
+        [Test]
+        public void TestAspireSanitizationIsolatesObjectsAvoidsDoubleModdingAndRoundTripsCounts()
+        {
+            var ruleset = new OsuRuleset();
+            var points = new ControlPointInfo();
+            points.Add(0, new TimingControlPoint { BeatLength = 300, LegacyBeatLength = 300 });
+
+            var pts = new PathControlPoint[501];
+            for (int i = 0; i < pts.Length; i++)
+                pts[i] = new PathControlPoint(new Vector2(i, i % 2), i == 0 ? PathType.BEZIER : null);
+
+            var rawMap = new OsuBeatmap
+            {
+                BeatmapInfo = { Ruleset = ruleset.RulesetInfo },
+                ControlPointInfo = points,
+                Difficulty = { CircleSize = 4, ApproachRate = 9, OverallDifficulty = 9, SliderMultiplier = 1.4f, SliderTickRate = 1f },
+                StackLeniency = 0,
+            };
+            var circleA = new HitCircle { StartTime = 1000, Position = new Vector2(100, 80) };
+            var aspireSlider = new Slider
+            {
+                StartTime = 1300,
+                Position = new Vector2(300, 120),
+                Path = new SliderPath(pts, 200),
+            };
+            var circleB = new HitCircle { StartTime = 1600, Position = new Vector2(400, 300) };
+            rawMap.HitObjects.Add(circleA);
+            rawMap.HitObjects.Add(aspireSlider);
+            rawMap.HitObjects.Add(circleB);
+
+            Mod[] mods = [new OsuModHardRock()];
+            var rawWorking = new TestWorkingBeatmap(rawMap);
+            var first = (OsuDifficultyAttributes)ruleset.CreateDifficultyCalculator(rawWorking).Calculate(mods);
+            var second = (OsuDifficultyAttributes)ruleset.CreateDifficultyCalculator(rawWorking).Calculate(mods);
+
+            // Live objects on the source beatmap must never be mutated by HR reflection or ApplyDefaults.
+            Assert.That(circleA.Position, Is.EqualTo(new Vector2(100, 80)));
+            Assert.That(circleB.Position, Is.EqualTo(new Vector2(400, 300)));
+            Assert.That(second.StarRating, Is.EqualTo(first.StarRating).Within(1e-12));
+            Assert.That(first.HitCircleCount, Is.EqualTo(3));
+            Assert.That(first.SliderCount, Is.Zero);
+
+            // Database round-trip preserves Aspire-converted counts instead of reverting to original online counts,
+            // while older records lacking those IDs still fall back to online metadata.
+            var dbDict = first.ToDatabaseAttributes().ToDictionary(v => v.attributeId, v => Convert.ToDouble(v.value));
+            var onlineInfo = new APIBeatmap { CircleCount = 2, SliderCount = 1, SpinnerCount = 0 };
+            var restored = new OsuDifficultyAttributes { Mods = mods };
+            restored.FromDatabaseAttributes(dbDict, onlineInfo);
+            Assert.That(restored.HitCircleCount, Is.EqualTo(3));
+            Assert.That(restored.SliderCount, Is.Zero);
+
+            var legacyDict = dbDict.Where(kv => kv.Key != 2103 && kv.Key != 2104).ToDictionary(kv => kv.Key, kv => kv.Value);
+            var legacyRestored = new OsuDifficultyAttributes { Mods = mods };
+            legacyRestored.FromDatabaseAttributes(legacyDict, onlineInfo);
+            Assert.That(legacyRestored.HitCircleCount, Is.EqualTo(2));
+            Assert.That(legacyRestored.SliderCount, Is.EqualTo(1));
+
+            // Already-playable beatmaps (like GameplayWorkingBeatmap) must not be double-modded or mutated.
+            var playableMap = (OsuBeatmap)rawWorking.GetPlayableBeatmap(ruleset.RulesetInfo, mods);
+            float playableCircleAY = playableMap.HitObjects[0].Position.Y;
+            float playableCs = playableMap.Difficulty.CircleSize;
+            var playableWorking = new PlayablePassthroughWorkingBeatmap(playableMap);
+            var fromPlayable = (OsuDifficultyAttributes)ruleset.CreateDifficultyCalculator(playableWorking).Calculate(mods);
+
+            Assert.That(playableMap.HitObjects[0].Position.Y, Is.EqualTo(playableCircleAY));
+            Assert.That(playableMap.Difficulty.CircleSize, Is.EqualTo(playableCs));
+            Assert.That(fromPlayable.HitCircleCount, Is.EqualTo(3));
+            Assert.That(fromPlayable.SliderCount, Is.Zero);
+            Assert.That(fromPlayable.StarRating, Is.EqualTo(first.StarRating).Within(1e-6));
+        }
+
+        [Test]
+        public void TestCalculateTimedAppliesMemoryModOrderingToMatchFullCalculation()
+        {
+            var ruleset = new OsuRuleset();
+            var map = new OsuBeatmap
+            {
+                BeatmapInfo = { Ruleset = ruleset.RulesetInfo },
+                Difficulty = { CircleSize = 4, ApproachRate = 9.6f, OverallDifficulty = 9, DrainRate = 6 },
+                StackLeniency = 0,
+            };
+
+            var random = new Random(42);
+            for (int i = 0; i < 80; i++)
+            {
+                map.HitObjects.Add(new HitCircle
+                {
+                    StartTime = 1000 + i * 150,
+                    Position = new Vector2(40 + random.Next(432), 40 + random.Next(304)),
+                });
+            }
+
+            var working = new TestWorkingBeatmap(map);
+            var calc = ruleset.CreateModSpecificDifficultyCalculator(working);
+            var pc = ruleset.CreateModSpecificPerformanceCalculator();
+
+            foreach (Mod[] mods in new Mod[][]
+            {
+                [new OsuModBlinds()],
+                [new OsuModFlashlight(), new OsuModHidden()],
+                [new OsuModFlashlight(), new OsuModEasy(), new OsuModHidden()],
+            })
+            {
+                var full = (OsuDifficultyAttributes)calc.Calculate(mods);
+                var timed = calc.CalculateTimed(mods);
+                var last = (OsuDifficultyAttributes)timed[^1].Attributes;
+
+                Assert.That(last.FlashlightDifficulty, Is.EqualTo(full.FlashlightDifficulty).Within(1e-9));
+                Assert.That(last.StarRating, Is.EqualTo(full.StarRating).Within(1e-9));
+
+                var score = new ScoreInfo(map.BeatmapInfo, ruleset.RulesetInfo)
+                {
+                    Mods = mods,
+                    Accuracy = 1,
+                    MaxCombo = full.MaxCombo,
+                    Statistics = { [HitResult.Great] = full.HitCircleCount },
+                };
+                Assert.That(pc.Calculate(score, last).Total, Is.EqualTo(pc.Calculate(score, full).Total).Within(1e-6));
+            }
+        }
+
+        [Test]
+        public void TestEquilateralTriangleWithoutCommonHitPointHasPositiveAim()
+        {
+            var ruleset = new OsuRuleset();
+
+            OsuDifficultyAttributes evalTriangle(float sideOverRadius)
+            {
+                var map = new OsuBeatmap
+                {
+                    BeatmapInfo = { Ruleset = ruleset.RulesetInfo },
+                    Difficulty = { CircleSize = 5, ApproachRate = 9, OverallDifficulty = 9 },
+                    StackLeniency = 0,
+                };
+
+                // CS 5 radius is ~32.013 px.
+                const float r = 32.0131f;
+                float side = sideOverRadius * r;
+                float height = side * MathF.Sqrt(3) / 2;
+                Vector2[] vertices =
+                [
+                    new Vector2(256 - side / 2, 192 - height / 3),
+                    new Vector2(256 + side / 2, 192 - height / 3),
+                    new Vector2(256, 192 + 2 * height / 3),
+                ];
+
+                for (int i = 0; i < 60; i++)
+                    map.HitObjects.Add(new HitCircle { StartTime = 1000 + i * 100, Position = vertices[i % 3] });
+
+                return (OsuDifficultyAttributes)ruleset.CreateDifficultyCalculator(new TestWorkingBeatmap(map)).Calculate();
+            }
+
+            // Pairwise distance 1.9R <= 2R, but circumradius is 1.9R / sqrt(3) ~= 1.097R > R (no single hit point).
+            Assert.That(evalTriangle(1.9f).AimDifficulty, Is.Positive);
+
+            // Side 1.6R has circumradius 1.6R / sqrt(3) ~= 0.924R < R (common hit point covers all 3 circles).
+            Assert.That(evalTriangle(1.6f).AimDifficulty, Is.Zero);
+        }
+
+        [Test]
+        public void TestAutopilotPreservesMovementCountForFlashlight()
+        {
+            var ruleset = new OsuRuleset();
+            var map = new OsuBeatmap
+            {
+                BeatmapInfo = { Ruleset = ruleset.RulesetInfo },
+                Difficulty = { CircleSize = 4, ApproachRate = 9, OverallDifficulty = 9 },
+                StackLeniency = 0,
+            };
+
+            var random = new Random(9);
+            for (int i = 0; i < 250; i++)
+            {
+                map.HitObjects.Add(new HitCircle
+                {
+                    StartTime = 1000 + i * 150,
+                    Position = new Vector2(40 + random.Next(432), 40 + random.Next(304)),
+                });
+            }
+
+            var working = new TestWorkingBeatmap(map);
+            var flOnly = (OsuDifficultyAttributes)ruleset.CreateDifficultyCalculator(working).Calculate([new OsuModFlashlight()]);
+            var apFl = (OsuDifficultyAttributes)ruleset.CreateDifficultyCalculator(working).Calculate([new OsuModAutopilot(), new OsuModFlashlight()]);
+
+            Assert.That(apFl.AimDifficulty, Is.Zero);
+            Assert.That(apFl.AimMovementCount, Is.EqualTo(flOnly.AimMovementCount).Within(1e-9));
+            Assert.That(apFl.FlashlightDifficulty, Is.GreaterThan(0));
+            // Under Autopilot, Flashlight strain is scaled by 0.4; with preserved movementCount,
+            // FlashlightDifficulty must equal sqrt(0.4) * flOnly.FlashlightDifficulty (not shrunk by 0.7x targets).
+            Assert.That(apFl.FlashlightDifficulty, Is.EqualTo(flOnly.FlashlightDifficulty!.Value * Math.Sqrt(0.4)).Within(1e-6));
+        }
+
+        private sealed class PlayablePassthroughWorkingBeatmap : TestWorkingBeatmap
+        {
+            private readonly IBeatmap playable;
+
+            public PlayablePassthroughWorkingBeatmap(IBeatmap playable)
+                : base(playable)
+            {
+                this.playable = playable;
+            }
+
+            public override IBeatmap GetPlayableBeatmap(IRulesetInfo ruleset, IReadOnlyList<Mod> mods, System.Threading.CancellationToken token) => playable;
+        }
     }
 }

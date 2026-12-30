@@ -64,7 +64,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
             if (BaseObject is Spinner || LastObject is Spinner)
                 return 0;
 
-            // A common hit point puts every pair of centres within one diameter.
+            // A common hit point exists iff the group's smallest enclosing circle fits within one radius.
             double diameter = 2 * BaseObject.Radius;
             double fullSpacing = diameter + OsuHitObject.OBJECT_RADIUS;
             // Measure the entire group, not just distances from the latest
@@ -73,6 +73,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
             Span<Vector2> centres = stackalloc Vector2[group_size];
             centres[0] = BaseObject.StackedPosition;
             centres[1] = LastObject.StackedPosition;
+            int groupCount = 2;
             double spanSquared = (centres[0] - centres[1]).LengthSquared;
 
             for (int i = 2; i < group_size && spanSquared < fullSpacing * fullSpacing; i++)
@@ -80,28 +81,101 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
                 if (Previous(i - 2) is not OsuDifficultyHitObject previous || previous.LastObject is Spinner)
                     break;
 
-                centres[i] = previous.LastObject.StackedPosition;
-                for (int j = 0; j < i; j++)
-                    spanSquared = Math.Max(spanSquared, (centres[i] - centres[j]).LengthSquared);
+                centres[groupCount++] = previous.LastObject.StackedPosition;
+                for (int j = 0; j < groupCount - 1; j++)
+                    spanSquared = Math.Max(spanSquared, (centres[groupCount - 1] - centres[j]).LengthSquared);
             }
 
-            // A group that fits inside a circle diameter cannot inherit credit
-            // from a distant jump. Restore the wider stream context smoothly once
-            // the group has spread another half-radius beyond that diameter.
+            // A group that shares a single hit point cannot inherit credit from a
+            // distant jump. By Jung's theorem, pairwise span <= sqrt(3)/2 * diameter
+            // always fits inside a circle of radius R; only the narrow band above it
+            // requires the exact smallest enclosing circle check.
             double span = Math.Sqrt(spanSquared);
-            double groupWeight = DiffUtils.Smootherstep(span, diameter, diameter + BaseObject.Radius / 2);
+            double groupDiameter = groupCount > 2 && span < diameter + BaseObject.Radius / 2 && span > diameter * 0.866
+                ? Math.Max(span, smallestEnclosingDiameter(centres[..groupCount]))
+                : span;
+            double groupWeight = DiffUtils.Smootherstep(groupDiameter, diameter, diameter + BaseObject.Radius / 2);
             if (groupWeight == 0)
                 return 0;
 
-            for (int i = group_size - 2; i < 32 && span < fullSpacing; i++)
+            double effectiveSpan = Math.Max(span, groupDiameter);
+
+            for (int i = group_size - 2; i < 32 && effectiveSpan < fullSpacing; i++)
             {
                 if (Previous(i) is not OsuDifficultyHitObject previous || previous.LastObject is Spinner)
                     break;
 
-                span = Math.Max(span, (BaseObject.StackedPosition - previous.LastObject.StackedPosition).Length);
+                effectiveSpan = Math.Max(effectiveSpan, (BaseObject.StackedPosition - previous.LastObject.StackedPosition).Length);
             }
 
-            return Math.Min(groupWeight, DiffUtils.Smootherstep(span, diameter, fullSpacing));
+            return Math.Min(groupWeight, DiffUtils.Smootherstep(effectiveSpan, diameter, fullSpacing));
+        }
+
+        private static double smallestEnclosingDiameter(ReadOnlySpan<Vector2> points)
+        {
+            double bestRadiusSquared = double.PositiveInfinity;
+            int count = points.Length;
+
+            static bool enclosesAll(ReadOnlySpan<Vector2> pts, double cx, double cy, double rSq)
+            {
+                double limit = rSq * (1 + 1e-12) + 1e-12;
+                for (int m = 0; m < pts.Length; m++)
+                {
+                    double dx = pts[m].X - cx;
+                    double dy = pts[m].Y - cy;
+                    if (dx * dx + dy * dy > limit)
+                        return false;
+                }
+
+                return true;
+            }
+
+            for (int i = 0; i < count; i++)
+            {
+                for (int j = i + 1; j < count; j++)
+                {
+                    double cx = 0.5 * ((double)points[i].X + points[j].X);
+                    double cy = 0.5 * ((double)points[i].Y + points[j].Y);
+                    double dx = points[i].X - cx;
+                    double dy = points[i].Y - cy;
+                    double rSq = dx * dx + dy * dy;
+
+                    if (rSq < bestRadiusSquared && enclosesAll(points, cx, cy, rSq))
+                        bestRadiusSquared = rSq;
+                }
+            }
+
+            for (int i = 0; i < count; i++)
+            {
+                double ax = points[i].X, ay = points[i].Y;
+                double a2 = ax * ax + ay * ay;
+
+                for (int j = i + 1; j < count; j++)
+                {
+                    double bx = points[j].X, by = points[j].Y;
+                    double b2 = bx * bx + by * by;
+
+                    for (int k = j + 1; k < count; k++)
+                    {
+                        double cx = points[k].X, cy = points[k].Y;
+                        double d = 2 * (ax * (by - cy) + bx * (cy - ay) + cx * (ay - by));
+                        if (Math.Abs(d) <= 1e-12)
+                            continue;
+
+                        double c2 = cx * cx + cy * cy;
+                        double ux = (a2 * (by - cy) + b2 * (cy - ay) + c2 * (ay - by)) / d;
+                        double uy = (a2 * (cx - bx) + b2 * (ax - cx) + c2 * (bx - ax)) / d;
+                        double dx = ax - ux;
+                        double dy = ay - uy;
+                        double rSq = dx * dx + dy * dy;
+
+                        if (rSq < bestRadiusSquared && enclosesAll(points, ux, uy, rSq))
+                            bestRadiusSquared = rSq;
+                    }
+                }
+            }
+
+            return double.IsFinite(bestRadiusSquared) ? 2 * Math.Sqrt(bestRadiusSquared) : 0;
         }
 
         /// <summary>

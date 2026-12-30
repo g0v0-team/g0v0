@@ -206,6 +206,8 @@ namespace osu.Game.Rulesets.Osu.Difficulty
 
         private const int attrib_id_auto_spinner_count = 2101;
         private const int attrib_id_aim_movement_count = 2102;
+        private const int attrib_id_hit_circle_count = 2103;
+        private const int attrib_id_slider_count = 2104;
 
         // Each thinned difficulty takes a block of IDs from here.
         private const int attrib_id_thinned_start = 3000;
@@ -256,6 +258,8 @@ namespace osu.Game.Rulesets.Osu.Difficulty
             yield return (ATTRIB_ID_READING_DIFFICULT_NOTE_COUNT, ReadingDifficultNoteCount);
 
             yield return (attrib_id_auto_spinner_count, AutoSpinnerCount);
+            yield return (attrib_id_hit_circle_count, HitCircleCount);
+            yield return (attrib_id_slider_count, SliderCount);
 
             if (AimMovementCount is double aimMovement)
                 yield return (attrib_id_aim_movement_count, aimMovement);
@@ -390,8 +394,8 @@ namespace osu.Game.Rulesets.Osu.Difficulty
                 }
             }
 
-            HitCircleCount = onlineInfo.CircleCount;
-            SliderCount = onlineInfo.SliderCount;
+            HitCircleCount = values.TryGetValue(attrib_id_hit_circle_count, out double hitCircleCount) ? (int)hitCircleCount : onlineInfo.CircleCount;
+            SliderCount = values.TryGetValue(attrib_id_slider_count, out double sliderCount) ? (int)sliderCount : onlineInfo.SliderCount;
             SpinnerCount = onlineInfo.SpinnerCount;
 
             // Use the thinned difficulties only if they are all there and in increasing order, as they were written.

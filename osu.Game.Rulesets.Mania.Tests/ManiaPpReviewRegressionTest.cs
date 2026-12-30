@@ -347,5 +347,43 @@ namespace osu.Game.Rulesets.Mania.Tests
                 }
             }
         }
+
+        [Test]
+        public void TestStackedTapAndHoldMatchesPrefixAndRepeatedCalls()
+        {
+            var prefix = new MACalculator.PrefixState(4);
+            var source = new List<(int column, int head, int tail)>();
+
+            // Build >16 notes (triggers introsort partitioning in List.Sort) including a stacked tap + hold at the same (head, column).
+            for (int i = 0; i < 24; i++)
+            {
+                int head = 1000 + i * 90;
+                int col = i % 4;
+                int tail = i % 5 == 0 ? head + 220 : -1;
+                source.Add((col, head, tail));
+                prefix.Append(new SunnyNote(col, head, tail));
+
+                if (i == 8)
+                {
+                    // Stacked hold + tap on column 0 at the exact same head timestamp.
+                    source.Add((0, head, head + 260));
+                    prefix.Append(new SunnyNote(0, head, head + 260));
+                    source.Add((0, head, -1));
+                    prefix.Append(new SunnyNote(0, head, -1));
+                }
+            }
+
+            var notes = source.Select(n => new SunnyNote(n.column, n.head, n.tail)).ToList();
+            var columns = Enumerable.Range(0, 4).Select(k => notes.Where(n => n.Column == k).ToList()).ToList();
+
+            SRParams first = MACalculator.Calculate(notes, columns, 4, 0.08, false);
+            SRParams second = MACalculator.Calculate(notes, columns, 4, 0.08, false);
+            SRParams incremental = prefix.Calculate(0.08, false, true);
+
+            Assert.That(second.SR, Is.EqualTo(first.SR).Within(1e-12));
+            Assert.That(incremental.SR, Is.EqualTo(first.SR).Within(1e-10));
+            Assert.That(incremental.Spikiness, Is.EqualTo(first.Spikiness).Within(1e-9));
+            Assert.That(incremental.Switches, Is.EqualTo(first.Switches).Within(1e-9));
+        }
     }
 }

@@ -42,15 +42,27 @@ namespace osu.Game.Rulesets.Osu.Tests
             var score = new ScoreInfo { Statistics = { [HitResult.Miss] = misses } };
             var full = new OsuPerformanceAttributes
             {
-                Total = 100, Aim = 70, Speed = 30, EffectiveMissCount = 42,
-                SpeedDeviation = 17, ComboBasedEstimatedMissCount = 43, ScoreBasedEstimatedMissCount = 44,
-                AimEstimatedSliderBreaks = 7, SpeedEstimatedSliderBreaks = 8
+                Total = 100,
+                Aim = 70,
+                Speed = 30,
+                EffectiveMissCount = 42,
+                SpeedDeviation = 17,
+                ComboBasedEstimatedMissCount = 43,
+                ScoreBasedEstimatedMissCount = 44,
+                AimEstimatedSliderBreaks = 7,
+                SpeedEstimatedSliderBreaks = 8
             };
             var result = OsuThinning.Apply(score, attributes, full, (_, a) => new OsuPerformanceAttributes
             {
-                Total = a.HitCircleCount, Aim = a.HitCircleCount * 0.7, Speed = a.HitCircleCount * 0.3,
-                EffectiveMissCount = 1, SpeedDeviation = 2, ComboBasedEstimatedMissCount = 3,
-                ScoreBasedEstimatedMissCount = 4, AimEstimatedSliderBreaks = 5, SpeedEstimatedSliderBreaks = 6,
+                Total = a.HitCircleCount,
+                Aim = a.HitCircleCount * 0.7,
+                Speed = a.HitCircleCount * 0.3,
+                EffectiveMissCount = 1,
+                SpeedDeviation = 2,
+                ComboBasedEstimatedMissCount = 3,
+                ScoreBasedEstimatedMissCount = 4,
+                AimEstimatedSliderBreaks = 5,
+                SpeedEstimatedSliderBreaks = 6,
             });
             Assert.That(result, Is.SameAs(full));
             Assert.That(result.Total, Is.EqualTo(expected).Within(1e-12));
@@ -368,7 +380,7 @@ namespace osu.Game.Rulesets.Osu.Tests
         [Test]
         public void TestLowMissScoreDoesNotForcePendingThinnedDifficulties()
         {
-            var beatmap = jumps(4, count: 100);
+            var beatmap = parked(100);
             var realAttributes = calculate(beatmap);
             var realThinned = realAttributes.ThinnedDifficulty!;
             int[] counts = OsuThinning.KeptCounts(100);
@@ -413,9 +425,26 @@ namespace osu.Game.Rulesets.Osu.Tests
             Assert.That(evalCounts[^1], Is.EqualTo(1));
             Assert.That(evalCounts.Take(evalCounts.Length - 1).Sum(), Is.Zero);
 
-            // Cached/deserialized attributes without PendingThinnedCounts still produce identical results.
-            var cached = realAttributes;
-            Assert.That(rate(beatmap, cached, 20, false).Total, Is.EqualTo(rate(beatmap, twentyMiss, 20, false).Total));
+            // Cached/deserialized attributes without PendingThinnedCounts still produce identical results
+            // and actually apply the thinning cap when misses fall inside the thinning range.
+            var info = new APIBeatmap
+            {
+                CircleCount = realAttributes.HitCircleCount,
+                SliderCount = realAttributes.SliderCount,
+                SpinnerCount = realAttributes.SpinnerCount,
+            };
+            var cached = new OsuDifficultyAttributes { Mods = realAttributes.Mods };
+            cached.FromDatabaseAttributes(realAttributes.ToDatabaseAttributes().ToDictionary(v => v.attributeId, v => Convert.ToDouble(v.value)), info);
+
+            var unthinned = new OsuDifficultyAttributes { Mods = realAttributes.Mods };
+            unthinned.FromDatabaseAttributes(realAttributes.ToDatabaseAttributes().ToDictionary(v => v.attributeId, v => Convert.ToDouble(v.value)), info);
+            unthinned.ThinnedDifficulty = null;
+
+            double unthinnedTotal = rate(beatmap, unthinned, 50, false).Total;
+            double cachedTotal = rate(beatmap, cached, 50, false).Total;
+            double lazyTotal = rate(beatmap, makeCountingAttrs(), 50, false).Total;
+            Assert.That(cachedTotal, Is.LessThan(unthinnedTotal));
+            Assert.That(cachedTotal, Is.EqualTo(lazyTotal).Within(1e-6));
         }
 
         private static OsuDifficultyAttributes calculate(IWorkingBeatmap beatmap, params Mod[] mods)

@@ -58,16 +58,25 @@ namespace osu.Game.Rulesets.Osu.Difficulty
         // and gameplay beatmaps remain untouched.
         protected override IBeatmap CreatePlayableBeatmap(IRulesetInfo targetRuleset, Mod[] mods, CancellationToken cancellationToken)
         {
-            IBeatmap? sanitized = createSanitizedBeatmap(WorkingBeatmap.Beatmap);
-            return sanitized != null
-                ? new FlatWorkingBeatmap(sanitized).GetPlayableBeatmap(targetRuleset, mods, cancellationToken)
-                : base.CreatePlayableBeatmap(targetRuleset, mods, cancellationToken);
+            IBeatmap? source = WorkingBeatmap.Beatmap;
+            if (source == null || !tryFindAspireSliders(source, out bool[]? isAspire))
+                return base.CreatePlayableBeatmap(targetRuleset, mods, cancellationToken);
+
+            // Already-playable beatmaps (e.g. GameplayWorkingBeatmap) already have conversion,
+            // defaults, and mods applied. Replace only the Aspire sliders in an isolated copy
+            // without reconverting or double-applying mods.
+            if (isAlreadyPlayableOsuBeatmap(source))
+                return createSanitizedPlayableBeatmap((OsuBeatmap)source, isAspire!);
+
+            IBeatmap sanitizedRaw = createSanitizedRawBeatmap(source, isAspire!);
+            return new FlatWorkingBeatmap(sanitizedRaw).GetPlayableBeatmap(targetRuleset, mods, cancellationToken);
         }
 
-        private static IBeatmap? createSanitizedBeatmap(IBeatmap? source)
+        private static bool tryFindAspireSliders(IBeatmap source, out bool[]? isAspire)
         {
-            if (source == null || source.HitObjects.Count == 0)
-                return null;
+            isAspire = null;
+            if (source.HitObjects.Count == 0)
+                return false;
 
             var hitObjects = source.HitObjects;
             bool hasSlider = false;
@@ -82,7 +91,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty
             }
 
             if (!hasSlider)
-                return null;
+                return false;
 
             double[] finiteTimes = new double[hitObjects.Count];
             int finiteCount = 0;
@@ -95,8 +104,6 @@ namespace osu.Game.Rulesets.Osu.Difficulty
             }
 
             Array.Sort(finiteTimes, 0, finiteCount);
-
-            bool[]? isAspire = null;
 
             for (int i = 0; i < hitObjects.Count; i++)
             {
@@ -111,14 +118,59 @@ namespace osu.Game.Rulesets.Osu.Difficulty
                 isAspire[i] = true;
             }
 
-            if (isAspire == null)
-                return null;
+            return isAspire != null;
+        }
+
+        private static bool isAlreadyPlayableOsuBeatmap(IBeatmap source)
+        {
+            if (source is not OsuBeatmap osuBeatmap)
+                return false;
+
+            foreach (var obj in osuBeatmap.HitObjects)
+            {
+                if (obj.HitWindows != null || obj is Slider { NestedHitObjects.Count: > 0 })
+                    return true;
+            }
+
+            return false;
+        }
+
+        private static OsuBeatmap createSanitizedPlayableBeatmap(OsuBeatmap source, bool[] isAspire)
+        {
+            var clone = (OsuBeatmap)source.Clone();
+            var copy = new List<OsuHitObject>(source.HitObjects.Count);
+
+            for (int i = 0; i < source.HitObjects.Count; i++)
+            {
+                if (!isAspire[i])
+                {
+                    copy.Add(source.HitObjects[i]);
+                    continue;
+                }
+
+                var original = source.HitObjects[i];
+                var replacement = createCircleFromSlider(original);
+                replacement.ApplyDefaults(clone.ControlPointInfo, clone.Difficulty);
+                replacement.StackHeight = original.StackHeight;
+                replacement.Scale = original.Scale;
+                replacement.TimePreempt = original.TimePreempt;
+                replacement.TimeFadeIn = original.TimeFadeIn;
+                copy.Add(replacement);
+            }
+
+            clone.HitObjects = copy;
+            return clone;
+        }
+
+        private static IBeatmap createSanitizedRawBeatmap(IBeatmap source, bool[] isAspire)
+        {
+            var hitObjects = source.HitObjects;
 
             if (source is OsuBeatmap osuBeatmap)
             {
                 var copy = new List<OsuHitObject>(hitObjects.Count);
                 for (int i = 0; i < hitObjects.Count; i++)
-                    copy.Add(isAspire[i] ? createCircleFromSlider(hitObjects[i]) : osuBeatmap.HitObjects[i]);
+                    copy.Add(isAspire[i] ? createCircleFromSlider(hitObjects[i]) : cloneRawOsuHitObject(osuBeatmap.HitObjects[i]));
 
                 var clone = (OsuBeatmap)osuBeatmap.Clone();
                 clone.HitObjects = copy;
@@ -127,7 +179,14 @@ namespace osu.Game.Rulesets.Osu.Difficulty
 
             var genericCopy = new List<HitObject>(hitObjects.Count);
             for (int i = 0; i < hitObjects.Count; i++)
-                genericCopy.Add(isAspire[i] ? createCircleFromSlider(hitObjects[i]) : hitObjects[i]);
+            {
+                if (isAspire[i])
+                    genericCopy.Add(createCircleFromSlider(hitObjects[i]));
+                else if (hitObjects[i] is OsuHitObject osuObj)
+                    genericCopy.Add(cloneRawOsuHitObject(osuObj));
+                else
+                    genericCopy.Add(hitObjects[i]);
+            }
 
             if (source is Beatmap baseBeatmap)
             {
@@ -159,6 +218,55 @@ namespace osu.Game.Rulesets.Osu.Difficulty
                 SliderVelocityPresets = source.SliderVelocityPresets,
                 BeatmapVersion = source.BeatmapVersion,
             };
+        }
+
+        private static OsuHitObject cloneRawOsuHitObject(OsuHitObject original)
+        {
+            switch (original)
+            {
+                case Slider slider:
+                    return new Slider
+                    {
+                        StartTime = slider.StartTime,
+                        Samples = slider.Samples,
+                        Path = slider.Path,
+                        NodeSamples = slider.NodeSamples,
+                        RepeatCount = slider.RepeatCount,
+                        Position = slider.Position,
+                        NewCombo = slider.NewCombo,
+                        ComboOffset = slider.ComboOffset,
+                        TickDistanceMultiplier = slider.TickDistanceMultiplier,
+                        GenerateTicks = slider.GenerateTicks,
+                        SliderVelocityMultiplier = slider.SliderVelocityMultiplier,
+                        ClassicSliderJudgement = slider.ClassicSliderJudgement,
+                    };
+
+                case Spinner spinner:
+                    return new Spinner
+                    {
+                        StartTime = spinner.StartTime,
+                        Samples = spinner.Samples,
+                        EndTime = spinner.EndTime,
+                        LegacyEndTime = spinner.LegacyEndTime,
+                        Position = spinner.Position,
+                        NewCombo = spinner.NewCombo,
+                        ComboOffset = spinner.ComboOffset,
+                    };
+
+                case HitCircle circle:
+                    return new HitCircle
+                    {
+                        StartTime = circle.StartTime,
+                        Samples = circle.Samples,
+                        Position = circle.Position,
+                        NewCombo = circle.NewCombo,
+                        ComboOffset = circle.ComboOffset,
+                        LegacyHoldEndTime = circle.LegacyHoldEndTime,
+                    };
+
+                default:
+                    return original;
+            }
         }
 
         private static bool hasCoincidentStartTime(double[] sortedTimes, int count, double startTime)
@@ -304,6 +412,35 @@ namespace osu.Game.Rulesets.Osu.Difficulty
             return attributes;
         }
 
+        public override List<TimedDifficultyAttributes> CalculateTimed(IEnumerable<Mod> mods, CancellationToken cancellationToken = default)
+        {
+            Mod[] modArray = mods as Mod[] ?? mods.ToArray();
+            var timed = base.CalculateTimed(modArray, cancellationToken);
+
+            if (!enforceMemoryModOrdering || timed.Count == 0)
+                return timed;
+
+            Mod[] playableMods = modArray.Select(CreatePlayableMod).ToArray();
+            Mod[]? referenceMods = buildMemoryReferenceMods(playableMods, out bool recurse);
+            if (referenceMods == null)
+                return timed;
+
+            var referenceCalculator = CreateReferenceCalculator();
+            referenceCalculator.enforceMemoryModOrdering = recurse;
+            var referenceTimed = referenceCalculator.CalculateTimed(referenceMods, cancellationToken);
+            if (referenceTimed.Count == 0)
+                return timed;
+
+            for (int i = 0; i < timed.Count; i++)
+            {
+                var current = (OsuDifficultyAttributes)timed[i].Attributes;
+                var reference = (OsuDifficultyAttributes)referenceTimed[Math.Min(i, referenceTimed.Count - 1)].Attributes;
+                applyMemoryModOrderingFromReference(current, playableMods, reference, referenceMods);
+            }
+
+            return timed;
+        }
+
         // Enforce BL > FL+EZ+HD > FL+HD > FL on both StarRating and SS PP when standard visual
         // memory mods are active. The recursion is strictly downward and terminates within 3 levels.
         private void applyMemoryModOrdering(OsuDifficultyAttributes attributes, Mod[] mods)
@@ -316,6 +453,11 @@ namespace osu.Game.Rulesets.Osu.Difficulty
             referenceCalculator.enforceMemoryModOrdering = recurse;
             var reference = (OsuDifficultyAttributes)referenceCalculator.Calculate(referenceMods);
 
+            applyMemoryModOrderingFromReference(attributes, mods, reference, referenceMods);
+        }
+
+        private void applyMemoryModOrderingFromReference(OsuDifficultyAttributes attributes, Mod[] mods, OsuDifficultyAttributes reference, Mod[] referenceMods)
+        {
             if (reference.StarRating <= 0 || reference.FlashlightDifficulty is not > 0)
                 return;
 

@@ -185,6 +185,50 @@ namespace osu.Game.Rulesets.Taiko.Tests
             Assert.That(nm.StarRating, Is.LessThan(8));
         }
 
+        [TestCase(true)]
+        [TestCase(false)]
+        public void TestVeryLongBreakDoesNotInflateTaikoStarRating(bool alternatingColour)
+        {
+            var ruleset = new TaikoRuleset();
+
+            TaikoDifficultyAttributes evalWithGap(double gapMs)
+            {
+                var beatmap = new Beatmap
+                {
+                    BeatmapInfo = { Ruleset = ruleset.RulesetInfo },
+                    Difficulty = new BeatmapDifficulty { OverallDifficulty = 6 },
+                };
+
+                for (int i = 0; i < 40; i++)
+                {
+                    beatmap.HitObjects.Add(new Hit
+                    {
+                        StartTime = 1000 + i * 120,
+                        Type = alternatingColour && i % 2 != 0 ? HitType.Rim : HitType.Centre,
+                    });
+                }
+
+                double afterBreak = 1000 + 40 * 120 + gapMs;
+                for (int i = 0; i < 40; i++)
+                {
+                    beatmap.HitObjects.Add(new Hit
+                    {
+                        StartTime = afterBreak + i * 120,
+                        Type = alternatingColour && i % 2 != 0 ? HitType.Rim : HitType.Centre,
+                    });
+                }
+
+                return (TaikoDifficultyAttributes)ruleset.CreateDifficultyCalculator(new TestWorkingBeatmap(beatmap)).Calculate();
+            }
+
+            var shortBreak = evalWithGap(20_000);
+            // 1,200 s silent break underflows 0.4^t to exact 0.0 (and leaves Colour decaying across decades when alternating).
+            var hugeBreak = evalWithGap(1_200_000);
+
+            Assert.That(double.IsFinite(hugeBreak.StarRating), Is.True);
+            Assert.That(hugeBreak.StarRating, Is.EqualTo(shortBreak.StarRating).Within(1e-3));
+        }
+
         private class ExposedTaikoDifficultyCalculator : TaikoDifficultyCalculator
         {
             public ExposedTaikoDifficultyCalculator(IRulesetInfo ruleset, IWorkingBeatmap beatmap)
