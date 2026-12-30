@@ -18,6 +18,7 @@ using osu.Framework.Allocation;
 using osu.Framework.Audio;
 using osu.Framework.Bindables;
 using osu.Framework.Configuration;
+using osu.Framework.Development;
 using osu.Framework.Extensions.IEnumerableExtensions;
 using osu.Framework.Extensions.TypeExtensions;
 using osu.Framework.Graphics;
@@ -1571,6 +1572,7 @@ namespace osu.Game
 
             // Show server information notification on startup
             showServerInfoNotification();
+            showDebugLogLevelNotification();
 
             applyConfigMigrations();
 
@@ -1723,6 +1725,14 @@ namespace osu.Game
                 string currentServerUrl = API.Endpoints.APIUrl;
                 Notifications.Post(new ServerInfoNotification(currentServerUrl));
             }, 2000);
+        }
+
+        private void showDebugLogLevelNotification()
+        {
+            if (DebugUtils.IsDebugBuild || frameworkConfig.Get<LogLevel>(FrameworkSetting.LogLevel) != LogLevel.Debug)
+                return;
+
+            Scheduler.AddDelayed(() => Notifications.Post(new DebugLogLevelNotification()), 2500);
         }
 
         private void showOverlayAboveOthers(OverlayContainer overlay, OverlayContainer[] otherOverlays)

@@ -1,5 +1,5 @@
-// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
-// See the LICENCE-OSU file in the repository root for full licence text.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh> & GooGuTeam. Licensed under the MIT Licence.
+// See the LICENCE & LICENCE-OSU file in the repository root for full licence text.
 
 using osu.Framework.Localisation;
 
@@ -38,6 +38,26 @@ namespace osu.Game.Localisation
         /// "Run latency certifier"
         /// </summary>
         public static LocalisableString RunLatencyCertifier => new TranslatableString(getKey(@"run_latency_certifier"), @"Run latency certifier");
+
+        /// <summary>
+        /// "Logging"
+        /// </summary>
+        public static LocalisableString LoggingHeader => new TranslatableString(getKey(@"logging_header"), @"Logging");
+
+        /// <summary>
+        /// "Log output level"
+        /// </summary>
+        public static LocalisableString LogOutputLevel => new TranslatableString(getKey(@"log_output_level"), @"Log output level");
+
+        /// <summary>
+        /// "Debug level writes a large amount of data to the log files, including input events such as key presses. This can contain sensitive information, including passwords."
+        /// </summary>
+        public static LocalisableString DebugLogLevelWarning => new TranslatableString(getKey(@"debug_log_level_warning"), @"Debug level writes a large amount of data to the log files, including input events such as key presses. This can contain sensitive information, including passwords.");
+
+        /// <summary>
+        /// "Debug logging enabled"
+        /// </summary>
+        public static LocalisableString DebugLogLevelNotificationHeading => new TranslatableString(getKey(@"debug_log_level_notification_heading"), @"Debug logging enabled");
 
         private static string getKey(string key) => $@"{prefix}:{key}";
     }
