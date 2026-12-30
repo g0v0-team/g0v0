@@ -183,8 +183,14 @@ namespace osu.Game.Rulesets.Difficulty
         private void preProcess([NotNull] IEnumerable<Mod> mods, CancellationToken cancellationToken)
         {
             playableMods = mods.Select(CreatePlayableMod).ToArray();
-            Beatmap = WorkingBeatmap.GetPlayableBeatmap(ruleset, playableMods, cancellationToken);
+            Beatmap = CreatePlayableBeatmap(ruleset, playableMods, cancellationToken);
         }
+
+        /// <summary>
+        /// Creates the playable beatmap used for difficulty calculation.
+        /// </summary>
+        protected virtual IBeatmap CreatePlayableBeatmap(IRulesetInfo targetRuleset, Mod[] mods, CancellationToken cancellationToken)
+            => WorkingBeatmap.GetPlayableBeatmap(targetRuleset, mods, cancellationToken);
 
         /// <summary>
         /// Creates a private copy for difficulty calculation before hit object defaults and stacking are applied.

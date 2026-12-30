@@ -165,6 +165,72 @@ namespace osu.Game.Rulesets.Difficulty.Utils
         public double Percentile(double fraction) => ValueAt((1 - fraction) * TotalMeasure);
 
         /// <summary>
+        /// Reads several percentiles in one decreasing-rearrangement sweep.
+        /// Fractions must be in [0, 1] and in nonincreasing order; equal fractions are permitted.
+        /// </summary>
+        public void PercentilesDescending(ReadOnlySpan<double> fractions, Span<double> values)
+        {
+            if (values.Length != fractions.Length)
+                throw new ArgumentException("The fractions and results must have the same length.");
+            if (fractions.Overlaps(values))
+                throw new ArgumentException("The fractions and results must not overlap.");
+
+            for (int i = 0; i < fractions.Length; i++)
+            {
+                if (!(fractions[i] >= 0 && fractions[i] <= 1) || (i > 0 && fractions[i] > fractions[i - 1]))
+                    throw new ArgumentException("Percentile fractions must be finite, in [0, 1], and nonincreasing.");
+            }
+
+            values.Clear();
+            if (fractions.Length == 0 || !(TotalMeasure > 0))
+                return;
+
+            if (!double.IsFinite(TotalMeasure))
+            {
+                for (int i = 0; i < fractions.Length; i++)
+                    values[i] = Percentile(fractions[i]);
+                return;
+            }
+
+            sort();
+            var f = new MeasureAbove();
+            int query = 0;
+            double tau = (1 - fractions[0]) * TotalMeasure;
+
+            for (int i = 0; i < negatedLevels.Count && tau < TotalMeasure;)
+            {
+                double level = -negatedLevels[i];
+                if (double.IsNaN(level))
+                {
+                    values[query..].Fill(double.NaN);
+                    return;
+                }
+
+                if (f.Decaying > 0)
+                {
+                    double before = f.At(level);
+                    while (tau < TotalMeasure && before > tau)
+                    {
+                        values[query++] = Math.Exp((f.K + f.P - tau) / f.Q);
+                        if (query == fractions.Length)
+                            return;
+                        tau = (1 - fractions[query]) * TotalMeasure;
+                    }
+                }
+
+                advance(ref f, ref i, level);
+                double after = f.At(level);
+                while (tau < TotalMeasure && after > tau)
+                {
+                    values[query++] = level;
+                    if (query == fractions.Length)
+                        return;
+                    tau = (1 - fractions[query]) * TotalMeasure;
+                }
+            }
+        }
+
+        /// <summary>
         /// The weighted sum of sorted section peaks, with weights by rank, averaged over every alignment of the sections.
         /// </summary>
         /// <remarks>
