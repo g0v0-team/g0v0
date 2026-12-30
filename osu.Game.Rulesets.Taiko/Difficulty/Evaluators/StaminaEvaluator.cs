@@ -1,5 +1,5 @@
-// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
-// See the LICENCE-OSU file in the repository root for full licence text.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh> & GooGuTeam. Licensed under the MIT Licence.
+// See the LICENCE & LICENCE-OSU file in the repository root for full licence text.
 
 using System;
 using osu.Game.Rulesets.Difficulty.Preprocessing;
@@ -14,7 +14,9 @@ namespace osu.Game.Rulesets.Taiko.Difficulty.Evaluators
         /// Evaluates the minimum mechanical stamina required to play the current object. This is calculated using the
         /// maximum possible interval between two hits using the same key, by alternating available fingers for each colour.
         /// </summary>
-        public static double EvaluateDifficultyOf(DifficultyHitObject current)
+        public static double EvaluateDifficultyOf(DifficultyHitObject current) => EvaluateDifficultyOf(current, false);
+
+        public static double EvaluateDifficultyOf(DifficultyHitObject current, bool isConvert)
         {
             if (current.BaseObject is not Hit)
             {
@@ -50,7 +52,7 @@ namespace osu.Game.Rulesets.Taiko.Difficulty.Evaluators
                 if (previousMono == null)
                     return 0;
 
-                return speedBonus(hit.StartTime - previousMono.StartTime) + 0.5 * speedBonus(hit.StartTime - previous.StartTime);
+                return speedBonus(hit.StartTime - previousMono.StartTime, isConvert) + 0.5 * speedBonus(hit.StartTime - previous.StartTime, isConvert);
             }
         }
 
@@ -58,10 +60,19 @@ namespace osu.Game.Rulesets.Taiko.Difficulty.Evaluators
         /// Applies a speed bonus dependent on the time since the last hit performed using this finger.
         /// </summary>
         /// <param name="interval">The interval between the current and previous note hit using the same finger.</param>
-        private static double speedBonus(double interval)
+        /// <param name="isConvert">Whether the beatmap is converted from another ruleset.</param>
+        private static double speedBonus(double interval, bool isConvert)
         {
             // Interval is capped at a very small value to prevent infinite values.
             interval = Math.Max(interval, 1);
+
+            // Converted beatmaps can turn fast osu! sliders into sub-25 ms bursts that are not
+            // physically playable as real taiko streams. Soften smoothly so rate increases remain monotonic.
+            if (isConvert)
+            {
+                const double convert_min_interval = 30.0;
+                interval = Math.Sqrt(interval * interval + convert_min_interval * convert_min_interval);
+            }
 
             return 20 / interval;
         }

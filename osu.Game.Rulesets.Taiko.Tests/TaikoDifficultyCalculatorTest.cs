@@ -142,6 +142,49 @@ namespace osu.Game.Rulesets.Taiko.Tests
             Assert.That(second.AccuracyScore, Is.EqualTo(first.AccuracyScore));
         }
 
+        [Test]
+        public void TestConvertStaminaSoftensUltraFastBurstsMonotonically()
+        {
+            var ruleset = new TaikoRuleset();
+            var beatmap = new Beatmap
+            {
+                BeatmapInfo = { Ruleset = new RulesetInfo { OnlineID = 0, ShortName = "osu" } },
+                Difficulty = new BeatmapDifficulty { OverallDifficulty = 5 },
+            };
+
+            for (int i = 0; i < 240; i++)
+            {
+                beatmap.HitObjects.Add(new Hit
+                {
+                    StartTime = 1000 + i * 17.4,
+                    Type = i % 2 == 0 ? HitType.Centre : HitType.Rim,
+                });
+            }
+
+            var working = new TestWorkingBeatmap(beatmap);
+            var playable = working.GetPlayableBeatmap(ruleset.RulesetInfo);
+            var calculator = new ExposedTaikoDifficultyCalculator(ruleset.RulesetInfo, working);
+            var objects = new List<DifficultyHitObject>(calculator.GetObjects(playable, []));
+
+            double nativeMax = 0;
+            double convertMax = 0;
+
+            foreach (var obj in objects)
+            {
+                nativeMax = System.Math.Max(nativeMax, StaminaEvaluator.EvaluateDifficultyOf(obj, false));
+                convertMax = System.Math.Max(convertMax, StaminaEvaluator.EvaluateDifficultyOf(obj, true));
+            }
+
+            Assert.That(convertMax - 0.5, Is.LessThan((nativeMax - 0.5) * 0.9));
+
+            var nm = (TaikoDifficultyAttributes)calculator.Calculate([]);
+            var dt = (TaikoDifficultyAttributes)calculator.Calculate([new TaikoModDoubleTime()]);
+            Assert.That(dt.StarRating, Is.GreaterThan(nm.StarRating));
+            Assert.That(dt.StaminaDifficulty, Is.GreaterThanOrEqualTo(nm.StaminaDifficulty));
+            Assert.That(nm.StaminaDifficulty, Is.LessThan(6));
+            Assert.That(nm.StarRating, Is.LessThan(8));
+        }
+
         private class ExposedTaikoDifficultyCalculator : TaikoDifficultyCalculator
         {
             public ExposedTaikoDifficultyCalculator(IRulesetInfo ruleset, IWorkingBeatmap beatmap)

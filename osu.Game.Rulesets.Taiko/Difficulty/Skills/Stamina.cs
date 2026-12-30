@@ -1,6 +1,7 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
-// See the LICENCE-OSU file in the repository root for full licence text.
+﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh> & GooGuTeam. Licensed under the MIT Licence.
+// See the LICENCE & LICENCE-OSU file in the repository root for full licence text.
 
+using System;
 using osu.Game.Rulesets.Difficulty.Preprocessing;
 using osu.Game.Rulesets.Difficulty.Skills;
 using osu.Game.Rulesets.Difficulty.Utils;
@@ -41,7 +42,7 @@ namespace osu.Game.Rulesets.Taiko.Difficulty.Skills
         protected override double StrainValueAt(DifficultyHitObject current)
         {
             currentStrain *= strainDecay(current.DeltaTime);
-            double staminaDifficulty = StaminaEvaluator.EvaluateDifficultyOf(current) * skill_multiplier;
+            double staminaDifficulty = StaminaEvaluator.EvaluateDifficultyOf(current, isConvert) * skill_multiplier;
 
             // Safely prevents previous strains from shifting as new notes are added.
             var currentObject = current as TaikoDifficultyHitObject;
@@ -52,6 +53,15 @@ namespace osu.Game.Rulesets.Taiko.Difficulty.Skills
             // Mono-streak bonus is only applied to colour-based stamina to reward longer sequences of same-colour hits within patterns.
             if (!SingleColourStamina)
                 staminaDifficulty *= monoLengthBonus;
+
+            // Converted beatmaps can emit ultra-dense bursts from osu! sliders. Dampen the
+            // per-note accumulation while keeping a sharper knee for normal convert speeds.
+            if (isConvert)
+            {
+                double dt = Math.Max(current.DeltaTime, 0);
+                double ratio = dt / (dt + 30.0);
+                staminaDifficulty *= 0.35 + 0.65 * ratio * ratio;
+            }
 
             currentStrain += staminaDifficulty;
 
