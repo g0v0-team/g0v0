@@ -74,8 +74,15 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
             movementCount += osuCurrent.OverlapFlow.HasValue
                 ? jumpMovement + (Math.Min(1, difficulty) - jumpMovement) * osuCurrent.OverlapFlowWeight
                 : jumpMovement;
-            currentStrain *= strainDecay(osuCurrent.DeltaTime);
-            currentStrain += difficulty * skill_multiplier;
+            double decay = strainDecay(osuCurrent.DeltaTime);
+            double addition = difficulty * skill_multiplier;
+            double delta = 1 - decay;
+
+            if (addition > 0)
+                addition = delta > 1e-12 ? osuCurrent.CompressLowPrecisionStrain(addition / delta) * delta : (1 - osuCurrent.LowPrecisionCompression) * addition;
+
+            currentStrain *= decay;
+            currentStrain += addition;
 
             if (current.BaseObject is Slider)
                 sliderStrains.Add(currentStrain);

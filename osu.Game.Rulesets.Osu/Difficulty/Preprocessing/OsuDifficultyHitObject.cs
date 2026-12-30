@@ -455,6 +455,62 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
         /// </summary>
         public double OverallDifficulty => (79.5 - HitWindowGreat / 2) / 6;
 
+        // Radius boundaries for oversized-circle compression (CS 3 -> CS 0), matching OsuHitObject's float scale.
+        private const double large_circle_radius_start = OsuHitObject.OBJECT_RADIUS * ((1.0f - 0.7f * (3 - 5) / 5) / 2 * 1.00041f);
+        private const double large_circle_radius_max = OsuHitObject.OBJECT_RADIUS * ((1.0f - 0.7f * (0 - 5) / 5) / 2 * 1.00041f);
+
+        // Effective OD 7.0 corresponds to a 37.5 ms great half-window.
+        private const double wide_great_window_start = 37.5;
+        private const double wide_great_window_half = 6.0;
+
+        private const double low_precision_strain_start = 240.0;
+        private const double low_precision_strain_full = 600.0;
+        private const double large_circle_max_compression = 0.72;
+        private const double wide_window_max_compression = 0.70;
+
+        /// <summary>
+        /// Asymptotic slope reduction applied to high-strain objects when an oversized circle (CS &lt; 3)
+        /// or a wide great hit window (effective OD &lt; 7) allows outer-rim grazing or late-arrival time borrowing.
+        /// </summary>
+        internal double LowPrecisionCompression
+        {
+            get
+            {
+                double csExcess = Math.Clamp((BaseObject.Radius - large_circle_radius_start) / (large_circle_radius_max - large_circle_radius_start), 0, 1);
+                double csAlpha = large_circle_max_compression * csExcess * csExcess;
+
+                double halfGreatWindow = HitWindowGreat / 2;
+                double odAlpha = 0;
+
+                if (halfGreatWindow > wide_great_window_start + TIME_ROUNDING_MARGIN)
+                {
+                    double excessWindow = halfGreatWindow - wide_great_window_start;
+                    odAlpha = wide_window_max_compression * (excessWindow / (excessWindow + wide_great_window_half));
+                }
+
+                return 1 - (1 - csAlpha) * (1 - odAlpha);
+            }
+        }
+
+        /// <summary>
+        /// C^2-smooth excess compression of local equilibrium aim strain.
+        /// Objects below <see cref="low_precision_strain_start"/> are unchanged; above it, excess strain
+        /// grows with reduced but strictly positive slope (1 - alpha), preserving monotonicity and rate-time invariance.
+        /// </summary>
+        internal double CompressLowPrecisionStrain(double equilibriumStrain)
+        {
+            double alpha = LowPrecisionCompression;
+            if (alpha <= 0 || equilibriumStrain <= low_precision_strain_start)
+                return equilibriumStrain;
+
+            if (equilibriumStrain >= low_precision_strain_full)
+                return (1 - alpha) * equilibriumStrain + alpha * 0.5 * (low_precision_strain_start + low_precision_strain_full);
+
+            double span = low_precision_strain_full - low_precision_strain_start;
+            double t = (equilibriumStrain - low_precision_strain_start) / span;
+            return equilibriumStrain - alpha * span * t * t * t * (1 - 0.5 * t);
+        }
+
         public OsuDifficultyHitObject(HitObject hitObject, HitObject lastObject, double clockRate, List<DifficultyHitObject> objects, int index)
             : this(hitObject, lastObject, clockRate, objects, index, null)
         {

@@ -564,18 +564,21 @@ namespace osu.Game.Rulesets.Osu.Difficulty
         // to make it more punishing on maps with lower amount of hard sections.
         private double calculateMissPenalty(double missCount, double difficultStrainCount)
         {
+            if (missCount <= 0)
+                return 1;
+
             if (!dedicatedRelax)
             {
-                if (missCount <= 0)
-                    return 1;
-
                 double weight = 4 * Math.Log(Math.Max(1, difficultStrainCount));
                 return 0.93 * weight / (weight + missCount);
             }
 
-            // Saturate the additional combo penalty. Actual misses have already
-            // reduced judgement quality and can also simplify the route.
-            return 0.5 + 0.5 / (1 + missCount / 20);
+            // Relax has no tapping failure, so scale the miss budget logarithmically with
+            // difficult sections and steepen decay super-linearly so multi-miss plays
+            // cannot retain high PP while keeping 1-2 miss chokes gentle.
+            double scale = 2.8 * Math.Log(Math.Max(Math.E, difficultStrainCount));
+            double ratio = missCount / scale;
+            return Math.Exp(-ratio * Math.Sqrt(ratio));
         }
 
         private double getComboScalingFactor() =>

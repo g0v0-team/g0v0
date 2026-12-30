@@ -1603,6 +1603,157 @@ namespace osu.Game.Rulesets.Osu.Tests
             Assert.That(second.AccuracyScore, Is.EqualTo(first.AccuracyScore));
         }
 
+        [Test]
+        public void TestRelaxMultiMissPenaltyHarshnessAndMonotonicity()
+        {
+            var map = GetBeatmap("diffcalc-test");
+            var ruleset = CreateRuleset();
+            Mod[] mods = [new OsuModRelax()];
+            var calculator = new OsuModSpecificPerformanceCalculator();
+
+            double rate(int targets, double aimStrains, int misses)
+            {
+                var attributes = new OsuDifficultyAttributes
+                {
+                    HitCircleCount = targets,
+                    MaxCombo = targets,
+                    AimDifficulty = 5,
+                    AimDifficultStrainCount = aimStrains,
+                    AimMovementCount = targets,
+                    RelaxMovementCount = targets,
+                };
+                var score = new ScoreInfo(map.Beatmap.BeatmapInfo, ruleset.RulesetInfo)
+                {
+                    Mods = mods,
+                    Accuracy = 1.0 - (double)misses / targets,
+                    MaxCombo = Math.Max(1, targets / (misses + 1)),
+                    Statistics =
+                    {
+                        [HitResult.Great] = targets - misses,
+                        [HitResult.Miss] = misses,
+                    },
+                };
+                return ((OsuPerformanceAttributes)calculator.Calculate(score, attributes)).Total;
+            }
+
+            double fc = rate(1000, 90, 0);
+            Assert.That(fc, Is.Positive);
+
+            double previous = fc;
+            for (int m = 1; m <= 40; m++)
+            {
+                double current = rate(1000, 90, m);
+                Assert.That(double.IsFinite(current), Is.True);
+                Assert.That(current, Is.GreaterThan(0).And.LessThan(previous));
+                previous = current;
+            }
+
+            // Gentle on 1-2 miss chokes, harsh on 20-40 misses with no 0.5 floor.
+            Assert.That(rate(1000, 90, 1) / fc, Is.InRange(0.90, 0.99));
+            Assert.That(rate(1000, 90, 20) / fc, Is.LessThan(0.12));
+            Assert.That(rate(1000, 90, 40) / fc, Is.LessThan(0.005));
+
+            // Higher difficult strain count gives slightly more miss budget, and zero strains stays finite.
+            Assert.That(rate(1000, 350, 15), Is.GreaterThan(rate(1000, 45, 15)));
+            Assert.That(double.IsFinite(rate(1000, 0, 10)), Is.True);
+            Assert.That(rate(1000, 0, 10), Is.Positive.And.LessThan(rate(1000, 45, 10)));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void TestLowPrecisionCompressionTargetsHighDifficultyAndPreservesInvariants(bool relax)
+        {
+            Mod[] baseMods = relax ? [new OsuModRelax()] : [];
+
+            IWorkingBeatmap makeJumps(double gapMs, float spacing, float cs, float od)
+            {
+                var beatmap = new Beatmap
+                {
+                    BeatmapInfo = { Ruleset = CreateRuleset().RulesetInfo },
+                    Difficulty = new BeatmapDifficulty { CircleSize = cs, ApproachRate = 10, OverallDifficulty = od, SliderMultiplier = 1.6 },
+                    StackLeniency = 0,
+                };
+
+                for (int i = 0; i < 80; i++)
+                {
+                    float x = i % 2 == 0 ? 256 - spacing / 2 : 256 + spacing / 2;
+                    float y = i % 4 < 2 ? 140 : 244;
+                    beatmap.HitObjects.Add(new HitCircle
+                    {
+                        StartTime = 1000 + i * gapMs,
+                        Position = new Vector2(x, y),
+                    });
+                }
+
+                return new TestWorkingBeatmap(beatmap);
+            }
+
+            (OsuDifficultyAttributes diff, OsuPerformanceAttributes perf) eval(IWorkingBeatmap map, Mod[] mods)
+            {
+                var attrs = (OsuDifficultyAttributes)CreateDifficultyCalculator(map).Calculate(mods);
+                return (attrs, perfectScore(map, attrs, mods));
+            }
+
+            // 1. Easy/slow jumps under CS=0, OD=0 remain virtually untouched relative to OD=7 at CS=0.
+            var slowOd0 = eval(makeJumps(260, 160, 0, 0), baseMods);
+            var slowOd7 = eval(makeJumps(260, 160, 0, 7), baseMods);
+            Assert.That(slowOd0.diff.AimDifficulty, Is.EqualTo(slowOd7.diff.AimDifficulty).Within(relax ? 1e-6 : 0.05));
+
+            // 2. High-velocity jumps suffer substantial SR and PP drop from CS<3 alone, OD<7 alone, and both combined.
+            var fastCs4Od10 = eval(makeJumps(75, 360, 4, 10), baseMods);
+            var fastCs4Od7 = eval(makeJumps(75, 360, 4, 7), baseMods);
+            var fastCs4Od0 = eval(makeJumps(75, 360, 4, 0), baseMods);
+            var fastCs0Od10 = eval(makeJumps(75, 360, 0, 10), baseMods);
+            var fastCs0Od0 = eval(makeJumps(75, 360, 0, 0), baseMods);
+
+            Assert.That(fastCs4Od0.diff.StarRating, Is.LessThan(fastCs4Od7.diff.StarRating * 0.85));
+            Assert.That(fastCs4Od0.perf.Total, Is.LessThan(fastCs4Od7.perf.Total * 0.65));
+            Assert.That(fastCs0Od10.diff.StarRating, Is.LessThan(fastCs4Od10.diff.StarRating * 0.72));
+            Assert.That(fastCs0Od0.diff.StarRating, Is.LessThan(fastCs0Od10.diff.StarRating * 0.94));
+            Assert.That(fastCs0Od0.perf.Total, Is.LessThan(fastCs0Od10.perf.Total * 0.80));
+            Assert.That(fastCs0Od0.diff.StarRating, Is.LessThan(fastCs4Od10.diff.StarRating * 0.65));
+
+            // 3. Strict monotonicity across CS (0 -> 4), OD (0 -> 7), distance, and BPM (1/gap) even at CS=0, OD=0.
+            double prevCsSr = 0;
+            foreach (float cs in new[] { 0f, 1f, 2f, 3f, 4f })
+            {
+                double sr = eval(makeJumps(75, 360, cs, 10), baseMods).diff.StarRating;
+                Assert.That(sr, Is.GreaterThan(prevCsSr), $"CS={cs}");
+                prevCsSr = sr;
+            }
+
+            double prevOdSr = 0;
+            foreach (float od in new[] { 0f, 2f, 4f, 6f, 7f })
+            {
+                double sr = eval(makeJumps(75, 360, 4, od), baseMods).diff.StarRating;
+                Assert.That(sr, Is.GreaterThan(prevOdSr), $"OD={od}");
+                prevOdSr = sr;
+            }
+
+            double prevDistSr = 0;
+            foreach (float spacing in new[] { 160f, 240f, 320f, 400f })
+            {
+                double sr = eval(makeJumps(75, spacing, 0, 0), baseMods).diff.StarRating;
+                Assert.That(sr, Is.GreaterThan(prevDistSr), $"spacing={spacing}");
+                prevDistSr = sr;
+            }
+
+            double prevSpeedSr = 0;
+            foreach (double gap in new[] { 150.0, 110.0, 85.0, 65.0 })
+            {
+                double sr = eval(makeJumps(gap, 340, 0, 0), baseMods).diff.StarRating;
+                Assert.That(sr, Is.GreaterThan(prevSpeedSr), $"gap={gap}");
+                prevSpeedSr = sr;
+            }
+
+            // 4. Exact rate-time invariance: 105 ms @ DT 1.4x (OD 1 -> 73.5 / 1.4 = 52.5 ms) matches 75 ms @ NM (OD 4.5 -> 52.5 ms).
+            var dt = new OsuModDoubleTime { SpeedChange = { Value = 1.4 } };
+            Mod[] dtMods = relax ? [new OsuModRelax(), dt] : [dt];
+            var dtMap = eval(makeJumps(105.0, 360, 0, 1), dtMods);
+            var nmMap = eval(makeJumps(75.0, 360, 0, 4.5f), baseMods);
+            Assert.That(dtMap.diff.AimDifficulty, Is.EqualTo(nmMap.diff.AimDifficulty).Within(1e-6));
+        }
+
         protected override DifficultyCalculator CreateDifficultyCalculator(IWorkingBeatmap beatmap)
             => new OsuModSpecificDifficultyCalculator(new OsuRuleset().RulesetInfo, beatmap);
 

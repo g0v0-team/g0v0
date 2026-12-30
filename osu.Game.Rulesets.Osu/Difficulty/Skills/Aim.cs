@@ -99,6 +99,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
             }
 
             totalDifficulty *= 0.985 + DiffUtils.Pow(Math.Max(0, ((OsuDifficultyHitObject)current).OverallDifficulty), 2) / 4000;
+            totalDifficulty = hit.CompressLowPrecisionStrain(totalDifficulty);
 
             return totalDifficulty;
         }
