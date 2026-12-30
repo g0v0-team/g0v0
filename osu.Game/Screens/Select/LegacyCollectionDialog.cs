@@ -24,6 +24,7 @@ using osu.Game.Graphics.Sprites;
 using osu.Game.Input.Bindings;
 using osu.Game.Localisation;
 using osu.Game.Overlays;
+using osu.Game.Overlays.Dialog;
 using osuTK;
 using osuTK.Graphics;
 using osuTK.Input;

@@ -8,10 +8,10 @@ using osu.Framework.Bindables;
 using osu.Framework.Graphics;
 using osu.Framework.Graphics.Containers;
 using osu.Game.Localisation;
+using osu.Game.Overlays.Dialog;
 using osu.Game.Overlays.SkinEditor;
 using osu.Game.Scoring;
 using osu.Game.Screens.RankingV2.Argon;
-using osu.Game.Screens.Select;
 using osu.Game.Skinning;
 using osuTK;
 

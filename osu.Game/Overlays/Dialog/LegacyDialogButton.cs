@@ -19,14 +19,25 @@ using osu.Game.Graphics.Sprites;
 using osu.Game.Skinning;
 using osuTK;
 using osuTK.Graphics;
+using osuTK.Input;
 
-namespace osu.Game.Screens.Select
+namespace osu.Game.Overlays.Dialog
 {
     public partial class LegacyDialogButton : CompositeDrawable
     {
         public Action? Action { get; set; }
 
         internal float LabelSize { get; init; } = 28;
+
+        /// <summary>
+        /// Whether the action should only be invoked after the button has been held down for a set duration.
+        /// </summary>
+        public bool HoldToConfirm { get; init; }
+
+        private const double hold_duration = 500;
+
+        private bool holdConfirming;
+        private bool holdFired;
 
         private Vector2 skinnedSize = new Vector2(460, 40);
 
@@ -69,6 +80,7 @@ namespace osu.Game.Screens.Select
         private Container? skinnedButton;
         private Container? drawnButton;
         private Box? drawnFlash;
+        private Box? holdProgress;
 
         private Sample? hoverSample;
         private Sample? clickSample;
@@ -117,6 +129,9 @@ namespace osu.Game.Screens.Select
             skinnedButton = null;
             drawnButton = null;
             drawnFlash = null;
+            holdProgress = null;
+            holdConfirming = false;
+            holdFired = false;
 
             label = new OsuSpriteText
             {
@@ -126,6 +141,17 @@ namespace osu.Game.Screens.Select
                 Font = OsuFont.Inter.With(size: LabelSize),
                 Colour = Color4.White,
                 Shadow = true,
+            };
+
+            holdProgress = new Box
+            {
+                RelativeSizeAxes = Axes.Both,
+                Anchor = Anchor.CentreLeft,
+                Origin = Anchor.CentreLeft,
+                Scale = new Vector2(0, 1),
+                Blending = BlendingParameters.Additive,
+                Colour = Color4.White,
+                Alpha = 0.35f,
             };
 
             // clamped to their edge pixels: the middle is a few pixels stretched across the whole button, and sampling past its edge would
@@ -171,6 +197,7 @@ namespace osu.Game.Screens.Select
                             },
                         },
                     },
+                    holdProgress,
                     label,
                 };
 
@@ -202,6 +229,7 @@ namespace osu.Game.Screens.Select
                     Blending = BlendingParameters.Additive,
                     Alpha = 0,
                 },
+                holdProgress,
                 label,
             };
         }
@@ -224,17 +252,98 @@ namespace osu.Game.Screens.Select
             skinnedButton?.FadeColour(restingColour, 50);
             drawnButton?.FadeColour(restingColour, 50);
 
+            abortHold();
+
             base.OnHoverLost(e);
         }
 
+        protected override bool OnMouseDown(MouseDownEvent e)
+        {
+            if (!HoldToConfirm || e.Button != MouseButton.Left)
+                return base.OnMouseDown(e);
+
+            beginHold();
+            return true;
+        }
+
+        protected override void OnMouseUp(MouseUpEvent e)
+        {
+            if (!HoldToConfirm)
+            {
+                base.OnMouseUp(e);
+                return;
+            }
+
+            if (!e.HasAnyButtonPressed)
+                abortHold();
+        }
+
         protected override bool OnClick(ClickEvent e)
+        {
+            if (HoldToConfirm)
+                return true;
+
+            performAction();
+            return true;
+        }
+
+        /// <summary>
+        /// Programmatically activates the button, bypassing the hold-to-confirm requirement.
+        /// </summary>
+        public void Activate()
+        {
+            if (HoldToConfirm)
+            {
+                clickSample?.Play();
+                Action?.Invoke();
+                return;
+            }
+
+            performAction();
+        }
+
+        private void performAction()
         {
             skinnedButton?.FlashColour(Color4.White, 400);
             drawnFlash?.FadeTo(0.6f).FadeOut(400);
 
             clickSample?.Play();
             Action?.Invoke();
-            return true;
+        }
+
+        private void beginHold()
+        {
+            if (holdConfirming || holdFired)
+                return;
+
+            holdConfirming = true;
+
+            if (holdProgress == null)
+                return;
+
+            holdProgress.ClearTransforms();
+            holdProgress.ScaleTo(Vector2.One, hold_duration * (1 - holdProgress.Scale.X), Easing.Out).OnComplete(_ =>
+            {
+                holdConfirming = false;
+                holdFired = true;
+
+                clickSample?.Play();
+                Action?.Invoke();
+            });
+        }
+
+        private void abortHold()
+        {
+            if (!holdConfirming)
+                return;
+
+            holdConfirming = false;
+
+            if (holdProgress == null)
+                return;
+
+            holdProgress.ClearTransforms();
+            holdProgress.Delay(150).ScaleTo(new Vector2(0, 1), 200, Easing.InSine);
         }
     }
 }
