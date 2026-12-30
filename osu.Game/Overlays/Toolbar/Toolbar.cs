@@ -47,6 +47,26 @@ namespace osu.Game.Overlays.Toolbar
         private bool hiddenByUser;
 
         private bool suppressedByScreen;
+
+        /// <summary>
+        /// Whether the toolbar is forced hidden regardless of screen or user state (e.g. while pure mode is active on the main menu).
+        /// </summary>
+        public bool ForceHidden
+        {
+            get => forceHidden;
+            set
+            {
+                if (forceHidden == value)
+                    return;
+
+                forceHidden = value;
+
+                if (value)
+                    Hide();
+            }
+        }
+
+        private bool forceHidden;
         private readonly BindableBool legacySongSelectEnabled = new BindableBool();
         private readonly BindableBool legacyMainMenuEnabled = new BindableBool();
         private readonly BindableBool legacyGameplayScreensEnabled = new BindableBool();
@@ -703,7 +723,7 @@ namespace osu.Game.Overlays.Toolbar
 
         protected override void UpdateState(ValueChangedEvent<Visibility> state)
         {
-            bool blockShow = hiddenByUser || suppressedByScreen || OverlayActivationMode.Value == OverlayActivation.Disabled;
+            bool blockShow = hiddenByUser || suppressedByScreen || forceHidden || OverlayActivationMode.Value == OverlayActivation.Disabled;
 
             if (state.NewValue == Visibility.Visible && blockShow)
             {
