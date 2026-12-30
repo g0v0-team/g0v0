@@ -50,8 +50,8 @@ see [Connect from the Client](https://docs.g0v0.top/en/g0v0/login-from-client.ht
 - [**Torii**](https://lazer.shikkesora.com) — the optional stable-style legacy interfaces (song select, results, footer)
   are ported
   from [torii](https://github.com/ShikkesoraSIM/torii) by ShikkesoraSIM, MIT licensed. Our thanks to
-  ShikkesoraSIM for the
-  legacy interface work.
+  ShikkesoraSIM for the legacy interface work.
+- [**LLin**](https://github.com/matRIX-feather/LLin) - where the pure mode inspiration comes from. A good and fun ruleset.
 
 ## Licence
 
