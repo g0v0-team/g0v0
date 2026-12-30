@@ -48,6 +48,407 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Calculators
         /// <param name="sameColumnFloor">Minimum rated gap in seconds between notes in one column.</param>
         /// <returns>Star rating, spikiness and switches.</returns>
         public static SRParams Calculate(List<Note> noteSeq, List<List<Note>> noteSeqByColumn, int keyCount, double x, bool ContainsCL, bool releaseJudged = true, double sameColumnFloor = 0)
+            => calculate(noteSeq, noteSeqByColumn, keyCount, x, ContainsCL, releaseJudged, sameColumnFloor, null, null, null, null);
+
+        private sealed class CornerAggregateState
+        {
+            public readonly CornerPointCache Anchor = new CornerPointCache();
+            public readonly CornerPointCache Jack = new CornerPointCache();
+            public readonly CornerPointCache Difficulty = new CornerPointCache();
+        }
+
+        internal sealed class PrefixState
+        {
+            private readonly List<Note> notes = new List<Note>();
+            private readonly List<List<Note>> byColumn;
+            private readonly HoldBodyIntegral holds = new HoldBodyIntegral();
+            private CornerGrid? cornerGrid;
+            private bool calculated;
+            private RankPrefixCache? ordinaryRank;
+            private RankPrefixCache? flooredRank;
+            private CornerAggregateState? ordinaryAggregates;
+            private CornerAggregateState? flooredAggregates;
+            private bool cornerGridDisabled;
+            private VarietyPrefix? variety;
+            private bool varietyRequested;
+            private bool incrementalVarietyDisabled;
+            private double? cachedVariety;
+            private bool cachedVarietyExact;
+
+            public PrefixState(int columns)
+            {
+                byColumn = Enumerable.Range(0, columns).Select(_ => new List<Note>()).ToList();
+            }
+
+            public void Append(Note note)
+            {
+                // Untimed calculations never request a prefix result before the final note.
+                // Keep their original one-shot cost and summation order.
+                if (varietyRequested && !incrementalVarietyDisabled)
+                {
+                    if (variety == null)
+                    {
+                        variety = new VarietyPrefix(byColumn.Count);
+                        foreach (var previous in notes)
+                        {
+                            if (!variety.TryAppend(previous))
+                            {
+                                incrementalVarietyDisabled = true;
+                                break;
+                            }
+                        }
+                    }
+
+                    if (incrementalVarietyDisabled || !variety.TryAppend(note))
+                    {
+                        variety = null;
+                        incrementalVarietyDisabled = true;
+                    }
+                }
+
+                // Build the ordered event state only after an intermediate rating
+                // was requested. One-shot full-map calculations retain their old path.
+                if (calculated && !cornerGridDisabled)
+                {
+                    if (cornerGrid == null)
+                    {
+                        cornerGrid = new CornerGrid();
+                        foreach (var previous in notes)
+                        {
+                            if (!cornerGrid.TryAppend(previous))
+                            {
+                                cornerGridDisabled = true;
+                                break;
+                            }
+                        }
+                    }
+
+                    if (cornerGridDisabled || !cornerGrid.TryAppend(note))
+                    {
+                        cornerGrid = null;
+                        cornerGridDisabled = true;
+                    }
+                }
+
+                notes.Add(note);
+                byColumn[note.Column].Add(note);
+                if (note.Tail >= 0)
+                    holds.Add(note.Head, note.Tail);
+
+                cachedVariety = null;
+            }
+
+            public SRParams Calculate(double x, bool classic, bool releaseJudged, double sameColumnFloor = 0)
+            {
+                RankPrefixCache? rank = cornerGrid == null ? null : sameColumnFloor == 0
+                    ? ordinaryRank ??= new RankPrefixCache()
+                    : flooredRank ??= new RankPrefixCache();
+                CornerAggregateState? aggregates = cornerGrid == null ? null : sameColumnFloor == 0
+                    ? ordinaryAggregates ??= new CornerAggregateState()
+                    : flooredAggregates ??= new CornerAggregateState();
+                var result = calculate(notes, byColumn, byColumn.Count, x, classic, releaseJudged, sameColumnFloor, holds, cornerGrid, rank, aggregates);
+                calculated = true;
+                return result;
+            }
+
+            public double Variety(bool requireExact = false)
+            {
+                if (cachedVariety.HasValue && (!requireExact || cachedVarietyExact))
+                    return cachedVariety.Value;
+
+                // Preserve the final non-timed attributes exactly, including binary summation order.
+                cachedVarietyExact = requireExact || variety == null;
+                cachedVariety = cachedVarietyExact ? MACalculator.Variety(notes, byColumn) : variety!.Value;
+                varietyRequested = true;
+                return cachedVariety.Value;
+            }
+        }
+
+        // Each note contributes a fixed set of corner events. Keep them ordered
+        // across timed prefixes, including future offsets beyond the current T.
+        // The terminal boundary is inserted at readout, not retained as an event.
+        internal sealed class CornerGrid
+        {
+            private readonly SortedSet<int> baseEvents = new SortedSet<int> { 0 };
+            private readonly SortedSet<int> aEvents = new SortedSet<int> { 0 };
+            private int maxTime = -1;
+            private (double[] Base, double[] A, double[] All)? cached;
+
+            public int EndTime => maxTime + 1;
+
+            public bool TryAppend(Note note)
+            {
+                // The original direct path remains available outside normal
+                // nonnegative normalized integer time (including arithmetic overflow).
+                if (note.Head < 0 || note.Head > int.MaxValue - 1001 || note.Tail < -1 || note.Tail > int.MaxValue - 1001)
+                    return false;
+
+                add(note.Head);
+                if (note.Tail >= 0)
+                    add(note.Tail);
+
+                cached = null;
+                return true;
+            }
+
+            private void add(int time)
+            {
+                maxTime = Math.Max(maxTime, time);
+                baseEvents.Add(time);
+                baseEvents.Add(time + 501);
+                baseEvents.Add(time - 499);
+                baseEvents.Add(time + 1);
+                aEvents.Add(time);
+                aEvents.Add(time + 1000);
+                aEvents.Add(time - 1000);
+            }
+
+            private double[] clipped(SortedSet<int> events)
+            {
+                int end = EndTime;
+                var result = new List<double>(events.Count + 1);
+                foreach (int value in events)
+                {
+                    if (value < 0)
+                        continue;
+                    if (value > end)
+                        break;
+                    result.Add(value);
+                }
+
+                if (result.Count == 0 || result[^1] != end)
+                    result.Add(end);
+                return result.ToArray();
+            }
+
+            public (double[] Base, double[] A, double[] All) Build()
+            {
+                if (cached.HasValue)
+                    return cached.Value;
+
+                double[] baseCorners = clipped(baseEvents);
+                double[] aCorners = clipped(aEvents);
+                var all = new List<double>(baseCorners.Length + aCorners.Length);
+                int a = 0, b = 0;
+                while (a < baseCorners.Length || b < aCorners.Length)
+                {
+                    double next;
+                    if (b >= aCorners.Length || (a < baseCorners.Length && baseCorners[a] < aCorners[b]))
+                        next = baseCorners[a++];
+                    else if (a >= baseCorners.Length || aCorners[b] < baseCorners[a])
+                        next = aCorners[b++];
+                    else
+                    {
+                        next = baseCorners[a++];
+                        b++;
+                    }
+                    all.Add(next);
+                }
+
+                cached = (baseCorners, aCorners, all.ToArray());
+                return cached.Value;
+            }
+        }
+
+        // Q = (sum_ij n_i*n_j*d(i,j)) / N^2. Because d is symmetric and d(g,g)=0,
+        // changing one count by delta changes the numerator by 2*delta*sum_j n_j*d(g,j).
+        // In particular no new distance matrix is needed for each prefix.
+        private sealed class IncrementalRaoEntropy
+        {
+            private readonly Dictionary<int, int> counts = new Dictionary<int, int>();
+            private readonly int logIterations;
+            private int total;
+            private double numerator;
+            private double compensation;
+
+            public IncrementalRaoEntropy(int logIterations = 1)
+            {
+                this.logIterations = logIterations;
+            }
+
+            public void Update(int gap, int delta)
+            {
+                int count = counts.GetValueOrDefault(gap) + delta;
+                if (count < 0)
+                    throw new InvalidOperationException("Cannot remove a gap that is not present.");
+
+                double cross = 0;
+                double crossCompensation = 0;
+                foreach (var p in counts)
+                    compensatedAdd(ref cross, ref crossCompensation, p.Value * raoDistance(gap, p.Key, logIterations));
+
+                compensatedAdd(ref numerator, ref compensation, 2 * delta * cross);
+                total += delta;
+
+                if (count == 0)
+                    counts.Remove(gap);
+                else
+                    counts[gap] = count;
+
+                // A zero or one-category distribution is exactly zero. Reset accumulated
+                // rounding error when a tail-gap replacement collapses the distribution.
+                if (counts.Count <= 1)
+                    numerator = compensation = 0;
+            }
+
+            public double Value => total <= 0 ? 0 : Math.Max(0, numerator) / total / total;
+
+            private static void compensatedAdd(ref double sum, ref double error, double value)
+            {
+                double corrected = value - error;
+                double next = sum + corrected;
+                error = (next - sum) - corrected;
+                sum = next;
+            }
+        }
+
+        // Head and per-column gaps append in play-time order. Real tails can be inserted
+        // anywhere in sorted order; insertion replaces at most one existing adjacent gap.
+        private sealed class VarietyPrefix
+        {
+            private readonly IncrementalRaoEntropy heads = new IncrementalRaoEntropy();
+            private readonly IncrementalRaoEntropy tails = new IncrementalRaoEntropy();
+            private readonly IncrementalRaoEntropy columns = new IncrementalRaoEntropy(2);
+            private readonly int[] columnHeads;
+            private readonly List<int> tailTimes = new List<int>();
+            private int lastHead = -1;
+            private int tapCount;
+
+            public VarietyPrefix(int keyCount)
+            {
+                columnHeads = new int[keyCount];
+                Array.Fill(columnHeads, -1);
+            }
+
+            public bool TryAppend(Note note)
+            {
+                if (note.Head < 0 || note.Head < lastHead || note.Tail < -1)
+                    return false;
+
+                if (lastHead >= 0)
+                    heads.Update(note.Head - lastHead, 1);
+                lastHead = note.Head;
+
+                int previousColumnHead = columnHeads[note.Column];
+                if (previousColumnHead >= 0)
+                    columns.Update(note.Head - previousColumnHead, 1);
+                columnHeads[note.Column] = note.Head;
+
+                if (note.Tail < 0)
+                {
+                    // The old model includes zero gaps between non-holds but excludes
+                    // the gap between the sentinel -1 and the first real tail.
+                    if (tapCount++ > 0)
+                        tails.Update(0, 1);
+                    return true;
+                }
+
+                int index = tailTimes.BinarySearch(note.Tail);
+                if (index >= 0)
+                {
+                    tails.Update(0, 1);
+                    return true;
+                }
+
+                index = ~index;
+                if (index > 0 && index < tailTimes.Count)
+                    tails.Update(tailTimes[index] - tailTimes[index - 1], -1);
+                if (index > 0)
+                    tails.Update(note.Tail - tailTimes[index - 1], 1);
+                if (index < tailTimes.Count)
+                    tails.Update(tailTimes[index] - note.Tail, 1);
+                tailTimes.Insert(index, note.Tail);
+                return true;
+            }
+
+            public double Value => 0.5 * heads.Value + 0.11 * tails.Value + 0.45 * (2.5 * columns.Value);
+        }
+
+        // Maintain a piecewise-constant count rather than a millisecond-sized buffer. Integer
+        // tenths make event insertion/removal exact; only the weighted integral is floating point.
+        internal sealed class HoldBodyIntegral
+        {
+            private readonly SortedDictionary<int, int> events = new SortedDictionary<int, int>();
+            private int[]? times;
+            private double[]? levels;
+            private double[]? sums;
+
+            public void Add(int head, int tail)
+            {
+                int start = Math.Min(head + 60, tail);
+                int middle = Math.Min(head + 120, tail);
+
+                if (start < middle)
+                {
+                    addEvent(start, 13);
+                    addEvent(middle, -13);
+                }
+
+                if (middle < tail)
+                {
+                    addEvent(middle, 10);
+                    addEvent(tail, -10);
+                }
+            }
+
+            private void addEvent(int time, int delta)
+            {
+                int value = events.GetValueOrDefault(time) + delta;
+                if (value == 0)
+                    events.Remove(time);
+                else
+                    events[time] = value;
+                times = null;
+            }
+
+            private void ensureIndex()
+            {
+                if (times != null)
+                    return;
+
+                times = events.Keys.ToArray();
+                levels = new double[times.Length];
+                sums = new double[times.Length];
+                int count = 0;
+
+                for (int i = 0; i < times.Length; i++)
+                {
+                    if (i > 0)
+                        sums[i] = sums[i - 1] + levels[i - 1] * (times[i] - times[i - 1]);
+
+                    count += events[times[i]];
+                    double level = count / 10.0;
+                    levels[i] = Math.Min(level, 2.5 + 0.5 * level);
+                }
+            }
+
+            private double prefix(int time)
+            {
+                ensureIndex();
+                int i = Array.BinarySearch(times!, time);
+                if (i < 0)
+                    i = ~i - 1;
+
+                return i < 0 ? 0 : sums![i] + levels![i] * (time - times![i]);
+            }
+
+            public double Sum(int from, int to) => prefix(to) - prefix(from);
+        }
+
+        // The normalized corner grid is integer-millisecond. A usage shoulder
+        // has only 401 possible distances; evaluate the original expression once.
+        private static readonly double[] left_usage_400 = createUsage400(-1);
+        private static readonly double[] right_usage_400 = createUsage400(1);
+
+        private static double[] createUsage400(int sign)
+        {
+            double[] values = new double[401];
+            for (int d = 0; d < values.Length; d++)
+                values[d] = 3.75 - 3.75 / Math.Pow(400, 2) * Math.Pow(sign * (double)d, 2);
+            return values;
+        }
+
+        private static SRParams calculate(List<Note> noteSeq, List<List<Note>> noteSeqByColumn, int keyCount, double x, bool ContainsCL, bool releaseJudged, double sameColumnFloor, HoldBodyIntegral? holds, CornerGrid? cornerGrid, RankPrefixCache? rankCache, CornerAggregateState? aggregates)
         {
             // Fixed tuning constants.
             const double lambda_n = 5;
@@ -61,103 +462,98 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Calculators
             const double w2 = 0.27;
             const double p0 = 1.0;
 
-            // --- Sort notes by head time, then by column ---
-            noteSeq.Sort((a, b) =>
+            // Normalized head times can collide after rounding. Skip sorting only
+            // when (head, column) is strictly increasing; preserve the old tie order otherwise.
+            static int compareNotes(Note a, Note b)
             {
                 int cmp = a.Head.CompareTo(b.Head);
                 return cmp == 0 ? a.Column.CompareTo(b.Column) : cmp;
-            });
-
-            // --- Group notes by column ---
-            Dictionary<int, List<Note>> noteDict = new Dictionary<int, List<Note>>();
-            for (int i = 0; i < keyCount; i++)
-            {
-                noteDict[i] = new List<Note>();
             }
 
-            foreach (var note in noteSeq)
+            bool sorted = true;
+            for (int i = 1; i < noteSeq.Count; i++)
             {
-                noteDict[note.Column].Add(note);
-            }
-
-            foreach (var list in noteDict.Values)
-            {
-                for (int i = 0; i < list.Count; i++)
+                if (compareNotes(noteSeq[i - 1], noteSeq[i]) >= 0)
                 {
-                    var note = list[i];
-                    note.ColumnIndex = i;
+                    sorted = false;
+                    break;
                 }
             }
 
-            // --- Long notes ---
+            if (!sorted)
+                noteSeq.Sort(compareNotes);
+
+            // Only the column index was used from the newly grouped lists.
+            int[] nextColumnIndex = new int[keyCount];
+            foreach (var note in noteSeq)
+                note.ColumnIndex = nextColumnIndex[note.Column]++;
+
             List<Note> LNSeq = noteSeq.Where(n => n.Tail >= 0).ToList();
             List<Note> tailSeq = LNSeq.OrderBy(n => n.Tail).ToList();
 
-            Dictionary<int, List<Note>> LNDict = new Dictionary<int, List<Note>>();
-            foreach (var note in LNSeq)
+            int T;
+            double[] allCorners, baseCorners, ACorners;
+            if (cornerGrid != null)
             {
-                if (!LNDict.ContainsKey(note.Column))
-                    LNDict[note.Column] = new List<Note>();
-                LNDict[note.Column].Add(note);
+                T = cornerGrid.EndTime;
+                (baseCorners, ACorners, allCorners) = cornerGrid.Build();
             }
-            List<List<Note>> LNSeqByColumn = LNDict
-                .OrderBy(kvp => kvp.Key)
-                .Select(kvp => kvp.Value)
-                .ToList();
-
-            int maxHead = noteSeq.Max(n => n.Head);
-            int maxTail = noteSeq.Max(n => n.Tail);
-            int T = Math.Max(maxHead, maxTail) + 1;
-
-            // --- Determine Corner Times for base variables and for A ---
-            HashSet<int> cornersBase = new HashSet<int>();
-            foreach (var note in noteSeq)
+            else
             {
-                cornersBase.Add(note.Head);
-                if (note.Tail >= 0)
-                    cornersBase.Add(note.Tail);
-            }
-            foreach (int s in cornersBase.ToList())
-            {
-                cornersBase.Add(s + 501);
-                cornersBase.Add(s - 499);
-                cornersBase.Add(s + 1);
-            }
-            cornersBase.Add(0);
-            cornersBase.Add(T);
-            List<int> cornersBaseList = cornersBase.Where(s => s >= 0 && s <= T).ToList();
-            cornersBaseList.Sort();
+                int maxHead = noteSeq.Max(n => n.Head);
+                int maxTail = noteSeq.Max(n => n.Tail);
+                T = Math.Max(maxHead, maxTail) + 1;
 
-            HashSet<int> cornersA = new HashSet<int>();
-            foreach (var note in noteSeq)
-            {
-                cornersA.Add(note.Head);
-                if (note.Tail >= 0)
-                    cornersA.Add(note.Tail);
-            }
-            foreach (int s in cornersA.ToList())
-            {
-                cornersA.Add(s + 1000);
-                cornersA.Add(s - 1000);
-            }
-            cornersA.Add(0);
-            cornersA.Add(T);
-            List<int> cornersAList = cornersA.Where(s => s >= 0 && s <= T).ToList();
-            cornersAList.Sort();
+                // --- Determine Corner Times for base variables and for A ---
+                HashSet<int> cornersBase = new HashSet<int>();
+                foreach (var note in noteSeq)
+                {
+                    cornersBase.Add(note.Head);
+                    if (note.Tail >= 0)
+                        cornersBase.Add(note.Tail);
+                }
+                foreach (int s in cornersBase.ToList())
+                {
+                    cornersBase.Add(s + 501);
+                    cornersBase.Add(s - 499);
+                    cornersBase.Add(s + 1);
+                }
+                cornersBase.Add(0);
+                cornersBase.Add(T);
+                List<int> cornersBaseList = cornersBase.Where(s => s >= 0 && s <= T).ToList();
+                cornersBaseList.Sort();
 
-            HashSet<int> allCornersSet = new HashSet<int>(cornersBaseList);
-            allCornersSet.UnionWith(cornersAList);
-            List<int> allCornersList = allCornersSet.ToList();
-            allCornersList.Sort();
+                HashSet<int> cornersA = new HashSet<int>();
+                foreach (var note in noteSeq)
+                {
+                    cornersA.Add(note.Head);
+                    if (note.Tail >= 0)
+                        cornersA.Add(note.Tail);
+                }
+                foreach (int s in cornersA.ToList())
+                {
+                    cornersA.Add(s + 1000);
+                    cornersA.Add(s - 1000);
+                }
+                cornersA.Add(0);
+                cornersA.Add(T);
+                List<int> cornersAList = cornersA.Where(s => s >= 0 && s <= T).ToList();
+                cornersAList.Sort();
 
-            double[] allCorners = allCornersList.Select(val => (double)val).ToArray();
-            double[] baseCorners = cornersBaseList.Select(val => (double)val).ToArray();
-            double[] ACorners = cornersAList.Select(val => (double)val).ToArray();
+                HashSet<int> allCornersSet = new HashSet<int>(cornersBaseList);
+                allCornersSet.UnionWith(cornersAList);
+                List<int> allCornersList = allCornersSet.ToList();
+                allCornersList.Sort();
+
+                allCorners = allCornersList.Select(val => (double)val).ToArray();
+                baseCorners = cornersBaseList.Select(val => (double)val).ToArray();
+                ACorners = cornersAList.Select(val => (double)val).ToArray();
+            }
 
             // Calculate KU
             // Allocate a boolean active–flag array per key over baseCorners.
             // (New bool arrays are false by default; no need to loop and set to false.)
-            Dictionary<int, bool[]> key_usage = new Dictionary<int, bool[]>();
+            bool[][] key_usage = new bool[keyCount][];
             for (int k = 0; k < keyCount; k++)
             {
                 key_usage[k] = new bool[baseCorners.Length];
@@ -187,20 +583,7 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Calculators
                 }
             }
 
-            // For each baseCorner, build a list of active keys.
-            List<List<int>> KU_s_cols = new List<List<int>>(baseCorners.Length);
-            for (int i = 0; i < baseCorners.Length; i++)
-            {
-                List<int> activeCols = new List<int>();
-                for (int k = 0; k < keyCount; k++)
-                {
-                    if (key_usage[k][i])
-                        activeCols.Add(k);
-                }
-                KU_s_cols.Add(activeCols);
-            }
-
-            Dictionary<int, double[]> key_usage_400 = new Dictionary<int, double[]>();
+            double[][] key_usage_400 = new double[keyCount][];
             for (int k = 0; k < keyCount; k++)
             {
                 key_usage_400[k] = new double[baseCorners.Length];
@@ -229,54 +612,44 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Calculators
                     if (endIdx < 0)
                         endIdx = ~endIdx;
 
+                    double[] usage = key_usage_400[k];
+                    double bodyWeight = 3.75 + Math.Min(activeEnd - activeStart, 1500) / 150;
                     for (int i = startIdx; i < endIdx; i++)
-                        key_usage_400[k][i] += 3.75 + Math.Min(activeEnd - activeStart, 1500) / 150;
+                        usage[i] += bodyWeight;
 
                     for (int i = start400Idx; i < startIdx; i++)
-                        key_usage_400[k][i] += 3.75 - 3.75 / Math.Pow(400, 2) * Math.Pow(baseCorners[i] - activeStart, 2);
+                        usage[i] += left_usage_400[(int)(activeStart - baseCorners[i])];
 
                     for (int i = endIdx; i < end400Idx; i++)
-                        key_usage_400[k][i] += 3.75 - 3.75 / Math.Pow(400, 2) * Math.Pow(Math.Abs(baseCorners[i] - activeEnd), 2);
+                        usage[i] += right_usage_400[(int)(baseCorners[i] - activeEnd)];
                 }
             }
 
             double[] anchor = new double[baseCorners.Length];
+            double[] counts = new double[keyCount];
+            CornerPointCache? anchorCache = baseCorners.Length >= 512 ? aggregates?.Anchor : null;
+            int oldAnchor = 0;
             for (int i = 0; i < baseCorners.Length; i++)
             {
-                double[] counts = new double[keyCount];
+                if (anchorCache != null && anchorCache.TryReuse(baseCorners[i], i, key_usage_400, null, ref oldAnchor, out anchor[i]))
+                    continue;
                 for (int k = 0; k < keyCount; k++)
-                {
                     counts[k] = key_usage_400[k][i];
-                }
 
                 Array.Sort(counts);
-                Array.Reverse(counts);
-
-                double[] nonZeroCounts = counts.Where(c => c > 0).ToArray();
-                int countLength = nonZeroCounts.Length;
-
-                if (countLength > 1)
+                double walk = 0;
+                double maxWalk = 0;
+                // Iterate in the original descending order, skipping nonpositive values.
+                for (int k = keyCount - 1; k > 0 && counts[k - 1] > 0; k--)
                 {
-                    double walk = Enumerable.Range(0, countLength - 1)
-                        .Select(i => nonZeroCounts[i] * (1 - 4 * Math.Pow(0.5 - (nonZeroCounts[i + 1] / nonZeroCounts[i]), 2)))
-                        .Sum();
-
-                    double maxWalk = Enumerable.Range(0, countLength - 1)
-                        .Select(i => nonZeroCounts[i])
-                        .Sum();
-
-                    anchor[i] = walk / maxWalk;
+                    walk += counts[k] * (1 - 4 * Math.Pow(0.5 - (counts[k - 1] / counts[k]), 2));
+                    maxWalk += counts[k];
                 }
-                else
-                {
-                    anchor[i] = 0;
-                }
-            }
 
-            for (int i = 0; i < anchor.Length; i++)
-            {
-                anchor[i] = 1 + Math.Min(anchor[i] - 0.18, 5 * Math.Pow(anchor[i] - 0.22, 3));
+                double ratio = maxWalk > 0 ? walk / maxWalk : 0;
+                anchor[i] = 1 + Math.Min(ratio - 0.18, 5 * Math.Pow(ratio - 0.22, 3));
             }
+            anchorCache?.Capture(baseCorners, key_usage_400, null, anchor);
 
             // --- Section 2.3: Compute Jbar ---
             // Console.WriteLine("2.3");
@@ -288,19 +661,17 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Calculators
             // Allocate arrays for each column. For each column k,
             // J_ks[k] will store the unsmoothed J values on baseCorners,
             // and delta_ks[k] will store the corresponding delta values.
-            Dictionary<int, double[]> J_ks = new Dictionary<int, double[]>();
-            Dictionary<int, double[]> delta_ks = new Dictionary<int, double[]>();
+            double[][] J_ks = new double[keyCount][];
+            double[][] delta_ks = new double[keyCount][];
             for (int k = 0; k < keyCount; k++)
             {
                 J_ks[k] = new double[baseCorners.Length];
                 delta_ks[k] = new double[baseCorners.Length];
                 // Initialize delta_ks to a large value.
-                for (int j = 0; j < baseCorners.Length; j++)
-                {
-                    delta_ks[k][j] = 1e9;
-                }
+                Array.Fill(delta_ks[k], 1e9);
             }
 
+            double jTimingScale = lambda_1 * Math.Pow(x, 0.25);
             // For each column, compute unsmoothed J using a linear sweep over baseCorners.
             for (int k = 0; k < keyCount; k++)
             {
@@ -313,7 +684,7 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Calculators
                     int start = notes[i].Head;
                     int end = notes[i + 1].Head;
                     double delta = Math.Max(0.001 * (end - start), sameColumnFloor);
-                    double val = (1.0 / delta) * (1.0 / (delta + lambda_1 * Math.Pow(x, 0.25)));
+                    double val = (1.0 / delta) * (1.0 / (delta + jTimingScale));
                     double J_val = val * jackNerfer(delta);
 
                     // Advance pointer until we reach the first base corner >= start.
@@ -332,16 +703,20 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Calculators
             }
 
             // Smooth each column’s J using a sliding ±500 window.
-            Dictionary<int, double[]> Jbar_ks = new Dictionary<int, double[]>();
+            double[][] Jbar_ks = new double[keyCount][];
             for (int k = 0; k < keyCount; k++)
             {
-                Jbar_ks[k] = smoothOnCorners(baseCorners, J_ks[k], 500, 0.001, "sum");
+                Jbar_ks[k] = SmoothOnCorners(baseCorners, J_ks[k], 500, 0.001, "sum");
             }
 
             // Now, for each base corner, aggregate across columns using the lambda_n–power average.
             double[] Jbar_base = new double[baseCorners.Length];
+            CornerPointCache? jackCache = baseCorners.Length >= 512 ? aggregates?.Jack : null;
+            int oldJack = 0;
             for (int j = 0; j < baseCorners.Length; j++)
             {
+                if (jackCache != null && jackCache.TryReuse(baseCorners[j], j, Jbar_ks, delta_ks, ref oldJack, out Jbar_base[j]))
+                    continue;
                 double num = 0.0, den = 0.0;
                 for (int k = 0; k < keyCount; k++)
                 {
@@ -354,8 +729,9 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Calculators
                 Jbar_base[j] = Math.Pow(avg, 1.0 / lambda_n);
             }
 
+            jackCache?.Capture(baseCorners, Jbar_ks, delta_ks, Jbar_base);
             // Interpolate Jbar from baseCorners to allCorners.
-            double[] Jbar = interpValues(allCorners, baseCorners, Jbar_base);
+            double[] Jbar = InterpValues(allCorners, baseCorners, Jbar_base);
 
 
             // --- Section 2.4: Compute Xbar ---
@@ -375,12 +751,16 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Calculators
                 new List<double> { 0.325, 0.55, 0.45, 0.35, 0.25, 0.05, 0.25, 0.35, 0.45, 0.55, 0.325 }
             };
 
+            double[] crossCoefficients = keyCount < crossMatrix.Count
+                ? crossMatrix[keyCount].ToArray()
+                : Enumerable.Repeat(0.4, keyCount + 1).ToArray();
+
             double[][] fastCross = new double[keyCount + 1][];
             for (int k = 0; k < fastCross.Length; k++)
                 fastCross[k] = new double[baseCorners.Length];
 
             // Allocate an array for each key pair (for k=0..keyCount, total keyCount+1 arrays).
-            Dictionary<int, double[]> X_ks = new Dictionary<int, double[]>();
+            double[][] X_ks = new double[keyCount + 1][];
             for (int k = 0; k <= keyCount; k++)
             {
                 X_ks[k] = new double[baseCorners.Length]; // All values default to 0.
@@ -432,23 +812,22 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Calculators
 
                     int pointer_end = pointer;
 
-                    // if ((k - 1) not in KU_s_cols[idx_start] or (k - 1) not in KU_s_cols[idx_end]) or (k not in KU_s_cols[idx_start] or k not in KU_s_cols[idx_end]):
-                    // val*=(1-cross_coeff[k])
 
-                    double crossVal = keyCount < crossMatrix.Count ? crossMatrix[keyCount][k] : 0.4;
+                    double crossVal = crossCoefficients[k];
 
-                    bool leftKeyNotPresent = !KU_s_cols[pointer_start].Contains(k - 1) && !KU_s_cols[pointer_end].Contains(k - 1);
-                    bool keyNotPresent = !KU_s_cols[pointer_start].Contains(k) && !KU_s_cols[pointer_end].Contains(k);
+                    bool leftKeyNotPresent = k == 0 || (!key_usage[k - 1][pointer_start] && !key_usage[k - 1][pointer_end]);
+                    bool keyNotPresent = k == keyCount || (!key_usage[k][pointer_start] && !key_usage[k][pointer_end]);
 
                     if (leftKeyNotPresent || keyNotPresent)
                         val *= (1 - crossVal);
 
 
-                    // Now assign the value for all baseCorners in [start, end)
+                    // One pair contributes the same value at every corner in its interval.
+                    double fast = Math.Max(0, 0.4 * Math.Pow(Math.Max(Math.Max(delta, 0.06), 0.75 * x), -2) - 80);
                     for (int p = pointer_start; p < pointer_end; p++)
                     {
                         X_ks[k][p] = val;
-                        fastCross[k][p] = Math.Max(0, 0.4 * Math.Pow(Math.Max(Math.Max(delta, 0.06), 0.75 * x), -2) - 80);
+                        fastCross[k][p] = fast;
                     }
 
                 }
@@ -463,7 +842,7 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Calculators
                 double sum2 = 0.0;
                 for (int k = 0; k <= keyCount; k++)
                 {
-                    double crossVal = keyCount < crossMatrix.Count ? crossMatrix[keyCount][k] : 0.4;
+                    double crossVal = crossCoefficients[k];
 
                     sum1 += X_ks[k][i] * crossVal;
 
@@ -471,8 +850,8 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Calculators
 
                 for (int k = 0; k < keyCount; k++)
                 {
-                    double crossVal = keyCount < crossMatrix.Count ? crossMatrix[keyCount][k] : 0.4;
-                    double crossValNext = keyCount < crossMatrix.Count ? crossMatrix[keyCount][k + 1] : 0.4;
+                    double crossVal = crossCoefficients[k];
+                    double crossValNext = crossCoefficients[k + 1];
 
                     sum2 += Math.Sqrt(fastCross[k][i] * crossVal * fastCross[k + 1][i] * crossValNext);
                 }
@@ -481,48 +860,22 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Calculators
             }
 
             // Smooth and interpolate as in the rest of the algorithm.
-            double[] Xbar_base = smoothOnCorners(baseCorners, X_base, 500, 0.001, "sum");
-            double[] Xbar = interpValues(allCorners, baseCorners, Xbar_base);
+            double[] Xbar_base = SmoothOnCorners(baseCorners, X_base, 500, 0.001, "sum");
+            double[] Xbar = InterpValues(allCorners, baseCorners, Xbar_base);
 
             // --- Section 2.5: Compute Pbar ---
             // Console.WriteLine("2.5");
 
-            // Build LN_bodies array over time [0, T)
-            double[] LN_bodies = new double[T];
-            for (int i = 0; i < T; i++)
-                LN_bodies[i] = 0.0;
-
-            // For each long note, add contributions in three segments:
-            //   from h to t0, add nothing;
-            //   from t0 to t1, add 1.3;
-            foreach (var note in LNSeq)
+            // The prefix state already tracks these interval events as notes arrive.
+            // Direct callers construct the same sparse integral once per calculation.
+            if (holds == null)
             {
-                int h = note.Head;
-                int t = note.Tail;
-                int t0 = Math.Min(h + 60, t);
-                int t1 = Math.Min(h + 120, t);
-                for (int i = t0; i < t1; i++)
-                    LN_bodies[i] += 1.3;
-                for (int i = t1; i < t; i++)
-                    LN_bodies[i] += 1.0;
+                holds = new HoldBodyIntegral();
+                foreach (var note in LNSeq)
+                    holds.Add(note.Head, note.Tail);
             }
 
-            // adjust the LN bodies count - this helps with high key inverse
-            for (int i = 0; i < LN_bodies.Length; i++)
-            {
-                LN_bodies[i] = Math.Min(LN_bodies[i], 2.5 + 0.5 * LN_bodies[i]);
-            }
-
-            // Compute cumulative sum over LN_bodies
-            double[] cumsum_LN = new double[T + 1];
-            cumsum_LN[0] = 0.0;
-            for (int i = 1; i <= T; i++)
-            {
-                cumsum_LN[i] = cumsum_LN[i - 1] + LN_bodies[i - 1];
-            }
-
-            // LN_sum returns the exact sum over LN_bodies in the interval [a, b)
-            Func<int, int, double> LN_sum = (a, b) => cumsum_LN[b] - cumsum_LN[a];
+            Func<int, int, double> LN_sum = holds.Sum;
 
             // Stream Booster
             Func<double, double> streamBooster = (delta) =>
@@ -593,85 +946,63 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Calculators
             }
 
             // Smooth and interpolate P_step as before.
-            double[] Pbar_base = smoothOnCorners(baseCorners, P_step, 500, 0.001, "sum");
-            double[] Pbar = interpValues(allCorners, baseCorners, Pbar_base);
+            double[] Pbar_base = SmoothOnCorners(baseCorners, P_step, 500, 0.001, "sum");
+            double[] Pbar = InterpValues(allCorners, baseCorners, Pbar_base);
 
 
             // --- Section 2.6: Compute Abar ---
             // Console.WriteLine("2.6");
 
-            // Compute dks: For each baseCorner, for each adjacent pair of active keys,
-            // compute the difference measure: |delta_ks[k0] - delta_ks[k1]| + max(0, max(delta_ks[k0], delta_ks[k1]) - 0.3).
-            Dictionary<int, double[]> dks = new Dictionary<int, double[]>();
-            for (int k = 0; k < keyCount - 1; k++)
-            {
-                dks[k] = new double[baseCorners.Length];
-            }
-            for (int i = 0; i < baseCorners.Length; i++)
-            {
-                List<int> cols = KU_s_cols[i];
-                // Only if there are at least two active keys.
-                for (int j = 0; j < cols.Count - 1; j++)
-                {
-                    int k0 = cols[j];
-                    int k1 = cols[j + 1];
-                    dks[k0][i] = Math.Abs(delta_ks[k0][i] - delta_ks[k1][i]) +
-                                0.4 * Math.Max(0, Math.Max(delta_ks[k0][i], delta_ks[k1][i]) - 0.11);
-                }
-            }
-
-            // Compute A_step on the A–grid (ACorners). Start with a default value of 1.0.
             double[] A_step = new double[ACorners.Length];
-            for (int i = 0; i < ACorners.Length; i++)
-                A_step[i] = 1.0;
-
-            // For each A–corner, determine the corresponding value from the base grid.
-            // We do this by finding the nearest baseCorner using binary search, then using the active key list there.
+            int cursorA = 0;
+            int previousA = -1;
+            double factorA = 1;
             for (int i = 0; i < ACorners.Length; i++)
             {
-                double s = ACorners[i];
-                int idx = Array.BinarySearch(baseCorners, s);
-                if (idx < 0)
-                    idx = ~idx;
-                if (idx >= baseCorners.Length)
-                    idx = baseCorners.Length - 1;
-                // Get the list of active keys at this base corner.
-                List<int> cols = KU_s_cols[idx];
-                // For each adjacent pair of active keys in that list, adjust A_step.
-                for (int j = 0; j < cols.Count - 1; j++)
+                while (cursorA + 1 < baseCorners.Length && baseCorners[cursorA] < ACorners[i])
+                    cursorA++;
+
+                if (cursorA != previousA)
                 {
-                    int k0 = cols[j];
-                    int k1 = cols[j + 1];
-                    double d_val = dks[k0][idx];
-                    if (d_val < 0.02)
-                        A_step[i] *= Math.Min(0.75 + 0.5 * Math.Max(delta_ks[k0][idx], delta_ks[k1][idx]), 1);
-                    else if (d_val < 0.07)
-                        A_step[i] *= Math.Min(0.65 + 5 * d_val + 0.5 * Math.Max(delta_ks[k0][idx], delta_ks[k1][idx]), 1);
+                    factorA = 1;
+                    int previousKey = -1;
+                    for (int k = 0; k < keyCount; k++)
+                    {
+                        if (!key_usage[k][cursorA])
+                            continue;
+
+                        if (previousKey >= 0)
+                        {
+                            double left = delta_ks[previousKey][cursorA];
+                            double right = delta_ks[k][cursorA];
+                            double maximum = Math.Max(left, right);
+                            double d = Math.Abs(left - right) + 0.4 * Math.Max(0, maximum - 0.11);
+                            if (d < 0.02)
+                                factorA *= Math.Min(0.75 + 0.5 * maximum, 1);
+                            else if (d < 0.07)
+                                factorA *= Math.Min(0.65 + 5 * d + 0.5 * maximum, 1);
+                        }
+
+                        previousKey = k;
+                    }
+
+                    previousA = cursorA;
                 }
+
+                A_step[i] = factorA;
             }
 
             // Finally, smooth A_step on the ACorners with a ±500 window (using average smoothing),
             // then interpolate Abar from the ACorners to the overall grid.
-            double[] Abar_A = smoothOnCorners(ACorners, A_step, 250, 1.0, "avg");
-            double[] Abar = interpValues(allCorners, ACorners, Abar_A);
+            double[] Abar_A = SmoothOnCorners(ACorners, A_step, 250, 1.0, "avg");
+            double[] Abar = InterpValues(allCorners, ACorners, Abar_A);
 
 
             // --- Section 2.7: Compute Rbar ---
             // Console.WriteLine("2.7");
 
             double[] R_base = new double[baseCorners.Length];
-            double[] I_arr = new double[baseCorners.Length];
-            for (int i = 0; i < R_base.Length; i++)
-            {
-                R_base[i] = 0;
-                I_arr[i] = 0;
-            }
-
             double[] I_list = new double[tailSeq.Count];
-            for (int i = 0; i < I_list.Length; i++)
-            {
-                I_list[i] = 0;
-            }
 
             for (int note = 0; note < tailSeq.Count; note++)
             {
@@ -724,15 +1055,14 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Calculators
                 }
 
                 double delta_r = 0.001 * (nextNote.Tail - note.Tail);
+                double release = 0.08 * Math.Pow(delta_r, -1.0 / 2.0) * (1 / x) * (1 + lambda_4 * (I_list[i] + I_list[i + 1]));
 
                 for (int j = idx_start; j < baseCorners.Length; j++)
                 {
                     if (baseCorners[j] >= endTime)
                         break;
 
-                    I_arr[j] = 1 + I_list[i];
-
-                    R_base[j] = 0.08 * Math.Pow(delta_r, -1.0 / 2.0) * (1 / x) * (1 + lambda_4 * (I_list[i] + I_list[i + 1]));
+                    R_base[j] = release;
                 }
             }
 
@@ -741,8 +1071,8 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Calculators
                 Array.Clear(R_base);
 
             // Smooth and interpolate as in the rest of the algorithm.
-            double[] Rbar_base = smoothOnCorners(baseCorners, R_base, 500, 0.001, "sum");
-            double[] Rbar = interpValues(allCorners, baseCorners, Rbar_base);
+            double[] Rbar_base = SmoothOnCorners(baseCorners, R_base, 500, 0.001, "sum");
+            double[] Rbar = InterpValues(allCorners, baseCorners, Rbar_base);
 
 
             // --- Section 3: Compute C and Ks ---
@@ -756,30 +1086,10 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Calculators
                                 .ToList();
             noteHitTimes.Sort();
             noteHitTimesV2.Sort();
-            double[] C_step = new double[baseCorners.Length];
-            double[] C_stepV2 = new double[baseCorners.Length];
-            for (int i = 0; i < baseCorners.Length; i++)
-            {
-                double s = baseCorners[i];
-                double low = s - 500;
-                double high = s + 500;
-                int cntLow = lowerBound(noteHitTimes, (int)low);
-                int cntHigh = lowerBound(noteHitTimes, (int)high);
-                int cnt = cntHigh - cntLow;
-                C_step[i] = cnt;
-            }
-            for (int i = 0; i < baseCorners.Length; i++)
-            {
-                double s = baseCorners[i];
-                double low = s - 500;
-                double high = s + 500;
-                int cntLow = lowerBound(noteHitTimesV2, (int)low);
-                int cntHigh = lowerBound(noteHitTimesV2, (int)high);
-                int cnt = cntHigh - cntLow;
-                C_stepV2[i] = cnt;
-            }
-            double[] C_arr = stepInterp(allCorners, baseCorners, C_step);
-            double[] C_arrV2 = stepInterp(allCorners, baseCorners, C_stepV2);
+            double[] C_step = CountWindowSorted(baseCorners, noteHitTimes);
+            double[] C_stepV2 = CountWindowSorted(baseCorners, noteHitTimesV2);
+            double[] C_arr = StepInterpSorted(allCorners, baseCorners, C_step);
+            double[] C_arrV2 = StepInterpSorted(allCorners, baseCorners, C_stepV2);
 
             double[] Ks_step = new double[baseCorners.Length];
             for (int i = 0; i < baseCorners.Length; i++)
@@ -793,15 +1103,18 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Calculators
                 Ks_step[i] = Math.Max(cntActive, 1);
             }
             double[] Ks_base = Ks_step;
-            double[] Ks_arr = stepInterp(allCorners, baseCorners, Ks_base);
+            double[] Ks_arr = StepInterpSorted(allCorners, baseCorners, Ks_base);
 
             // --- Final Computations: Compute S, T, D ---
             int N = allCorners.Length;
-            double[] S_all = new double[N];
-            double[] T_all = new double[N];
             double[] D_all = new double[N];
+            CornerPointCache? difficultyCache = N >= 512 ? aggregates?.Difficulty : null;
+            double[][]? difficultyInputs = difficultyCache != null ? [Abar, Jbar, Xbar, Pbar, Rbar, C_arr, Ks_arr] : null;
+            int oldDifficulty = 0;
             for (int i = 0; i < N; i++)
             {
+                if (difficultyCache != null && difficultyCache.TryReuse(allCorners[i], i, difficultyInputs!, null, ref oldDifficulty, out D_all[i]))
+                    continue;
                 double A_val = Abar[i];
                 double J_val = Jbar[i];
                 double X_val = Xbar[i];
@@ -810,15 +1123,16 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Calculators
                 double C_val = C_arr[i];
                 double Ks_val = Ks_arr[i];
 
-                double term1 = Math.Pow(Math.Pow(A_val, 3.0 / Ks_val) * Math.Min(J_val, 8 + 0.85 * J_val), 1.5);
+                double angleFactor = Math.Pow(A_val, 3.0 / Ks_val);
+                double term1 = Math.Pow(angleFactor * Math.Min(J_val, 8 + 0.85 * J_val), 1.5);
                 double term2 = Math.Pow(Math.Pow(A_val, 2.0 / 3.0) * (0.8 * P_val + R_val * 35.0 / (C_val + 8)), 1.5);
                 double S_val = Math.Pow(w0 * term1 + (1 - w0) * term2, 2.0 / 3.0);
-                S_all[i] = S_val;
-                double T_val = (Math.Pow(A_val, 3.0 / Ks_val) * X_val) / (X_val + S_val + 1);
-                T_all[i] = T_val;
+                double T_val = (angleFactor * X_val) / (X_val + S_val + 1);
                 D_all[i] = w1 * Math.Pow(S_val, 0.5) * Math.Pow(T_val, p1) + S_val * w2;
             }
 
+            if (difficultyCache != null)
+                difficultyCache.Capture(allCorners, difficultyInputs!, null, D_all);
             // --- Weighted–Percentile Calculation ---
             double[] gaps = new double[N];
             if (N == 1)
@@ -840,19 +1154,25 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Calculators
             }
             // The rating reads how much of the difficulty curve lies above each level. Each corner holds its value over the
             // midpoints to its neighbours, counted by how many notes are near it.
-            var curve = new DecreasingRearrangement();
-            for (int i = 0; i < N; i++)
-                curve.AddConstant(D_all[i], effectiveWeights[i]);
-
-            double[] targetPercentiles = new double[] { 0.945, 0.935, 0.925, 0.915, 0.845, 0.835, 0.825, 0.815 };
+            ReadOnlySpan<double> targetPercentiles = stackalloc double[] { 0.945, 0.935, 0.925, 0.915, 0.845, 0.835, 0.825, 0.815 };
+            Span<double> percentileValues = stackalloc double[8];
+            DecreasingRearrangement? curve = null;
+            if (rankCache == null || !rankCache.TryPercentiles(allCorners, D_all, effectiveWeights, targetPercentiles, percentileValues))
+            {
+                curve = new DecreasingRearrangement();
+                for (int i = 0; i < N; i++)
+                    curve.AddConstant(D_all[i], effectiveWeights[i]);
+                curve.PercentilesDescending(targetPercentiles, percentileValues);
+            }
             double percentile93 = 0.0, percentile83 = 0.0;
             for (int i = 0; i < 4; i++)
             {
-                percentile93 += curve.Percentile(targetPercentiles[i]) / 4.0;
-                percentile83 += curve.Percentile(targetPercentiles[i + 4]) / 4.0;
+                percentile93 += percentileValues[i] / 4.0;
+                percentile83 += percentileValues[i + 4] / 4.0;
             }
 
-            double weightedMean = curve.PowerMean(lambda_n);
+            double weightedMean = curve != null ? curve.PowerMean(lambda_n)
+                : Math.Pow(constantMean(D_all, effectiveWeights, rankCache!.TotalMeasure, x => Math.Pow(x, lambda_n)), 1 / lambda_n);
 
             double SR = (0.88 * percentile93) * 0.25 + (0.94 * percentile83) * 0.2 + weightedMean * 0.55;
             SR = Math.Pow(SR, p0) / Math.Pow(8, p0) * 8;
@@ -865,7 +1185,9 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Calculators
             SR *= 0.975;
 
             double mean8 = Math.Pow(weightedMean, 8);
-            double weighted_variance = Math.Pow(curve.Mean(d => Math.Pow(Math.Pow(d, 8) - mean8, 2)), 1.0 / 8.0);
+            double variance = curve != null ? curve.Mean(d => Math.Pow(Math.Pow(d, 8) - mean8, 2))
+                : constantMean(D_all, effectiveWeights, rankCache!.TotalMeasure, d => Math.Pow(Math.Pow(d, 8) - mean8, 2));
+            double weighted_variance = Math.Pow(variance, 1.0 / 8.0);
 
             double spikiness = Math.Sqrt(weighted_variance) / weightedMean;
             double switches = Switches(noteSeq, tailSeq, allCorners, Ks_arr, D_all);
@@ -877,6 +1199,22 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Calculators
             };
 
             return pr;
+        }
+
+        // Keep the exact original chronological accumulation order for the
+        // moments. Tree grouping is used only for percentiles.
+        private static double constantMean(double[] levels, double[] weights, double measure, Func<double, double> transform)
+        {
+            if (!(measure > 0))
+                return 0;
+
+            double sum = 0;
+            for (int i = 0; i < weights.Length; i++)
+            {
+                if (weights[i] > 0)
+                    sum += transform(Math.Max(0, levels[i])) * weights[i];
+            }
+            return sum / measure;
         }
 
         #region Helper Methods
@@ -903,32 +1241,32 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Calculators
         }
 
         // Query cumulative sum at q.
-        private static double queryCumsum(double q, double[] x, double[] F, double[] f)
+        private static double queryCumsum(double q, double[] x, double[] F, double[] f, ref int cursor)
         {
             if (q <= x[0])
                 return 0.0;
             if (q >= x[x.Length - 1])
                 return F[x.Length - 1];
-            int idx = Array.BinarySearch(x, q);
-            if (idx < 0)
-                idx = ~idx;
-            int i = idx - 1;
+            while (cursor < x.Length && x[cursor] < q)
+                cursor++;
+            int i = cursor - 1;
             return F[i] + f[i] * (q - x[i]);
         }
 
         // Smooth values f (defined on x) over a symmetric window.
         // If mode is "avg", returns the average; otherwise multiplies the integral by scale.
-        private static double[] smoothOnCorners(double[] x, double[] f, double window, double scale, string mode)
+        internal static double[] SmoothOnCorners(double[] x, double[] f, double window, double scale, string mode)
         {
             int n = f.Length;
             double[] F = cumulativeSum(x, f);
             double[] g = new double[n];
+            int lowCursor = 1, highCursor = 1;
             for (int i = 0; i < n; i++)
             {
                 double s = x[i];
                 double a = Math.Max(s - window, x[0]);
                 double b = Math.Min(s + window, x[x.Length - 1]);
-                double val = queryCumsum(b, x, F, f) - queryCumsum(a, x, F, f);
+                double val = queryCumsum(b, x, F, f, ref highCursor) - queryCumsum(a, x, F, f, ref lowCursor);
                 if (mode == "avg")
                     g[i] = (b - a) > 0 ? val / (b - a) : 0.0;
                 else
@@ -938,10 +1276,11 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Calculators
         }
 
         // Linear interpolation from old_x, old_vals to new_x.
-        private static double[] interpValues(double[] new_x, double[] old_x, double[] old_vals)
+        internal static double[] InterpValues(double[] new_x, double[] old_x, double[] old_vals)
         {
             int n = new_x.Length;
             double[] new_vals = new double[n];
+            int cursor = 1;
             for (int i = 0; i < n; i++)
             {
                 double x_val = new_x[i];
@@ -951,10 +1290,9 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Calculators
                     new_vals[i] = old_vals[old_x.Length - 1];
                 else
                 {
-                    int idx = Array.BinarySearch(old_x, x_val);
-                    if (idx < 0)
-                        idx = ~idx;
-                    int j = idx - 1;
+                    while (cursor < old_x.Length && old_x[cursor] < x_val)
+                        cursor++;
+                    int j = cursor - 1;
                     double t = (x_val - old_x[j]) / (old_x[j + 1] - old_x[j]);
                     new_vals[i] = old_vals[j] + t * (old_vals[j + 1] - old_vals[j]);
                 }
@@ -963,7 +1301,7 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Calculators
         }
 
         // Step–function interpolation (zero–order hold).
-        private static double[] stepInterp(double[] new_x, double[] old_x, double[] old_vals)
+        internal static double[] StepInterp(double[] new_x, double[] old_x, double[] old_vals)
         {
             int n = new_x.Length;
             double[] new_vals = new double[n];
@@ -972,8 +1310,7 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Calculators
                 double x_val = new_x[i];
                 int idx = Array.BinarySearch(old_x, x_val);
                 if (idx < 0)
-                    idx = ~idx;
-                idx = idx - 1;
+                    idx = ~idx - 1;
                 if (idx < 0)
                     idx = 0;
                 if (idx >= old_vals.Length)
@@ -981,6 +1318,46 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Calculators
                 new_vals[i] = old_vals[idx];
             }
             return new_vals;
+        }
+
+        internal static double[] StepInterpSorted(double[] newX, double[] oldX, double[] oldValues)
+        {
+            double[] values = new double[newX.Length];
+            int cursor = 0;
+            for (int i = 0; i < newX.Length; i++)
+            {
+                while (cursor + 1 < oldX.Length && oldX[cursor + 1] <= newX[i])
+                    cursor++;
+                values[i] = oldValues[cursor];
+            }
+
+            return values;
+        }
+
+        internal static double[] CountWindowSorted(double[] corners, List<int> times)
+        {
+            double[] counts = new double[corners.Length];
+            int lowCursor = 0, highCursor = 0;
+            for (int i = 0; i < corners.Length; i++)
+            {
+                int low = (int)(corners[i] - 500);
+                int high = (int)(corners[i] + 500);
+                // Time grids are nondecreasing; retain old behavior if an integer
+                // boundary wraps outside the ordinary normalized chart domain.
+                if (i > 0 && (low < (int)(corners[i - 1] - 500) || high < (int)(corners[i - 1] + 500)))
+                {
+                    lowCursor = lowerBound(times, low);
+                    highCursor = lowerBound(times, high);
+                }
+
+                while (lowCursor < times.Count && times[lowCursor] < low)
+                    lowCursor++;
+                while (highCursor < times.Count && times[highCursor] < high)
+                    highCursor++;
+                counts[i] = highCursor - lowCursor;
+            }
+
+            return counts;
         }
 
         // Merges two sorted lists of Note (sorted by Head) into one sorted list.
@@ -1059,25 +1436,13 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Calculators
                 index++;
             }
 
-            static double distanceFunc(int x, int y, int logIter)
-            {
-                double acc = Math.Abs(x - y);
-
-                for (int i = 0; i < logIter; i++)
-                {
-                    acc = Math.Log(1 + acc);
-                }
-
-                return acc;
-            }
-
             // Compute the distance (dissimilarity) matrix for the unique values.
             double[,] distMatrix = new double[nUnique, nUnique];
             for (int i = 0; i < nUnique; i++)
             {
                 for (int j = 0; j < nUnique; j++)
                 {
-                    distMatrix[i, j] = distanceFunc(unique[i], unique[j], logIterations);
+                    distMatrix[i, j] = raoDistance(unique[i], unique[j], logIterations);
                 }
             }
 
@@ -1093,6 +1458,14 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Calculators
             }
 
             return Q;
+        }
+
+        private static double raoDistance(int x, int y, int logIterations)
+        {
+            double acc = Math.Abs(x - y);
+            for (int i = 0; i < logIterations; i++)
+                acc = Math.Log(1 + acc);
+            return acc;
         }
 
         /// <param name="noteSeq">Notes from all columns.</param>

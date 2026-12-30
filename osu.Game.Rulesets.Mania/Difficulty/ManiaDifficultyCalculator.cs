@@ -26,7 +26,7 @@ namespace osu.Game.Rulesets.Mania.Difficulty
     {
         private readonly bool isForCurrentRuleset;
 
-        public override int Version => 20261220;
+        public override int Version => 20261228;
 
         public ManiaDifficultyCalculator(IRulesetInfo ruleset, IWorkingBeatmap beatmap)
             : base(ruleset, beatmap)
@@ -48,7 +48,7 @@ namespace osu.Game.Rulesets.Mania.Difficulty
                 AccScalar = sunny.AccScalarValue(),
                 TotalNotes = beatmap.HitObjects.Count,
                 FlooredStarRating = sunny.FlooredStarRatingValue(),
-                ReferenceWindowRatio = referenceWindowRatio(beatmap.Difficulty.OverallDifficulty),
+                ReferenceWindowRatio = ReferenceWindowRatioFor(beatmap),
                 MashCurve = sunny.MashCurveValue(),
                 Mods = mods,
                 MaxCombo = beatmap.HitObjects.Sum(maxComboForObject),
@@ -126,7 +126,7 @@ namespace osu.Game.Rulesets.Mania.Difficulty
         protected override Skill[] CreateSkills(IBeatmap beatmap, Mod[] mods) => new Skill[]
         {
             new SunnySkill(mods, ((ManiaBeatmap)beatmap).TotalColumns, beatmap.HitObjects.Count, greatHitWindow(beatmap, mods), mods.Any(m => m is ModClassic),
-                referenceWindowRatio(beatmap.Difficulty.OverallDifficulty))
+                ReferenceWindowRatioFor(beatmap))
         };
 
         /// <summary>
@@ -138,12 +138,36 @@ namespace osu.Game.Rulesets.Mania.Difficulty
         /// The great window at <see cref="MASH_REFERENCE_OVERALL_DIFFICULTY"/> over the one at this overall difficulty, both without mods, at most 1.
         /// Mods scale both windows alike, so the ratio holds for the window the player has.
         /// </summary>
-        private static double referenceWindowRatio(double overallDifficulty)
+        internal static double ReferenceWindowRatioFor(IBeatmap beatmap)
         {
+            // Classic converts use a discrete Great window, not the ordinary OD curve.
+            // Read the applied note settings so the reference uses the same judging configuration.
+            foreach (var hitObject in beatmap.HitObjects)
+            {
+                var windows = hitObject is HoldNote hold ? hold.Head.HitWindows : hitObject.HitWindows;
+                if (windows is not ManiaHitWindows applied)
+                    continue;
+
+                if (applied.ClassicModActive && applied.IsConvert && !applied.ScoreV2Active)
+                {
+                    var classicReference = new ManiaHitWindows
+                    {
+                        ClassicModActive = true,
+                        IsConvert = true,
+                        SpeedMultiplier = applied.SpeedMultiplier,
+                        DifficultyMultiplier = applied.DifficultyMultiplier,
+                    };
+                    classicReference.SetDifficulty(MASH_REFERENCE_OVERALL_DIFFICULTY);
+                    return Math.Min(1, classicReference.WindowFor(HitResult.Great) / applied.WindowFor(HitResult.Great));
+                }
+
+                break;
+            }
+
             var atReference = new ManiaHitWindows();
             atReference.SetDifficulty(MASH_REFERENCE_OVERALL_DIFFICULTY);
             var atBeatmap = new ManiaHitWindows();
-            atBeatmap.SetDifficulty(overallDifficulty);
+            atBeatmap.SetDifficulty(beatmap.Difficulty.OverallDifficulty);
             return Math.Min(1, atReference.WindowFor(HitResult.Great) / atBeatmap.WindowFor(HitResult.Great));
         }
 

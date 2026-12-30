@@ -19,17 +19,21 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Skills
     public class SunnySkill : Skill
     {
         private readonly List<TimedNote> noteSeq;
-        private readonly List<List<TimedNote>> noteSeqByColumn;
-        private readonly int totalColumns;
+        private readonly MACalculator.PrefixState prefix;
+        private double? firstHead;
         private readonly double greatHitWindow;
         private readonly double referenceWindowRatio;
         private readonly bool classic;
+        private readonly int objectCount;
 
         private double? starRating;
         private double spikiness;
         private double switches;
         private double flooredStarRating;
         private double[] mashCurve = new double[mash_curve_points];
+        private MashPrefix? mashPrefix;
+        private bool mashRequested;
+        private bool mashPrefixDisabled;
 
         /// <summary>
         /// How fast the mashing advantage of a note falls off as its gap to the nearest other note grows past the extra window.
@@ -42,16 +46,14 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Skills
         public SunnySkill(Mod[] mods, int totalColumns, int objectCount, double greatHitWindow, bool classic, double referenceWindowRatio = 1)
             : base(mods)
         {
-            this.totalColumns = totalColumns;
+            prefix = new MACalculator.PrefixState(totalColumns);
             this.greatHitWindow = greatHitWindow;
             this.referenceWindowRatio = Math.Clamp(referenceWindowRatio, 0, 1);
             this.classic = classic;
+            this.objectCount = objectCount;
 
             noteSeq = new List<TimedNote>(objectCount);
-            noteSeqByColumn = new List<List<TimedNote>>(totalColumns);
-
-            for (int k = 0; k < totalColumns; k++)
-                noteSeqByColumn.Add(new List<TimedNote>());
+            // The prefix owns the normalized notes, columns and sparse hold events.
         }
 
         /// <summary>
@@ -66,8 +68,36 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Skills
 
             var note = new TimedNote(obj.Column, head, tail);
 
+            if (mashRequested && !mashPrefixDisabled)
+            {
+                if (mashPrefix == null)
+                {
+                    mashPrefix = new MashPrefix(greatHitWindow, greatHitWindow * referenceWindowRatio);
+                    foreach (var previous in noteSeq)
+                    {
+                        if (!mashPrefix.TryAppend(previous.Head))
+                        {
+                            mashPrefixDisabled = true;
+                            break;
+                        }
+                    }
+                }
+
+                if (mashPrefixDisabled || !mashPrefix.TryAppend(note.Head))
+                {
+                    mashPrefix = null;
+                    mashPrefixDisabled = true;
+                }
+            }
+
             noteSeq.Add(note);
-            noteSeqByColumn[note.Column].Add(note);
+
+            // Objects arrive in play-time order. The common lead-in removes global offsets.
+            firstHead ??= head;
+            const int lead_in = 1000;
+            int normalizedHead = lead_in + (int)(head - firstHead.Value + 1e-9);
+            int normalizedTail = tail is double end ? Math.Max(normalizedHead, lead_in + (int)(end - firstHead.Value + 1e-9)) : -1;
+            prefix.Append(new Note(note.Column, normalizedHead, normalizedTail));
             starRating = null;
 
             // The rework rates the beatmap as a whole, not object by object.
@@ -85,10 +115,8 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Skills
             double x = 0.3 * Math.Sqrt(greatHitWindow / 500.0);
             x = Math.Min(x, 0.6 * (x - 0.09) + 0.09);
 
-            var (notes, byColumn) = copyFromOneSecond();
-
             bool releaseJudged = !Mods.Any(m => m is ManiaModNoRelease);
-            SRParams result = MACalculator.Calculate(notes, byColumn, totalColumns, x, classic, releaseJudged);
+            SRParams result = prefix.Calculate(x, classic, releaseJudged);
 
             spikiness = double.IsFinite(result.Spikiness) ? result.Spikiness : 1;
             switches = double.IsFinite(result.Switches) ? result.Switches : 1;
@@ -101,8 +129,7 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Skills
 
             if (referenceWindowRatio < 1)
             {
-                var (flooredNotes, flooredByColumn) = copyFromOneSecond();
-                SRParams floored = MACalculator.Calculate(flooredNotes, flooredByColumn, totalColumns, x, classic, releaseJudged, greatHitWindow / 1000);
+                SRParams floored = prefix.Calculate(x, classic, releaseJudged, greatHitWindow / 1000);
                 if (double.IsFinite(floored.SR))
                     flooredStarRating = Math.Clamp(floored.SR, 0, starRating.Value);
             }
@@ -130,6 +157,11 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Skills
             if (extra <= 0 || noteSeq.Count == 0)
                 return curve;
 
+            mashRequested = true;
+            // The final full-map attribute retains the original calculation exactly.
+            if (mashPrefix != null && noteSeq.Count != objectCount)
+                return mashPrefix.Curve();
+
             var times = noteSeq.GroupBy(n => n.Head).Select(g => (time: g.Key, count: g.Count())).OrderBy(t => t.time).ToArray();
             var advantages = new List<double>(noteSeq.Count);
 
@@ -139,14 +171,7 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Skills
                 if (i > 0) gap = Math.Min(gap, times[i].time - times[i - 1].time);
                 if (i + 1 < times.Length) gap = Math.Min(gap, times[i + 1].time - times[i].time);
 
-                double advantage = 0;
-
-                if (gap < 2 * greatHitWindow)
-                {
-                    double room = 1 - Math.Max(0, 2 * referenceWindow - gap) / (2 * greatHitWindow - gap);
-                    double reach = Math.Pow(Math.Min(1, extra / Math.Max(gap, 1)), mash_advantage_exponent);
-                    advantage = Math.Min(Math.Clamp(room, 0, 1), reach);
-                }
+                double advantage = mashAdvantage(gap, greatHitWindow, referenceWindow);
 
                 for (int c = 0; c < times[i].count; c++)
                     advantages.Add(advantage);
@@ -172,6 +197,120 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Skills
             return curve;
         }
 
+        private static double mashAdvantage(double gap, double window, double referenceWindow)
+        {
+            if (!(gap < 2 * window))
+                return 0;
+
+            double extra = window - referenceWindow;
+            double room = 1 - Math.Max(0, 2 * referenceWindow - gap) / (2 * window - gap);
+            double reach = Math.Pow(Math.Min(1, extra / Math.Max(gap, 1)), mash_advantage_exponent);
+            return Math.Min(Math.Clamp(room, 0, 1), reach);
+        }
+
+        // In chronological order only the previous final chord can acquire a new
+        // right neighbour. Every earlier chord already has both neighbours.
+        internal sealed class MashPrefix
+        {
+            private readonly SortedDictionary<double, int> histogram =
+                new SortedDictionary<double, int>(Comparer<double>.Create((a, b) => b.CompareTo(a)));
+            private readonly double window;
+            private readonly double referenceWindow;
+            private double lastHead;
+            private double lastLeftGap = double.MaxValue;
+            private double lastAdvantage;
+            private int lastCount;
+            private int total;
+
+            public MashPrefix(double window, double referenceWindow)
+            {
+                this.window = window;
+                this.referenceWindow = referenceWindow;
+            }
+
+            private void update(double value, int delta)
+            {
+                int count = histogram.GetValueOrDefault(value) + delta;
+                if (count == 0)
+                    histogram.Remove(value);
+                else
+                    histogram[value] = count;
+            }
+
+            public bool TryAppend(double head)
+            {
+                if (!double.IsFinite(head) || (lastCount > 0 && head < lastHead))
+                    return false;
+
+                if (lastCount == 0)
+                {
+                    lastHead = head;
+                    lastCount = 1;
+                    update(lastAdvantage, 1);
+                }
+                else if (lastHead == head)
+                {
+                    lastCount++;
+                    update(lastAdvantage, 1);
+                }
+                else
+                {
+                    double gap = head - lastHead;
+                    double previous = mashAdvantage(Math.Min(lastLeftGap, gap), window, referenceWindow);
+                    if (previous != lastAdvantage)
+                    {
+                        update(lastAdvantage, -lastCount);
+                        update(previous, lastCount);
+                    }
+
+                    lastHead = head;
+                    lastLeftGap = gap;
+                    lastAdvantage = mashAdvantage(gap, window, referenceWindow);
+                    lastCount = 1;
+                    update(lastAdvantage, 1);
+                }
+
+                total++;
+                return true;
+            }
+
+            public double[] Curve()
+            {
+                double[] curve = new double[mash_curve_points];
+                if (total == 0)
+                    return curve;
+
+                using var enumerator = histogram.GetEnumerator();
+                bool available = enumerator.MoveNext();
+                int remaining = available ? enumerator.Current.Value : 0;
+                double sum = 0;
+                int taken = 0;
+                for (int q = 0; q < curve.Length; q++)
+                {
+                    double exact = q / (double)(curve.Length - 1) * total;
+                    int whole = Math.Min(total, (int)Math.Floor(exact));
+                    // Repeated addition preserves the old sorted-list floating
+                    // summation order even for many identical advantages.
+                    while (taken < whole)
+                    {
+                        sum += enumerator.Current.Key;
+                        taken++;
+                        if (--remaining == 0)
+                        {
+                            available = enumerator.MoveNext();
+                            remaining = available ? enumerator.Current.Value : 0;
+                        }
+                    }
+
+                    double fraction = exact - whole;
+                    double partial = whole < total ? enumerator.Current.Key * fraction : 0;
+                    curve[q] = (sum + partial) / total;
+                }
+
+                return curve;
+            }
+        }
+
         /// <summary>
         /// The star rating with gaps in one column shorter than the great window raised to it. Equal to the star rating at or above the reference overall difficulty.
         /// </summary>
@@ -195,8 +334,8 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Skills
             if (noteSeq.Count < 2)
                 return 0;
 
-            var (notes, byColumn) = copyFromOneSecond();
-            double variety = MACalculator.Variety(notes, byColumn);
+            DifficultyValue();
+            double variety = prefix.Variety(noteSeq.Count == objectCount);
             return double.IsFinite(variety) ? variety : 0;
         }
 
@@ -204,53 +343,6 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Skills
         {
             DifficultyValue();
             return 0.5 * spikiness + 0.5 * switches;
-        }
-
-        /// <summary>
-        /// Copies of the notes for the calculator, which sorts and indexes what it is given, moved to start at one second.
-        /// </summary>
-        /// <remarks>
-        /// The calculator looks at times from zero only, and around each note at most a second either side. A beatmap starting
-        /// earlier than a second lost part of what comes before its first notes, and before zero the notes themselves, so its
-        /// rating moved with its offset. Starting every beatmap at one second leaves only time differences, which the rest of the
-        /// calculation depends on.
-        /// </remarks>
-        private (List<Note> notes, List<List<Note>> byColumn) copyFromOneSecond()
-        {
-            const int lead_in = 1000;
-            double first = double.PositiveInfinity;
-
-            foreach (var note in noteSeq)
-                first = Math.Min(first, note.Head);
-
-            // The calculator marks a note without a tail by -1, which every tail is above once moved.
-            Note copy(TimedNote note)
-            {
-                int head = lead_in + (int)(note.Head - first + 1e-9);
-                int tail = note.Tail is double end ? Math.Max(head, lead_in + (int)(end - first + 1e-9)) : -1;
-                return new Note(note.Column, head, tail);
-            }
-
-            var notes = new List<Note>(noteSeq.Count);
-            var byColumn = new List<List<Note>>(totalColumns);
-
-            foreach (var column in noteSeqByColumn)
-            {
-                var copies = new List<Note>(column.Count);
-
-                foreach (TimedNote note in column)
-                {
-                    var c = copy(note);
-                    copies.Add(c);
-                    notes.Add(c);
-                }
-
-                byColumn.Add(copies);
-            }
-
-            // Restore the order by time, then column, that the objects arrived in.
-            notes.Sort((a, b) => a.Head != b.Head ? a.Head.CompareTo(b.Head) : a.Column.CompareTo(b.Column));
-            return (notes, byColumn);
         }
 
         /// <summary>
