@@ -123,6 +123,29 @@ namespace osu.Game.Screens.Menu
         internal bool PureModeElementsHidden => buttonsContainer.Alpha <= 0.01f && logoTarget.Alpha <= 0.01f && bottomElementsFlow.Alpha <= 0.01f;
         internal bool PureModeElementsVisible => buttonsContainer.Alpha >= 0.99f && logoTarget.Alpha >= 0.99f && bottomElementsFlow.Alpha >= 0.99f;
 
+        private bool contentHidden;
+
+        /// <summary>
+        /// Whether the menu's own content should be hidden so that only the background remains visible.
+        /// Used by full-screen overlays such as the first-run setup guide to prevent menu elements showing through.
+        /// </summary>
+        public bool ContentHidden
+        {
+            get => contentHidden;
+            set
+            {
+                if (contentHidden == value)
+                    return;
+
+                contentHidden = value;
+
+                if (value)
+                    this.FadeOut(300, Easing.OutQuint);
+                else
+                    this.FadeIn(300, Easing.OutQuint);
+            }
+        }
+
         [Resolved(canBeNull: true)]
         private OsuGame osuGame { get; set; }
 

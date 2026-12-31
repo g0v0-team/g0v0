@@ -114,6 +114,11 @@ namespace osu.Game.Graphics.UserInterfaceV2
         /// </summary>
         public float MaxHeight { get; set; } = 200;
 
+        /// <summary>
+        /// Whether the menu should be displayed as a floating layer below the header rather than expanding the dropdown's layout.
+        /// </summary>
+        public bool FloatingMenu { get; init; }
+
         private FormDropdownHeader header = null!;
 
         private const float header_menu_spacing = 5;
@@ -125,6 +130,31 @@ namespace osu.Game.Graphics.UserInterfaceV2
 
             header.Caption = Caption;
             header.HintText = HintText;
+
+            if (FloatingMenu)
+            {
+                // Take the menu out of the dropdown's flow so that opening it doesn't affect the layout of surrounding elements.
+                if (Menu.Parent is Container<Drawable> parent)
+                    parent.Remove(Menu, false);
+
+                Menu.BypassAutoSizeAxes = Axes.Both;
+                Menu.Anchor = Anchor.TopLeft;
+                Menu.Origin = Anchor.TopLeft;
+                AddInternal(Menu);
+            }
+        }
+
+        protected override void UpdateAfterChildren()
+        {
+            base.UpdateAfterChildren();
+
+            if (FloatingMenu)
+            {
+                float menuY = header.DrawHeight + header_menu_spacing;
+
+                if (Menu.Y != menuY)
+                    Menu.Y = menuY;
+            }
         }
 
         protected override void LoadComplete()

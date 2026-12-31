@@ -3,12 +3,11 @@
 
 using osu.Framework.Allocation;
 using osu.Framework.Bindables;
-using osu.Framework.Graphics.Sprites;
 using osu.Game.Configuration;
 using osu.Game.Database;
 using osu.Game.Localisation;
 using osu.Game.Overlays.FirstRunSetup;
-using osu.Game.Overlays.Notifications;
+using osu.Game.Rulesets;
 using osu.Game.Screens;
 using osu.Game.Screens.Menu;
 
@@ -21,15 +20,25 @@ namespace osu.Game.Overlays
         private IPerformFromScreenRunner performer { get; set; } = null!;
 
         [Resolved]
-        private INotificationOverlay notificationOverlay { get; set; } = null!;
-
-        [Resolved]
         private OsuConfigManager config { get; set; } = null!;
+
+        [Resolved(canBeNull: true)]
+        private RulesetStore? rulesets { get; set; }
+
+        [Resolved(canBeNull: true)]
+        private OsuGame? game { get; set; }
+
+        [Cached]
+        public readonly FirstRunSetupState SetupState = new FirstRunSetupState();
 
         private readonly Bindable<bool> showFirstRunSetup = new Bindable<bool>();
 
+        private bool toolbarHidden;
+
+        private MainMenu? hiddenMenu;
+
         public FirstRunSetupOverlay()
-            : base(OverlayColourScheme.Purple)
+            : base(OverlayColourScheme.Blue)
         {
         }
 
@@ -37,11 +46,14 @@ namespace osu.Game.Overlays
         private void load(LegacyImportManager? legacyImportManager)
         {
             AddStep<ScreenWelcome>();
-            AddStep<ScreenUIScale>();
-            AddStep<ScreenBeatmaps>();
+            AddStep<ScreenPreferences>();
+            AddStep<ScreenAccount>();
             if (legacyImportManager?.SupportsImportFromStable == true || legacyImportManager?.SupportsImportFromLazer == true)
                 AddStep<ScreenImport>();
-            AddStep<ScreenBehaviour>();
+            AddStep<ScreenCustomise>();
+            AddStep<ScreenRulesets>();
+            AddStep<ScreenFeatures>();
+            AddStep<ScreenFinish>();
 
             Header.Title = FirstRunSetupOverlayStrings.FirstRunSetupTitle;
             Header.Description = FirstRunSetupOverlayStrings.FirstRunSetupDescription;
@@ -63,7 +75,20 @@ namespace osu.Game.Overlays
             {
                 // Hides the toolbar for us.
                 if (screen is MainMenu menu)
+                {
                     menu.ReturnToOsuLogo();
+                    hiddenMenu = menu;
+                    menu.ContentHidden = true;
+                }
+
+                if (CurrentStepIndex == null)
+                    SetupState.Reset(config, rulesets);
+
+                if (game?.Toolbar != null)
+                {
+                    game.Toolbar.ForceHidden = true;
+                    toolbarHidden = true;
+                }
 
                 base.Show();
             }, new[] { typeof(MainMenu) });
@@ -73,27 +98,27 @@ namespace osu.Game.Overlays
         {
             base.PopOut();
 
-            if (CurrentStepIndex != null)
+            if (hiddenMenu != null)
             {
-                notificationOverlay.Post(new SimpleNotification
-                {
-                    Text = FirstRunSetupOverlayStrings.ClickToResumeFirstRunSetupAtAnyPoint,
-                    Icon = FontAwesome.Solid.Redo,
-                    Activated = () =>
-                    {
-                        Show();
-                        return true;
-                    },
-                });
+                hiddenMenu.ContentHidden = false;
+                hiddenMenu = null;
+            }
+
+            if (toolbarHidden)
+            {
+                game?.Toolbar?.ForceHidden = false;
+                toolbarHidden = false;
             }
         }
 
-        protected override void ShowNextStep()
+        protected override void WizardDismissed(bool completed)
         {
-            base.ShowNextStep();
+            base.WizardDismissed(completed);
 
-            if (CurrentStepIndex == null)
-                showFirstRunSetup.Value = false;
+            showFirstRunSetup.Value = false;
+
+            if (completed)
+                SetupState.SubmitQuestionnaire();
         }
     }
 }

@@ -1,5 +1,5 @@
-// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
-// See the LICENCE-OSU file in the repository root for full licence text.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh> & GooGuTeam. Licensed under the MIT Licence.
+// See the LICENCE & LICENCE-OSU file in the repository root for full licence text.
 
 #nullable disable
 
@@ -10,19 +10,22 @@ using JetBrains.Annotations;
 using Moq;
 using NUnit.Framework;
 using osu.Framework.Allocation;
-using osu.Framework.Bindables;
 using osu.Framework.Extensions.ObjectExtensions;
 using osu.Framework.Graphics.Containers;
 using osu.Framework.Screens;
 using osu.Framework.Testing;
 using osu.Game.Configuration;
 using osu.Game.Database;
+using osu.Game.Graphics.UserInterfaceV2;
 using osu.Game.Localisation;
 using osu.Game.Overlays;
+using osu.Game.Overlays.Dialog;
 using osu.Game.Overlays.FirstRunSetup;
-using osu.Game.Overlays.Notifications;
+using osu.Game.Overlays.Settings.Templates;
+using osu.Game.Overlays.Settings.Templates.Stable;
 using osu.Game.Screens;
 using osu.Game.Screens.Footer;
+using osu.Game.Screens.Menu;
 using osu.Game.Tests.Beatmaps;
 using osuTK;
 using osuTK.Input;
@@ -36,10 +39,6 @@ namespace osu.Game.Tests.Visual.UserInterface
 
         private readonly Mock<TestPerformerFromScreenRunner> performer = new Mock<TestPerformerFromScreenRunner>();
 
-        private readonly Mock<TestNotificationOverlay> notificationOverlay = new Mock<TestNotificationOverlay>();
-
-        private Notification lastNotification;
-
         protected OsuConfigManager LocalConfig;
 
         [BackgroundDependencyLoader]
@@ -47,8 +46,10 @@ namespace osu.Game.Tests.Visual.UserInterface
         {
             Dependencies.Cache(LocalConfig = new OsuConfigManager(LocalStorage));
             Dependencies.CacheAs<IPerformFromScreenRunner>(performer.Object);
-            Dependencies.CacheAs<INotificationOverlay>(notificationOverlay.Object);
             Dependencies.CacheAs<BeatmapStore>(new TestBeatmapStore());
+            Dependencies.Cache(new AccountCreationOverlay());
+            // Provide a stable settings template to ensure the wizard always opts back into the lazer one.
+            Dependencies.CacheAs<ISettingsTemplate>(StableSettingsTemplate.DEFAULT);
         }
 
         [SetUpSteps]
@@ -59,13 +60,9 @@ namespace osu.Game.Tests.Visual.UserInterface
             AddStep("setup dependencies", () =>
             {
                 performer.Reset();
-                notificationOverlay.Reset();
 
                 performer.Setup(g => g.PerformFromScreen(It.IsAny<Action<IScreen>>(), It.IsAny<IEnumerable<Type>>()))
                          .Callback((Action<IScreen> action, IEnumerable<Type> _) => action(null));
-
-                notificationOverlay.Setup(n => n.Post(It.IsAny<Notification>()))
-                                   .Callback((Notification n) => lastNotification = n);
             });
 
             AddStep("reset first run", () => LocalConfig.SetValue(OsuSetting.ShowFirstRunSetup, true));
@@ -76,8 +73,11 @@ namespace osu.Game.Tests.Visual.UserInterface
         [Test]
         public void TestBasic()
         {
-            AddAssert("overlay visible", () => overlay.State.Value == Visibility.Visible);
+            AddUntilStep("overlay visible", () => overlay.State.Value == Visibility.Visible);
+            AddAssert("welcome screen shown", () => overlay.CurrentScreen is ScreenWelcome);
             AddAssert("footer visible", () => ScreenFooter.State.Value == Visibility.Visible);
+            AddAssert("logo present", () => overlay.ChildrenOfType<OsuLogo>().Any());
+            AddAssert("close button present", () => overlay.CloseButton != null);
         }
 
         [Test]
@@ -85,11 +85,7 @@ namespace osu.Game.Tests.Visual.UserInterface
         {
             AddStep("set first run", () => LocalConfig.SetValue(OsuSetting.ShowFirstRunSetup, true));
 
-            AddUntilStep("step through", () =>
-            {
-                if (overlay.CurrentScreen?.IsLoaded != false) overlay.NextButton.AsNonNull().TriggerClick();
-                return overlay.State.Value == Visibility.Hidden;
-            });
+            finishWizard();
 
             AddAssert("first run false", () => !LocalConfig.Get<bool>(OsuSetting.ShowFirstRunSetup));
 
@@ -101,109 +97,276 @@ namespace osu.Game.Tests.Visual.UserInterface
             AddAssert("overlay didn't show", () => overlay.State.Value == Visibility.Hidden);
         }
 
-        [TestCase(false)]
-        [TestCase(true)]
-        public void TestOverlayRunsToFinish(bool keyboard)
+        [Test]
+        public void TestSteppingThroughScreens()
         {
-            AddUntilStep("step through", () =>
-            {
-                if (overlay.CurrentScreen?.IsLoaded != false)
-                {
-                    if (keyboard)
-                        InputManager.Key(Key.Enter);
-                    else
-                        overlay.NextButton.AsNonNull().TriggerClick();
-                }
+            AddUntilStep("welcome loaded", () => overlay.CurrentScreen is ScreenWelcome welcome && welcome.IsLoaded);
 
-                return overlay.State.Value == Visibility.Hidden;
+            stepToNextScreen<ScreenPreferences>();
+            AddAssert("next disabled before answering", () => !overlay.NextButton.AsNonNull().Enabled.Value);
+            answerPreferences();
+
+            AddAssert("next enabled after answering", () => overlay.NextButton.AsNonNull().Enabled.Value);
+
+            stepToNextScreen<ScreenAccount>();
+            stepToNextScreen<ScreenCustomise>();
+            stepToNextScreen<ScreenRulesets>();
+            stepToNextScreen<ScreenFeatures>();
+            stepToNextScreen<ScreenFinish>();
+
+            AddAssert("next hidden on finish", () => overlay.NextButton.AsNonNull().Alpha == 0);
+
+            AddStep("click done", () =>
+            {
+                var doneButton = overlay.CurrentScreen.ChildrenOfType<RoundedButton>()
+                                        .Single(b => b.Text.ToString() == FirstRunSetupOverlayStrings.FinishButton.ToString());
+                doneButton.TriggerClick();
             });
 
-            AddUntilStep("wait for screens removed", () => !overlay.ChildrenOfType<Screen>().Any());
-
-            AddStep("no notifications", () => notificationOverlay.VerifyNoOtherCalls());
-
-            AddStep("display again on demand", () => overlay.Show());
-
-            AddUntilStep("back at start", () => overlay.CurrentScreen is ScreenWelcome);
-        }
-
-        [TestCase(false)]
-        [TestCase(true)]
-        public void TestBackButton(bool keyboard)
-        {
-            AddUntilStep("step to last", () =>
-            {
-                var nextButton = overlay.NextButton.AsNonNull();
-
-                if (overlay.CurrentScreen?.IsLoaded != false)
-                    nextButton.TriggerClick();
-
-                return nextButton.Text == CommonStrings.Finish;
-            });
-
-            AddUntilStep("step back to start", () =>
-            {
-                if (overlay.CurrentScreen?.IsLoaded != false && !(overlay.CurrentScreen is ScreenWelcome))
-                {
-                    if (keyboard)
-                        InputManager.Key(Key.Escape);
-                    else
-                        ScreenFooter.BackButton.TriggerClick();
-                }
-
-                return overlay.CurrentScreen is ScreenWelcome;
-            });
-
-            AddAssert("overlay not dismissed", () => overlay.State.Value == Visibility.Visible);
-
-            if (keyboard)
-            {
-                AddStep("exit via keyboard", () => InputManager.Key(Key.Escape));
-                AddAssert("overlay dismissed", () => overlay.State.Value == Visibility.Hidden);
-            }
-            else
-            {
-                AddStep("press back button", () => ScreenFooter.BackButton.TriggerClick());
-                AddAssert("overlay dismissed", () => overlay.State.Value == Visibility.Hidden);
-            }
+            AddUntilStep("overlay hidden", () => overlay.State.Value == Visibility.Hidden);
+            AddAssert("wizard completed", () => overlay.Completed);
+            AddAssert("first run false", () => !LocalConfig.Get<bool>(OsuSetting.ShowFirstRunSetup));
         }
 
         [Test]
-        public void TestClickAwayToExit()
+        public void TestQuestionnaireRevealsQuestionsInOrder()
         {
-            AddStep("click inside content", () =>
+            AddUntilStep("welcome loaded", () => overlay.CurrentScreen is ScreenWelcome welcome && welcome.IsLoaded);
+            stepToNextScreen<ScreenPreferences>();
+
+            AddAssert("q2 hidden", () => numberOfVisibleAccordions() == 1);
+            AddStep("answer q1", () => overlay.CurrentScreen.ChildrenOfType<FormRadioOption<RhythmGameExperience?>>().First().TriggerClick());
+            AddUntilStep("q2 visible", () => numberOfVisibleAccordions() == 2);
+            AddStep("answer q2", () => overlay.CurrentScreen.ChildrenOfType<FormRadioOption<ClientPreference?>>().First().TriggerClick());
+            AddUntilStep("q3 visible", () => numberOfVisibleAccordions() == 3);
+            AddStep("answer q3", () => overlay.CurrentScreen.ChildrenOfType<FormRadioOption<PlannedUsage?>>().First().TriggerClick());
+            AddAssert("all answers recorded", () => overlay.SetupState.HasAnswers);
+        }
+
+        [Test]
+        public void TestRecommendedStyleFollowsQuestionnaire()
+        {
+            AddUntilStep("welcome loaded", () => overlay.CurrentScreen is ScreenWelcome welcome && welcome.IsLoaded);
+            stepToNextScreen<ScreenPreferences>();
+
+            AddStep("answer q1", () => overlay.CurrentScreen.ChildrenOfType<FormRadioOption<RhythmGameExperience?>>().First().TriggerClick());
+            AddUntilStep("q2 visible", () => numberOfVisibleAccordions() == 2);
+            AddStep("prefer stable", () => overlay.CurrentScreen.ChildrenOfType<FormRadioOption<ClientPreference?>>()
+                                                  .Single(o => o.Title.ToString() == FirstRunSetupOverlayStrings.AnswerPreferStable.ToString())
+                                                  .TriggerClick());
+            AddUntilStep("q3 visible", () => numberOfVisibleAccordions() == 3);
+            AddStep("answer q3", () => overlay.CurrentScreen.ChildrenOfType<FormRadioOption<PlannedUsage?>>().First().TriggerClick());
+
+            stepToNextScreen<ScreenAccount>();
+            stepToNextScreen<ScreenCustomise>();
+
+            AddAssert("stable preset selected", () => overlay.SetupState.SelectedStyle.Value == InterfaceStylePreset.Stable);
+            AddAssert("legacy main menu enabled", () => LocalConfig.Get<bool>(OsuSetting.LegacyMainMenu));
+            AddAssert("results style legacy", () => LocalConfig.Get<ResultsScreenStyle>(OsuSetting.ResultsScreenStyle) == ResultsScreenStyle.Legacy);
+        }
+
+        [Test]
+        public void TestRestartPromptAppearsWhenRequired()
+        {
+            AddUntilStep("welcome loaded", () => overlay.CurrentScreen is ScreenWelcome welcome && welcome.IsLoaded);
+
+            AddStep("change theme music", () => LocalConfig.SetValue(OsuSetting.UseCustomThemeMusic, !LocalConfig.Get<bool>(OsuSetting.UseCustomThemeMusic)));
+
+            stepToNextScreen<ScreenPreferences>();
+            answerPreferences();
+            stepToNextScreen<ScreenAccount>();
+            stepToNextScreen<ScreenCustomise>();
+            stepToNextScreen<ScreenRulesets>();
+            stepToNextScreen<ScreenFeatures>();
+            stepToNextScreen<ScreenFinish>();
+
+            AddAssert("restart buttons visible", () => overlay.CurrentScreen.ChildrenOfType<RoundedButton>()
+                                                              .Count(b => b.Alpha > 0 && b.Text.ToString() == FirstRunSetupOverlayStrings.RestartNow.ToString())
+                                                       == 1);
+            AddAssert("done button hidden", () => overlay.CurrentScreen.ChildrenOfType<RoundedButton>()
+                                                         .Single(b => b.Text.ToString() == FirstRunSetupOverlayStrings.FinishButton.ToString()).Alpha
+                                                  == 0);
+
+            AddStep("click restart later", () =>
             {
-                InputManager.MoveMouseTo(overlay.ScreenSpaceDrawQuad.Centre);
-                InputManager.Click(MouseButton.Left);
+                overlay.CurrentScreen.ChildrenOfType<RoundedButton>()
+                       .Single(b => b.Text.ToString() == FirstRunSetupOverlayStrings.RestartLater.ToString())
+                       .TriggerClick();
             });
 
-            AddAssert("overlay not dismissed", () => overlay.State.Value == Visibility.Visible);
+            AddUntilStep("overlay hidden", () => overlay.State.Value == Visibility.Hidden);
+        }
+
+        [Test]
+        public void TestBackButtonAndExitConfirmation()
+        {
+            AddUntilStep("welcome loaded", () => overlay.CurrentScreen is ScreenWelcome welcome && welcome.IsLoaded);
+
+            stepToNextScreen<ScreenPreferences>();
+
+            AddStep("step back via keyboard", () => InputManager.Key(Key.Escape));
+            AddUntilStep("back at welcome", () => overlay.CurrentScreen is ScreenWelcome welcome && welcome.IsLoaded);
+            AddAssert("overlay still visible", () => overlay.State.Value == Visibility.Visible);
+
+            AddStep("press escape at first screen", () => InputManager.Key(Key.Escape));
+            AddUntilStep("exit dialog shown", () => visibleDialog() != null);
+
+            AddStep("cancel exit", () => visibleDialog().AsNonNull().Buttons.Single(b => b is PopupDialogCancelButton).TriggerClick());
+            AddUntilStep("dialog dismissed", () => visibleDialog() == null);
+            AddAssert("overlay still visible", () => overlay.State.Value == Visibility.Visible);
+
+            AddStep("press escape at first screen", () => InputManager.Key(Key.Escape));
+            AddUntilStep("exit dialog shown", () => visibleDialog() != null);
+            AddStep("confirm exit", () => visibleDialog().AsNonNull().Buttons.Single(b => b is PopupDialogOkButton).TriggerClick());
+
+            AddUntilStep("overlay hidden", () => overlay.State.Value == Visibility.Hidden);
+            AddAssert("first run false", () => !LocalConfig.Get<bool>(OsuSetting.ShowFirstRunSetup));
+        }
+
+        [Test]
+        public void TestReopenAfterCompletion()
+        {
+            finishWizard();
+
+            AddStep("allow first run", () => LocalConfig.SetValue(OsuSetting.ShowFirstRunSetup, true));
+            AddStep("show overlay", () => overlay.Show());
+            AddUntilStep("welcome shown again", () => overlay.State.Value == Visibility.Visible && overlay.CurrentScreen is ScreenWelcome welcome && welcome.IsLoaded);
+
+            stepToNextScreen<ScreenPreferences>();
+            answerPreferences();
+            AddAssert("answers recorded again", () => overlay.SetupState.HasAnswers);
+        }
+
+        [Test]
+        public void TestCloseButtonConfirmsExit()
+        {
+            AddUntilStep("welcome loaded", () => overlay.CurrentScreen is ScreenWelcome welcome && welcome.IsLoaded);
+
+            AddStep("click close button", () => overlay.CloseButton.AsNonNull().TriggerClick());
+            AddUntilStep("exit dialog shown", () => visibleDialog() != null);
+
+            AddStep("cancel", () => visibleDialog().AsNonNull().Buttons.Single(b => b is PopupDialogCancelButton).TriggerClick());
+            AddUntilStep("dialog dismissed", () => visibleDialog() == null);
+            AddAssert("overlay still visible", () => overlay.State.Value == Visibility.Visible);
+
+            AddStep("click close button", () => overlay.CloseButton.AsNonNull().TriggerClick());
+            AddUntilStep("exit dialog shown", () => visibleDialog() != null);
+            AddStep("confirm", () => visibleDialog().AsNonNull().Buttons.Single(b => b is PopupDialogOkButton).TriggerClick());
+
+            AddUntilStep("overlay hidden", () => overlay.State.Value == Visibility.Hidden);
+        }
+
+        [Test]
+        public void TestClickAwayDoesNotDismiss()
+        {
+            AddUntilStep("welcome loaded", () => overlay.CurrentScreen is ScreenWelcome welcome && welcome.IsLoaded);
 
             AddStep("click outside content", () =>
             {
-                InputManager.MoveMouseTo(new Vector2(overlay.ScreenSpaceDrawQuad.TopLeft.X, overlay.ScreenSpaceDrawQuad.Centre.Y));
+                InputManager.MoveMouseTo(new Vector2(overlay.ScreenSpaceDrawQuad.TopLeft.X + 5, overlay.ScreenSpaceDrawQuad.Centre.Y));
                 InputManager.Click(MouseButton.Left);
             });
 
-            AddAssert("overlay dismissed", () => overlay.State.Value == Visibility.Hidden);
+            AddWaitStep("wait some", 5);
+            AddAssert("overlay not dismissed", () => overlay.State.Value == Visibility.Visible);
         }
 
         [Test]
-        public void TestResumeViaNotification()
+        public void TestViewAllLanguagesOpensLanguageScreen()
         {
-            AddStep("step to next", () => overlay.NextButton.AsNonNull().TriggerClick());
+            AddUntilStep("welcome loaded", () => overlay.CurrentScreen is ScreenWelcome welcome && welcome.IsLoaded);
+            AddAssert("well-supported languages shown", () => overlay.CurrentScreen.ChildrenOfType<LanguageButton>().Count() == 3);
 
-            AddAssert("is at known screen", () => overlay.CurrentScreen is ScreenUIScale);
+            AddStep("view all languages", () => viewAllLanguagesButton().TriggerClick());
+            AddUntilStep("language screen loaded", () => overlay.CurrentScreen is ScreenLanguageSelection selection && selection.IsLoaded);
+            AddAssert("all languages listed", () => overlay.CurrentScreen.ChildrenOfType<LanguageButton>().Count() == Enum.GetValues<Language>().Length);
 
-            AddStep("hide", () => overlay.Hide());
-            AddAssert("overlay hidden", () => overlay.State.Value == Visibility.Hidden);
+            AddStep("step back via escape", () => InputManager.Key(Key.Escape));
+            AddUntilStep("back at welcome", () => overlay.CurrentScreen is ScreenWelcome welcome && welcome.IsLoaded);
+            AddAssert("overlay still visible", () => overlay.State.Value == Visibility.Visible);
+            AddAssert("exit dialog not shown", () => visibleDialog() == null);
+        }
 
-            AddStep("notification arrived", () => notificationOverlay.Verify(n => n.Post(It.IsAny<Notification>()), Times.Once));
+        [Test]
+        public void TestLanguageSelectionContinuesToNextStep()
+        {
+            AddUntilStep("welcome loaded", () => overlay.CurrentScreen is ScreenWelcome welcome && welcome.IsLoaded);
 
-            AddStep("run notification action", () => lastNotification.Activated?.Invoke());
+            AddStep("view all languages", () => viewAllLanguagesButton().TriggerClick());
+            AddUntilStep("language screen loaded", () => overlay.CurrentScreen is ScreenLanguageSelection selection && selection.IsLoaded);
 
-            AddAssert("overlay shown", () => overlay.State.Value == Visibility.Visible);
-            AddAssert("is resumed", () => overlay.CurrentScreen is ScreenUIScale);
+            AddStep("select traditional chinese", () => overlay.CurrentScreen.ChildrenOfType<LanguageButton>()
+                                                               .Single(b => b.Language == Language.zh_hant)
+                                                               .TriggerClick());
+            AddWaitStep("wait for selection state", 3);
+            AddAssert("language selected", () => overlay.CurrentScreen.ChildrenOfType<LanguageButton>()
+                                                        .Single(b => b.Language == Language.zh_hant)
+                                                        .Selected);
+
+            stepToNextScreen<ScreenPreferences>();
+
+            AddStep("step back via escape", () => InputManager.Key(Key.Escape));
+            AddUntilStep("back at welcome", () => overlay.CurrentScreen is ScreenWelcome welcome && welcome.IsLoaded);
+            AddAssert("language selection is remembered", () => overlay.CurrentScreen.ChildrenOfType<LanguageButton>()
+                                                                       .Single(b => b.Language == Language.zh_hant)
+                                                                       .Selected);
+        }
+
+        private RoundedButton viewAllLanguagesButton() =>
+            overlay.CurrentScreen.ChildrenOfType<RoundedButton>().Single();
+
+        [Test]
+        public void TestWizardAlwaysUsesLazerSettingsTemplate()
+        {
+            AddUntilStep("welcome loaded", () => overlay.CurrentScreen is ScreenWelcome welcome && welcome.IsLoaded);
+
+            stepToNextScreen<ScreenPreferences>();
+            answerPreferences();
+            stepToNextScreen<ScreenAccount>();
+            stepToNextScreen<ScreenCustomise>();
+            stepToNextScreen<ScreenRulesets>();
+
+            AddAssert("no stable settings items shown", () => !overlay.CurrentScreen.ChildrenOfType<StableSettingsItem>().Any());
+        }
+
+        private PopupDialog visibleDialog() =>
+            DialogOverlay.ChildrenOfType<PopupDialog>().SingleOrDefault(d => d.State.Value == Visibility.Visible);
+
+        private int numberOfVisibleAccordions() =>
+            overlay.CurrentScreen?.ChildrenOfType<FormAccordion>().Count(a => a.Alpha > 0) ?? 0;
+
+        private void stepToNextScreen<T>()
+            where T : WizardScreen
+        {
+            AddUntilStep("next enabled", () => overlay.CurrentScreen?.IsLoaded == true && overlay.NextButton?.Enabled.Value == true);
+            AddStep("click next", () => overlay.NextButton!.TriggerClick());
+            AddUntilStep($"reached {typeof(T).Name}", () => overlay.CurrentScreen is T s && s.IsLoaded);
+        }
+
+        private void answerPreferences()
+        {
+            AddStep("answer q1", () => overlay.CurrentScreen.ChildrenOfType<FormRadioOption<RhythmGameExperience?>>().First().TriggerClick());
+            AddUntilStep("q2 visible", () => numberOfVisibleAccordions() == 2);
+            AddStep("answer q2", () => overlay.CurrentScreen.ChildrenOfType<FormRadioOption<ClientPreference?>>().First().TriggerClick());
+            AddUntilStep("q3 visible", () => numberOfVisibleAccordions() == 3);
+            AddStep("answer q3", () => overlay.CurrentScreen.ChildrenOfType<FormRadioOption<PlannedUsage?>>().First().TriggerClick());
+            AddWaitStep("wait for bindings", 2);
+        }
+
+        private void finishWizard()
+        {
+            AddUntilStep("welcome loaded", () => overlay.CurrentScreen is ScreenWelcome welcome && welcome.IsLoaded);
+            stepToNextScreen<ScreenPreferences>();
+            answerPreferences();
+            stepToNextScreen<ScreenAccount>();
+            stepToNextScreen<ScreenCustomise>();
+            stepToNextScreen<ScreenRulesets>();
+            stepToNextScreen<ScreenFeatures>();
+            stepToNextScreen<ScreenFinish>();
+
+            AddStep("click done", () => overlay.CurrentScreen.ChildrenOfType<RoundedButton>()
+                                               .Single(b => b.Text.ToString() == FirstRunSetupOverlayStrings.FinishButton.ToString()).TriggerClick());
+            AddUntilStep("overlay hidden", () => overlay.State.Value == Visibility.Hidden);
         }
 
         private void createScreen()
@@ -248,24 +411,6 @@ namespace osu.Game.Tests.Visual.UserInterface
                 base.Dispose(isDisposing);
                 overlayRegistration?.Dispose();
             }
-        }
-
-        // interface mocks break hot reload, mocking this stub implementation instead works around it.
-        // see: https://github.com/moq/moq4/issues/1252
-        [UsedImplicitly]
-        public class TestNotificationOverlay : INotificationOverlay
-        {
-            public virtual void Post(Notification notification)
-            {
-            }
-
-            public virtual void Hide()
-            {
-            }
-
-            public virtual IBindable<int> UnreadCount { get; } = new Bindable<int>();
-
-            public IEnumerable<Notification> AllNotifications => Enumerable.Empty<Notification>();
         }
 
         // interface mocks break hot reload, mocking this stub implementation instead works around it.

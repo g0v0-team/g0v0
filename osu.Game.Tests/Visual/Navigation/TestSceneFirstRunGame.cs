@@ -9,6 +9,7 @@ using osu.Framework.Platform;
 using osu.Game.Configuration;
 using osu.Game.Online.API;
 using osu.Game.Overlays.Notifications;
+using osu.Game.Screens.Menu;
 
 namespace osu.Game.Tests.Visual.Navigation
 {
@@ -20,6 +21,15 @@ namespace osu.Game.Tests.Visual.Navigation
             base.SetUpSteps();
 
             AddUntilStep("Wait for first-run setup", () => Game.FirstRunOverlay.State.Value == Visibility.Visible);
+        }
+
+        [Test]
+        public void TestMainMenuContentHiddenDuringSetup()
+        {
+            AddUntilStep("main menu content hidden", () => Game.ScreenStack.CurrentScreen is MainMenu menu && menu.ContentHidden && menu.Alpha <= 0.01f);
+
+            AddStep("hide first-run setup", () => Game.FirstRunOverlay.Hide());
+            AddUntilStep("main menu content visible again", () => Game.ScreenStack.CurrentScreen is MainMenu menu && !menu.ContentHidden && menu.Alpha >= 0.99f);
         }
 
         [Test]

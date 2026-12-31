@@ -105,6 +105,11 @@ namespace osu.Game.Overlays.Mods
         public virtual VisibilityContainer? CreateFooterContent() => null;
 
         /// <summary>
+        /// Creates optional content to be displayed at the left of the back button in the game-wide footer.
+        /// </summary>
+        public virtual Drawable? CreateFooterLeadingContent() => null;
+
+        /// <summary>
         /// Invoked when the back button in the footer is pressed.
         /// </summary>
         /// <returns>Whether the back button should not close the overlay.</returns>

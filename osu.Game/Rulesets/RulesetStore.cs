@@ -55,6 +55,11 @@ namespace osu.Game.Rulesets
         public BindableBool BlockUnseenRulesets => Config.BlockUnseenRulesets;
 
         /// <summary>
+        /// Whether there are staged ruleset updates which will only be installed on the next launch.
+        /// </summary>
+        public bool HasPendingUpdates => RulesetStorage?.Exists(pending_updates_filename) == true;
+
+        /// <summary>
         /// Loaded rulesets of all states.
         /// </summary>
         /// <remarks>Note: This doesn't include broken rulesets.</remarks>

@@ -30,6 +30,11 @@ namespace osu.Game.Overlays.Settings
 
         public bool UseSmallerSidebarButton { get; init; }
 
+        /// <summary>
+        /// Whether the section header and frame decoration should be displayed.
+        /// </summary>
+        public bool ShowHeader { get; init; } = true;
+
         public virtual IEnumerable<LocalisableString> FilterTerms => new[] { Header };
 
         public const int ITEM_SPACING = 14;
@@ -83,7 +88,9 @@ namespace osu.Game.Overlays.Settings
         [BackgroundDependencyLoader]
         private void load()
         {
-            AddInternal((Drawable)(frame = Template.CreateSectionFrame(Header, FlowContent)));
+            AddInternal(ShowHeader
+                ? (Drawable)(frame = Template.CreateSectionFrame(Header, FlowContent))
+                : (Drawable)(frame = new HeaderlessSectionFrame(FlowContent)));
 
             selectedSection = settingsPanel?.CurrentSection.GetBoundCopy() ?? new Bindable<SettingsSection>(this);
             selectedSection.BindValueChanged(_ => updateContentFade(), true);
@@ -120,5 +127,22 @@ namespace osu.Game.Overlays.Settings
             isCurrentSection || !frame.RequiresSelectionForInput;
 
         private void updateContentFade() => frame.UpdateState(isCurrentSection, IsHovered);
+
+        private partial class HeaderlessSectionFrame : CompositeDrawable, ISettingsSectionFrame
+        {
+            public bool RequiresSelectionForInput => false;
+
+            public HeaderlessSectionFrame(Drawable content)
+            {
+                RelativeSizeAxes = Axes.X;
+                AutoSizeAxes = Axes.Y;
+
+                InternalChild = content;
+            }
+
+            public void UpdateState(bool isCurrent, bool isHovered)
+            {
+            }
+        }
     }
 }

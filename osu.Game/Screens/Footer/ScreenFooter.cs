@@ -64,7 +64,6 @@ namespace osu.Game.Screens.Footer
 
         protected override bool OnMouseDown(MouseDownEvent e) => (DefaultChromeVisible || HasActiveOverlay) && base.OnMouseDown(e);
 
-
         protected override bool OnScroll(ScrollEvent e) => (DefaultChromeVisible || HasActiveOverlay) && base.OnScroll(e);
 
         protected override bool OnDragStart(DragStartEvent e) => (DefaultChromeVisible || HasActiveOverlay) && base.OnDragStart(e);
@@ -87,9 +86,12 @@ namespace osu.Game.Screens.Footer
         }
 
         public void TriggerFooterButton(int index) => leftButtonsFlow.ElementAtOrDefault(index)?.TriggerClick();
+
         private FillFlowContainer<ScreenFooterButton> leftButtonsFlow = null!;
         private FillFlowContainer<ShearedButton> rightButtonsFlow = null!;
         private Container overlayContentContainer = null!;
+        private Container overlayLeadingContainer = null!;
+        private Drawable? activeOverlayLeadingContent;
 
         // Note: because these are fill flows, they will relayout the buttons moved to them
         // if handled in a wrong way (for example, by inserting them into the container
@@ -186,6 +188,14 @@ namespace osu.Game.Screens.Footer
                     Spacing = spacing,
                     AutoSizeAxes = Axes.Both,
                     Padding = new MarginPadding { Right = OsuGame.SCREEN_EDGE_MARGIN },
+                },
+                overlayLeadingContainer = new Container
+                {
+                    Name = @"Overlay-provided leading content",
+                    Anchor = Anchor.BottomLeft,
+                    Origin = Anchor.BottomLeft,
+                    AutoSizeAxes = Axes.Both,
+                    Margin = new MarginPadding { Bottom = OsuGame.SCREEN_EDGE_MARGIN, Left = OsuGame.SCREEN_EDGE_MARGIN },
                 },
                 BackButton = new ScreenBackButton
                 {
@@ -416,6 +426,22 @@ namespace osu.Game.Screens.Footer
 
             updateColourScheme(overlay.ColourProvider.Hue);
 
+            var leading = overlay.CreateFooterLeadingContent();
+
+            if (leading != null)
+            {
+                activeOverlayLeadingContent = leading;
+                overlayLeadingContainer.Child = leading;
+
+                float leadingOffset = leading.Width > 0 ? leading.Width + spacing.X : 0;
+                BackButton.X = leadingOffset;
+                buttonsGrid.Padding = new MarginPadding
+                {
+                    Left = OsuGame.SCREEN_EDGE_MARGIN + ScreenBackButton.BUTTON_WIDTH + padding + leadingOffset,
+                    Right = OsuGame.SCREEN_EDGE_MARGIN,
+                };
+            }
+
             overlayContent = overlay.CreateFooterContent();
             activeOverlayContent = overlayContent;
             var content = overlayContent;
@@ -472,6 +498,18 @@ namespace osu.Game.Screens.Footer
                 foreach (var button in leftButtonsFlow)
                     button.BypassAutoSizeAxes = Axes.None;
             }, timeUntilRun);
+
+            if (activeOverlayLeadingContent != null)
+            {
+                overlayLeadingContainer.Clear();
+                BackButton.X = 0;
+                buttonsGrid.Padding = new MarginPadding
+                {
+                    Left = OsuGame.SCREEN_EDGE_MARGIN + ScreenBackButton.BUTTON_WIDTH + padding,
+                    Right = OsuGame.SCREEN_EDGE_MARGIN,
+                };
+                activeOverlayLeadingContent = null;
+            }
 
             activeOverlayContent = null;
             ActiveOverlay = null;
