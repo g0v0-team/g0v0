@@ -100,7 +100,7 @@ namespace osu.Game.Rulesets.Mania.Difficulty
         }
 
         /// <summary>
-        /// Every judgement below perfect is taken to fall on the most mashable notes, greats first, then goods, oks and mehs,
+        /// Every judgement below perfect is taken to fall on the most mashable judgements, greats first, then goods, oks and mehs,
         /// and loses its value times the mashing advantage of those notes. The loss eases off towards 80%, which it never crosses.
         /// </summary>
         private double applyMashCurve(double accuracy, double[] curve)

@@ -248,6 +248,33 @@ namespace osu.Game.Rulesets.Mania.Tests
             Assert.That(performance(perfectOnly, attributes), Is.LessThanOrEqualTo(performance(perfectOnly, withoutMashing(attributes))));
         }
 
+        [Test]
+        public void TestMashCurveCountsHoldJudgements()
+        {
+            var holdsAndTaps = new List<ManiaHitObject>();
+            var taps = new List<ManiaHitObject>();
+
+            for (int i = 0; i < 9; i++)
+            {
+                double time = 1000 + i * 40;
+                int weight = i < 7 ? 2 : 1;
+
+                if (i < 7)
+                    holdsAndTaps.Add(new HoldNote { StartTime = time, Column = i % 4, Duration = 500 });
+                else
+                    holdsAndTaps.Add(new Note { StartTime = time, Column = i % 4 });
+
+                for (int j = 0; j < weight; j++)
+                    taps.Add(new Note { StartTime = time, Column = (i + j) % 4 });
+            }
+
+            var withHolds = calculate(holdsAndTaps, 0);
+            var withoutHolds = calculate(taps, 0);
+
+            Assert.That(withHolds.ReferenceWindowRatio, Is.LessThan(1));
+            Assert.That(withHolds.MashCurve, Is.EqualTo(withoutHolds.MashCurve).Within(1e-12));
+        }
+
         private static double ratioAt(double od)
         {
             var atReference = new Scoring.ManiaHitWindows();

@@ -1,4 +1,4 @@
-// Copyright (c) GooGuTeam. Licensed under the MIT Licence.
+﻿// Copyright (c) GooGuTeam. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
@@ -41,15 +41,16 @@ namespace osu.Game.Rulesets.Mania.Tests
         {
             var random = new Random(174927);
             var prefix = new SunnySkill.MashPrefix(window, reference);
-            var heads = new List<double>();
+            var heads = new List<(double head, int weight)>();
             double head = 1000;
             for (int i = 0; i < 450; i++)
             {
                 head += i % 5 == 0 || i % 7 == 0 ? 0 : random.NextDouble() * 200;
-                heads.Add(head);
-                Assert.That(prefix.TryAppend(head), Is.True);
-                var groups = heads.GroupBy(x => x).Select(g => (time: g.Key, count: g.Count())).OrderBy(g => g.time).ToArray();
-                var advantages = new List<double>(heads.Count);
+                int weight = i % 3 == 0 ? 2 : 1;
+                heads.Add((head, weight));
+                Assert.That(prefix.TryAppend(head, weight), Is.True);
+                var groups = heads.GroupBy(x => x.head).Select(g => (time: g.Key, count: g.Sum(x => x.weight))).OrderBy(g => g.time).ToArray();
+                var advantages = new List<double>(heads.Sum(x => x.weight));
                 for (int g = 0; g < groups.Length; g++)
                 {
                     double gap = double.MaxValue;
@@ -81,7 +82,8 @@ namespace osu.Game.Rulesets.Mania.Tests
                 Assert.That(prefix.Curve(), Is.EqualTo(expected), $"prefix {i}");
             }
 
-            Assert.That(prefix.TryAppend(head - 1), Is.False);
+            Assert.That(prefix.TryAppend(head - 1, 1), Is.False);
+            Assert.That(prefix.TryAppend(head + 1, 0), Is.False);
         }
 
         [Test]
@@ -345,6 +347,27 @@ namespace osu.Game.Rulesets.Mania.Tests
                     Assert.That(incremental.Spikiness, Is.EqualTo(direct.Spikiness).Within(1e-9));
                     Assert.That(incremental.Switches, Is.EqualTo(direct.Switches).Within(1e-9));
                 }
+            }
+        }
+
+        [Test]
+        public void TestIdenticalStackedHoldsAreOrderStable()
+        {
+            var notes = new List<SunnyNote>();
+            for (int i = 0; i < 30; i++)
+                notes.Add(new SunnyNote(i % 4, 1000 + i * 90, i % 3 == 0 ? 1000 + i * 90 + 250 : -1));
+
+            int head = 1000 + 4 * 90;
+            notes.Add(new SunnyNote(0, head, head + 300));
+            notes.Add(new SunnyNote(0, head, head + 300));
+
+            var columns = Enumerable.Range(0, 4).Select(k => notes.Where(n => n.Column == k).ToList()).ToList();
+            SRParams expected = MACalculator.Calculate(notes, columns, 4, 0.08, false);
+
+            for (int i = 0; i < 8; i++)
+            {
+                SRParams actual = MACalculator.Calculate(notes, columns, 4, 0.08, false);
+                Assert.That(actual.SR, Is.EqualTo(expected.SR).Within(1e-12));
             }
         }
 

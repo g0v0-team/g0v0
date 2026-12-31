@@ -1,4 +1,4 @@
-// Copyright (c) ppy Pty Ltd <contact@ppy.sh> & GooGuTeam. Licensed under the MIT Licence.
+﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh> & GooGuTeam. Licensed under the MIT Licence.
 // See the LICENCE & LICENCE-OSU file in the repository root for full licence text.
 
 // Ported from the Sunny rework by sunnyxxy (vernonlim/osu, branch author-port, c2f5ac34625264846a4379e313b96fc4debd06ac).
@@ -462,12 +462,25 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Calculators
             const double w2 = 0.27;
             const double p0 = 1.0;
 
+            // The column index is the stable tie-breaker for stacked notes sharing (head, column).
+            // Assign it before sorting so equal (head, column) notes cannot swap between calls.
+            for (int k = 0; k < keyCount; k++)
+            {
+                List<Note> columnNotes = noteSeqByColumn[k];
+                for (int i = 0; i < columnNotes.Count; i++)
+                    columnNotes[i].ColumnIndex = i;
+            }
+
             // Normalized head times can collide after rounding. Skip sorting only
-            // when (head, column) is strictly increasing; preserve the old tie order otherwise.
+            // when (head, column, column index) is strictly increasing; preserve the old tie order otherwise.
             static int compareNotes(Note a, Note b)
             {
                 int cmp = a.Head.CompareTo(b.Head);
-                return cmp == 0 ? a.Column.CompareTo(b.Column) : cmp;
+                if (cmp != 0)
+                    return cmp;
+
+                cmp = a.Column.CompareTo(b.Column);
+                return cmp != 0 ? cmp : a.ColumnIndex.CompareTo(b.ColumnIndex);
             }
 
             bool sorted = true;
@@ -482,16 +495,6 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Calculators
 
             if (!sorted)
                 noteSeq.Sort(compareNotes);
-
-            // Assign each note's column index from noteSeqByColumn directly, since
-            // release-step lookups index into noteSeqByColumn and unstable sorting of
-            // noteSeq can reorder stacked notes sharing (Head, Column).
-            for (int k = 0; k < keyCount; k++)
-            {
-                List<Note> columnNotes = noteSeqByColumn[k];
-                for (int i = 0; i < columnNotes.Count; i++)
-                    columnNotes[i].ColumnIndex = i;
-            }
 
             List<Note> LNSeq = noteSeq.Where(n => n.Tail >= 0).ToList();
             List<Note> tailSeq = LNSeq.OrderBy(n => n.Tail).ToList();

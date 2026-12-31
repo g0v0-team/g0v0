@@ -42,7 +42,7 @@ namespace osu.Game.Rulesets.Mania.Difficulty
         public double ReferenceWindowRatio { get; set; } = 1;
 
         /// <summary>
-        /// The summed mashing advantage of the most mashable notes over the note count, at each whole percent of the notes, from 0% to 100%.
+        /// The summed mashing advantage of the most mashable judgements over the judgement count, at each whole percent of the judgements, from 0% to 100%.
         /// All zero at overall difficulty 8 and above.
         /// </summary>
         [JsonProperty("mash_curve")]

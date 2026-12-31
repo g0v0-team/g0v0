@@ -66,7 +66,9 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Skills
             double head = obj.StartTime;
             double? tail = obj.EndTime == obj.StartTime ? null : Math.Max(head, obj.EndTime);
 
-            var note = new TimedNote(obj.Column, head, tail);
+            // Hold notes have a head and a release judgement, both sharing the note's advantage.
+            int judgementCount = obj.BaseObject is Objects.HoldNote ? 2 : 1;
+            var note = new TimedNote(obj.Column, head, tail, judgementCount);
 
             if (mashRequested && !mashPrefixDisabled)
             {
@@ -75,7 +77,7 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Skills
                     mashPrefix = new MashPrefix(greatHitWindow, greatHitWindow * referenceWindowRatio);
                     foreach (var previous in noteSeq)
                     {
-                        if (!mashPrefix.TryAppend(previous.Head))
+                        if (!mashPrefix.TryAppend(previous.Head, previous.JudgementCount))
                         {
                             mashPrefixDisabled = true;
                             break;
@@ -83,7 +85,7 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Skills
                     }
                 }
 
-                if (mashPrefixDisabled || !mashPrefix.TryAppend(note.Head))
+                if (mashPrefixDisabled || !mashPrefix.TryAppend(note.Head, note.JudgementCount))
                 {
                     mashPrefix = null;
                     mashPrefixDisabled = true;
@@ -140,7 +142,7 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Skills
         }
 
         /// <summary>
-        /// The mashing advantage of every note, highest first, as a cumulative curve: point q is the summed advantage of the q% most mashable notes over the note count.
+        /// The mashing advantage of every judgement, highest first, as a cumulative curve: point q is the summed advantage of the q% most mashable judgements over the judgement count.
         /// </summary>
         /// <remarks>
         /// A note can be mashed together with the nearest note at another time, gap g away, when a press inside both great windows exists.
@@ -162,8 +164,8 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Skills
             if (mashPrefix != null && noteSeq.Count != objectCount)
                 return mashPrefix.Curve();
 
-            var times = noteSeq.GroupBy(n => n.Head).Select(g => (time: g.Key, count: g.Count())).OrderBy(t => t.time).ToArray();
-            var advantages = new List<double>(noteSeq.Count);
+            var times = noteSeq.GroupBy(n => n.Head).Select(g => (time: g.Key, count: g.Sum(n => n.JudgementCount))).OrderBy(t => t.time).ToArray();
+            var advantages = new List<double>(times.Sum(t => t.count));
 
             for (int i = 0; i < times.Length; i++)
             {
@@ -219,7 +221,7 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Skills
             private double lastHead;
             private double lastLeftGap = double.MaxValue;
             private double lastAdvantage;
-            private int lastCount;
+            private int lastWeight;
             private int total;
 
             public MashPrefix(double window, double referenceWindow)
@@ -237,21 +239,21 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Skills
                     histogram[value] = count;
             }
 
-            public bool TryAppend(double head)
+            public bool TryAppend(double head, int weight = 1)
             {
-                if (!double.IsFinite(head) || (lastCount > 0 && head < lastHead))
+                if (weight <= 0 || !double.IsFinite(head) || (lastWeight > 0 && head < lastHead))
                     return false;
 
-                if (lastCount == 0)
+                if (lastWeight == 0)
                 {
                     lastHead = head;
-                    lastCount = 1;
-                    update(lastAdvantage, 1);
+                    lastWeight = weight;
+                    update(lastAdvantage, weight);
                 }
                 else if (lastHead == head)
                 {
-                    lastCount++;
-                    update(lastAdvantage, 1);
+                    lastWeight += weight;
+                    update(lastAdvantage, weight);
                 }
                 else
                 {
@@ -259,18 +261,18 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Skills
                     double previous = mashAdvantage(Math.Min(lastLeftGap, gap), window, referenceWindow);
                     if (previous != lastAdvantage)
                     {
-                        update(lastAdvantage, -lastCount);
-                        update(previous, lastCount);
+                        update(lastAdvantage, -lastWeight);
+                        update(previous, lastWeight);
                     }
 
                     lastHead = head;
                     lastLeftGap = gap;
                     lastAdvantage = mashAdvantage(gap, window, referenceWindow);
-                    lastCount = 1;
-                    update(lastAdvantage, 1);
+                    lastWeight = weight;
+                    update(lastAdvantage, weight);
                 }
 
-                total++;
+                total += weight;
                 return true;
             }
 
@@ -348,6 +350,6 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Skills
         /// <summary>
         /// A note as played: column, head and, for a hold note, tail, in milliseconds.
         /// </summary>
-        private readonly record struct TimedNote(int Column, double Head, double? Tail);
+        private readonly record struct TimedNote(int Column, double Head, double? Tail, int JudgementCount);
     }
 }
