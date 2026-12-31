@@ -1,5 +1,5 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
-// See the LICENCE-OSU file in the repository root for full licence text.
+﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh> & GooGuTeam. Licensed under the MIT Licence.
+// See the LICENCE & LICENCE-OSU file in the repository root for full licence text.
 
 using System;
 using osu.Game.Rulesets.Difficulty.Preprocessing;
@@ -27,15 +27,16 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators.Aim
 
             var osuLastLastObj = (OsuDifficultyHitObject)current.Previous(1);
 
-            double currDistance = withSliderTravelDistance ? osuCurrObj.LazyJumpDistance : osuCurrObj.JumpDistance;
-            double prevDistance = withSliderTravelDistance ? osuLastObj.LazyJumpDistance : osuLastObj.JumpDistance;
+            double currDistance = withSliderTravelDistance ? osuCurrObj.AimJumpDistance : osuCurrObj.JumpDistance;
+            double prevDistance = withSliderTravelDistance ? osuLastObj.AimJumpDistance : osuLastObj.JumpDistance;
 
             double currVelocity = currDistance / osuCurrObj.AdjustedDeltaTime;
 
             if (osuLastObj.BaseObject is Slider && withSliderTravelDistance)
             {
-                // If the last object is a slider, then we extend the travel velocity through the slider into the current object.
-                double sliderDistance = osuLastObj.LazyTravelDistance + osuCurrObj.LazyJumpDistance;
+                // If the last object is a slider, extend the effective travel velocity through the slider into the current object.
+                double sliderTravelVelocity = osuLastObj.EffectiveSliderVelocity(osuLastObj.AimLazyTravelDistance, osuCurrObj.AdjustedDeltaTime);
+                double sliderDistance = Math.Min(osuLastObj.AimLazyTravelDistance, sliderTravelVelocity * osuCurrObj.AdjustedDeltaTime) + osuCurrObj.AimJumpDistance;
                 currVelocity = Math.Max(currVelocity, sliderDistance / osuCurrObj.AdjustedDeltaTime);
             }
 
@@ -51,9 +52,9 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators.Aim
             flowDifficulty *= 1 + Math.Min(0.25,
                 DiffUtils.Pow((Math.Max(osuCurrObj.AdjustedDeltaTime, osuLastObj.AdjustedDeltaTime) - Math.Min(osuCurrObj.AdjustedDeltaTime, osuLastObj.AdjustedDeltaTime)) / 50, 4));
 
-            if (osuCurrObj.Angle != null && osuLastObj.Angle != null)
+            if (osuCurrObj.HasAnglePoints && osuLastObj.HasAnglePoints)
             {
-                double angleDifference = Math.Abs(osuCurrObj.Angle.Value - osuLastObj.Angle.Value);
+                double angleDifference = OsuDifficultyHitObject.AngleDifference(osuCurrObj, osuLastObj);
                 double angleDifferenceAdjusted = Math.Sin(angleDifference / 2) * 180.0;
                 double angularVelocity = angleDifferenceAdjusted / (osuCurrObj.AdjustedDeltaTime * 0.1);
 
@@ -78,16 +79,14 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators.Aim
                 // Acute angles are also hard to flow
                 flowDifficulty += currVelocity *
                                   SnapAimEvaluator.CalcAngleAcuteness(osuCurrObj.Angle.Value) *
+                                  osuCurrObj.AngleCertainty *
                                   overlappedNotesWeight;
             }
 
-            if (Math.Max(prevVelocity, currVelocity) != 0)
+            // Compare head velocities after removing slider travel. Both can be zero.
+            currVelocity = currDistance / osuCurrObj.AdjustedDeltaTime;
+            if (Math.Max(prevVelocity, currVelocity) > 0)
             {
-                if (withSliderTravelDistance)
-                {
-                    currVelocity = currDistance / osuCurrObj.AdjustedDeltaTime;
-                }
-
                 // Scale with ratio of difference compared to 0.5 * max dist.
                 double distRatio = DiffUtils.Smoothstep(Math.Abs(prevVelocity - currVelocity) / Math.Max(prevVelocity, currVelocity), 0, 1);
 
@@ -98,13 +97,15 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators.Aim
                 flowDifficulty += overlapVelocityBuff *
                                   distRatio *
                                   overlappedNotesWeight *
+                                  (1 - Math.Max(osuCurrObj.StationaryTapPairFactor, osuLastObj.StationaryTapPairFactor)) *
                                   velocity_change_multiplier;
             }
 
             if (osuCurrObj.BaseObject is Slider && withSliderTravelDistance)
             {
                 // Include slider velocity to make velocity more consistent with snap
-                flowDifficulty += osuCurrObj.TravelDistance / osuCurrObj.TravelTime;
+                double availableTime = Math.Max(osuCurrObj.TravelTime, (osuCurrObj.Next() as OsuDifficultyHitObject)?.AdjustedDeltaTime ?? osuCurrObj.TravelTime);
+                flowDifficulty += osuCurrObj.EffectiveSliderVelocity(osuCurrObj.AimTravelDistance, availableTime);
             }
 
             // Final velocity is being raised to a power because flow difficulty scales harder with both high distance and time, and we want to account for that

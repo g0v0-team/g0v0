@@ -1,5 +1,5 @@
-// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
-// See the LICENCE-OSU file in the repository root for full licence text.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh> & GooGuTeam. Licensed under the MIT Licence.
+// See the LICENCE & LICENCE-OSU file in the repository root for full licence text.
 
 using System;
 using osu.Game.Rulesets.Difficulty.Preprocessing;
@@ -14,61 +14,67 @@ namespace osu.Game.Rulesets.Taiko.Difficulty.Evaluators
         /// Evaluates the minimum mechanical stamina required to play the current object. This is calculated using the
         /// maximum possible interval between two hits using the same key, by alternating available fingers for each colour.
         /// </summary>
-        public static double EvaluateDifficultyOf(DifficultyHitObject current)
+        public static double EvaluateDifficultyOf(DifficultyHitObject current) => EvaluateDifficultyOf(current, false);
+
+        public static double EvaluateDifficultyOf(DifficultyHitObject current, bool isConvert)
         {
             if (current.BaseObject is not Hit)
             {
                 return 0.0;
             }
 
-            // Find the previous hit object hit by the current finger, which is n notes prior, n being the number of
-            // available fingers.
-            TaikoDifficultyHitObject taikoCurrent = (TaikoDifficultyHitObject)current;
-            TaikoDifficultyHitObject? taikoPrevious = current.Previous(1) as TaikoDifficultyHitObject;
-            TaikoDifficultyHitObject? previousMono = taikoCurrent.PreviousMono(availableFingersFor(taikoCurrent) - 1);
+            const double base_strain = 0.5;
+            var hit = (TaikoDifficultyHitObject)current;
+            var previous = hit.Previous(1);
 
-            double objectStrain = 0.5; // Add a base strain to all objects
-            if (taikoPrevious == null) return objectStrain;
+            if (previous == null)
+                return base_strain;
 
-            if (previousMono != null)
-                objectStrain += speedBonus(taikoCurrent.StartTime - previousMono.StartTime) + 0.5 * speedBonus(taikoCurrent.StartTime - taikoPrevious.StartTime);
+            // Near a colour change only two fingers are available. Farther away, hands can
+            // alternate on the same colour. Blend the two costs over 100 ms of play time.
+            double sinceChange = hit.StartTime - (hit.ColourData.PreviousColourChange?.StartTime ?? double.NegativeInfinity);
+            double untilChange = (hit.ColourData.NextColourChange?.StartTime ?? double.PositiveInfinity) - hit.StartTime;
+            double distance = Math.Min(sinceChange, untilChange);
 
-            return objectStrain;
+            if (distance <= 250)
+                return base_strain + bonus(2);
+
+            if (distance >= 350)
+                return base_strain + bonus(8);
+
+            double t = (distance - 250) / 100;
+            double weight = t * t * (3 - 2 * t);
+            return base_strain + (1 - weight) * bonus(2) + weight * bonus(8);
+
+            double bonus(int fingers)
+            {
+                var previousMono = hit.PreviousMono(fingers - 1);
+                if (previousMono == null)
+                    return 0;
+
+                return speedBonus(hit.StartTime - previousMono.StartTime, isConvert) + 0.5 * speedBonus(hit.StartTime - previous.StartTime, isConvert);
+            }
         }
 
         /// <summary>
         /// Applies a speed bonus dependent on the time since the last hit performed using this finger.
         /// </summary>
         /// <param name="interval">The interval between the current and previous note hit using the same finger.</param>
-        private static double speedBonus(double interval)
+        /// <param name="isConvert">Whether the beatmap is converted from another ruleset.</param>
+        private static double speedBonus(double interval, bool isConvert)
         {
             // Interval is capped at a very small value to prevent infinite values.
             interval = Math.Max(interval, 1);
 
+            // Converted beatmaps can turn fast osu! sliders into sub-25 ms bursts that are not
+            // physically playable as real taiko streams. Soften smoothly so rate increases remain monotonic.
+            if (isConvert)
+            {
+                const double convert_min_interval = 30.0;
+                interval = Math.Sqrt(interval * interval + convert_min_interval * convert_min_interval);
+            }
+
             return 20 / interval;
-        }
-
-        /// <summary>
-        /// Determines the number of fingers available to hit the current <see cref="TaikoDifficultyHitObject"/>.
-        /// Any mono notes that is more than 300ms apart from a colour change will be considered to have more than 2
-        /// fingers available, since players can hit the same key with multiple fingers.
-        /// </summary>
-        private static int availableFingersFor(TaikoDifficultyHitObject hitObject)
-        {
-            DifficultyHitObject? previousColourChange = hitObject.ColourData.PreviousColourChange;
-            DifficultyHitObject? nextColourChange = hitObject.ColourData.NextColourChange;
-
-            if (previousColourChange != null && hitObject.StartTime - previousColourChange.StartTime < 300)
-            {
-                return 2;
-            }
-
-            if (nextColourChange != null && nextColourChange.StartTime - hitObject.StartTime < 300)
-            {
-                return 2;
-            }
-
-            return 8;
         }
     }
 }

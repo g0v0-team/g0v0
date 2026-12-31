@@ -54,8 +54,12 @@ namespace osu.Game.Screens.Play.HUD
 
                 scoreInfo = new ScoreInfo(gameplayState.Score.ScoreInfo.BeatmapInfo, gameplayState.Score.ScoreInfo.Ruleset) { Mods = clonedMods };
 
-                var gameplayWorkingBeatmap = new GameplayWorkingBeatmap(gameplayState.Beatmap);
-                difficultyCache.GetTimedDifficultyAttributesAsync(gameplayWorkingBeatmap, gameplayState.Ruleset, clonedMods, loadCancellationSource.Token)
+                // Re-run the conversion with the calculator's playable mods so difficulty and pp use
+                // the same bounded values as post-play calculation (extended difficulty limits).
+                IWorkingBeatmap difficultyWorkingBeatmap = canReconvertSource(gameplayState)
+                    ? gameplayState.SourceWorkingBeatmap!
+                    : new GameplayWorkingBeatmap(gameplayState.Beatmap);
+                difficultyCache.GetTimedDifficultyAttributesAsync(difficultyWorkingBeatmap, gameplayState.Ruleset, clonedMods, loadCancellationSource.Token)
                                .ContinueWith(task => Schedule(() =>
                                {
                                    timedAttributes = task.GetResultSafely();
@@ -66,6 +70,25 @@ namespace osu.Game.Screens.Play.HUD
                                        onJudgementChanged(lastJudgement);
                                }), TaskContinuationOptions.OnlyOnRanToCompletion);
             }
+        }
+
+        private static bool canReconvertSource(GameplayState state)
+        {
+            if (state.SourceWorkingBeatmap is not { } source || source is DummyWorkingBeatmap || !source.BeatmapLoaded)
+                return false;
+
+            // Converting native ruleset objects reuses the same instances. Difficulty calculation runs
+            // off the update thread, so re-applying defaults to objects the live gameplay beatmap still
+            // owns would clear and rebuild their nested objects underneath loaded drawables.
+            var gameplayObjects = new HashSet<HitObject>(state.Beatmap.HitObjects);
+
+            foreach (var hitObject in source.Beatmap.HitObjects)
+            {
+                if (gameplayObjects.Contains(hitObject))
+                    return false;
+            }
+
+            return true;
         }
 
         protected override void LoadComplete()
@@ -129,9 +152,11 @@ namespace osu.Game.Screens.Play.HUD
         }
 
         // TODO: This class shouldn't exist, but requires breaking changes to allow DifficultyCalculator to receive an IBeatmap.
-        private class GameplayWorkingBeatmap : WorkingBeatmap
+        private class GameplayWorkingBeatmap : WorkingBeatmap, IAlreadyPlayableWorkingBeatmap
         {
             private readonly IBeatmap gameplayBeatmap;
+
+            public bool ModsAlreadyApplied => true;
 
             public GameplayWorkingBeatmap(IBeatmap gameplayBeatmap)
                 : base(gameplayBeatmap.BeatmapInfo, null)

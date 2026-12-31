@@ -22,7 +22,7 @@ namespace osu.Game.Rulesets.Difficulty.Skills
         /// Determines how quickly strain decays for the given skill.
         /// For example a value of 0.15 indicates that strain decays to 15% of its original value in one second.
         /// </summary>
-        protected abstract double StrainDecayBase { get; }
+        protected abstract override double StrainDecayBase { get; }
 
         /// <summary>
         /// The current strain level.

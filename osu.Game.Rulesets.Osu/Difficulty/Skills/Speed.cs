@@ -21,6 +21,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
     {
         private readonly List<double> sliderStrains = new List<double>();
 
+        private readonly RhythmEstimator rhythm = new RhythmEstimator();
         private double currentStrain;
 
         protected override double HarmonicScale => 20;
@@ -45,7 +46,15 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
             currentStrain *= decay;
             currentStrain += calculateAdjustedDifficulty(current) * (1 - decay) * skill_multiplier;
 
-            double currentRhythm = RhythmEvaluator.EvaluateDifficultyOf(current);
+            if (current.BaseObject is Spinner)
+            {
+                rhythm.Reset();
+                return 0;
+            }
+
+            // Match the strain-weighted rhythm bonus of the previous model on beatmap 801165.
+            const double rhythm_bonus = 0.43263674462426227;
+            double currentRhythm = 1 + rhythm_bonus * rhythm.Process(current);
 
             double totalStrain = currentStrain * currentRhythm;
 

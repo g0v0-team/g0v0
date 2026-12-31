@@ -1,5 +1,5 @@
-// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
-// See the LICENCE-OSU file in the repository root for full licence text.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh> & GooGuTeam. Licensed under the MIT Licence.
+// See the LICENCE & LICENCE-OSU file in the repository root for full licence text.
 
 #nullable disable
 
@@ -104,7 +104,7 @@ namespace osu.Game.Rulesets.Difficulty
         /// <param name="mods">The mods that should be applied to the beatmap.</param>
         /// <param name="cancellationToken">The cancellation token.</param>
         /// <returns>The set of <see cref="TimedDifficultyAttributes"/>.</returns>
-        public List<TimedDifficultyAttributes> CalculateTimed([NotNull] IEnumerable<Mod> mods, CancellationToken cancellationToken = default)
+        public virtual List<TimedDifficultyAttributes> CalculateTimed([NotNull] IEnumerable<Mod> mods, CancellationToken cancellationToken = default)
         {
             using var timedCancellationSource = new CancellationTokenSource(TimeSpan.FromSeconds(10));
 
@@ -182,9 +182,20 @@ namespace osu.Game.Rulesets.Difficulty
         /// <param name="cancellationToken">The cancellation token.</param>
         private void preProcess([NotNull] IEnumerable<Mod> mods, CancellationToken cancellationToken)
         {
-            playableMods = mods.Select(m => m.DeepClone()).ToArray();
-            Beatmap = WorkingBeatmap.GetPlayableBeatmap(ruleset, playableMods, cancellationToken);
+            playableMods = mods.Select(CreatePlayableMod).ToArray();
+            Beatmap = CreatePlayableBeatmap(ruleset, playableMods, cancellationToken);
         }
+
+        /// <summary>
+        /// Creates the playable beatmap used for difficulty calculation.
+        /// </summary>
+        protected virtual IBeatmap CreatePlayableBeatmap(IRulesetInfo targetRuleset, Mod[] mods, CancellationToken cancellationToken)
+            => WorkingBeatmap.GetPlayableBeatmap(targetRuleset, mods, cancellationToken);
+
+        /// <summary>
+        /// Creates a private copy for difficulty calculation before hit object defaults and stacking are applied.
+        /// </summary>
+        protected virtual Mod CreatePlayableMod(Mod mod) => mod.DeepClone();
 
         /// <summary>
         /// Sorts a given set of <see cref="DifficultyHitObject"/>s.
@@ -295,8 +306,9 @@ namespace osu.Game.Rulesets.Difficulty
 
         /// <summary>
         /// Used to calculate timed difficulty attributes, where only a subset of hitobjects should be visible at any point in time.
+        /// Rulesets may also use it to calculate the difficulty of a subset of a beatmap's hitobjects.
         /// </summary>
-        private class ProgressiveCalculationBeatmap : IBeatmap
+        protected class ProgressiveCalculationBeatmap : IBeatmap
         {
             private readonly IBeatmap baseBeatmap;
 

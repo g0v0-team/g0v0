@@ -1,6 +1,7 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
-// See the LICENCE-OSU file in the repository root for full licence text.
+﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh> & GooGuTeam. Licensed under the MIT Licence.
+// See the LICENCE & LICENCE-OSU file in the repository root for full licence text.
 
+using System;
 using osu.Game.Rulesets.Difficulty.Preprocessing;
 using osu.Game.Rulesets.Difficulty.Skills;
 using osu.Game.Rulesets.Difficulty.Utils;
@@ -41,7 +42,7 @@ namespace osu.Game.Rulesets.Taiko.Difficulty.Skills
         protected override double StrainValueAt(DifficultyHitObject current)
         {
             currentStrain *= strainDecay(current.DeltaTime);
-            double staminaDifficulty = StaminaEvaluator.EvaluateDifficultyOf(current) * skill_multiplier;
+            double staminaDifficulty = StaminaEvaluator.EvaluateDifficultyOf(current, isConvert) * skill_multiplier;
 
             // Safely prevents previous strains from shifting as new notes are added.
             var currentObject = current as TaikoDifficultyHitObject;
@@ -53,6 +54,15 @@ namespace osu.Game.Rulesets.Taiko.Difficulty.Skills
             if (!SingleColourStamina)
                 staminaDifficulty *= monoLengthBonus;
 
+            // Converted beatmaps can emit ultra-dense bursts from osu! sliders. Dampen the
+            // per-note accumulation while keeping a sharper knee for normal convert speeds.
+            if (isConvert)
+            {
+                double dt = Math.Max(current.DeltaTime, 0);
+                double ratio = dt / (dt + 30.0);
+                staminaDifficulty *= 0.35 + 0.65 * ratio * ratio;
+            }
+
             currentStrain += staminaDifficulty;
 
             // For converted maps, difficulty often comes entirely from long mono streams with no colour variation.
@@ -60,9 +70,7 @@ namespace osu.Game.Rulesets.Taiko.Difficulty.Skills
             return SingleColourStamina ? DiffUtils.Logistic(-(index - 10) / 2.0, currentStrain) : currentStrain;
         }
 
-        protected override double CalculateInitialStrain(double time, DifficultyHitObject current) =>
-            SingleColourStamina
-                ? 0
-                : currentStrain * strainDecay(time - current.Previous(0).StartTime);
+        // Single-colour stamina has no carry across a window boundary.
+        protected override double StrainDecayBase => SingleColourStamina ? 0 : strain_decay_base;
     }
 }

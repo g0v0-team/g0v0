@@ -113,7 +113,7 @@ namespace osu.Game.Tests.Visual.Gameplay
                 StartTime = iteration * 10000,
             }, new OsuJudgement())
             {
-                Type = HitResult.Perfect,
+                Type = HitResult.Great,
             };
             scoreProcessor.ApplyResult(lastJudgementResult.Value);
 

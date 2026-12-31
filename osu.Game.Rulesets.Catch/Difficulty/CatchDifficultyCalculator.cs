@@ -1,5 +1,5 @@
-// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
-// See the LICENCE-OSU file in the repository root for full licence text.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh> & GooGuTeam. Licensed under the MIT Licence.
+// See the LICENCE & LICENCE-OSU file in the repository root for full licence text.
 
 using System;
 using System.Collections.Generic;
@@ -23,7 +23,7 @@ namespace osu.Game.Rulesets.Catch.Difficulty
     {
         private const double difficulty_multiplier = 4.59;
 
-        public override int Version => 20260706;
+        public override int Version => 20261220;
 
         public CatchDifficultyCalculator(IRulesetInfo ruleset, IWorkingBeatmap beatmap)
             : base(ruleset, beatmap)
@@ -45,6 +45,10 @@ namespace osu.Game.Rulesets.Catch.Difficulty
             return attributes;
         }
 
+        // Extended limits remain available in gameplay. Rate them at the normal limit, for difficulty and pp alike.
+        protected override Mod CreatePlayableMod(Mod mod) =>
+            mod is ModDifficultyAdjust adjust ? adjust.CreateWithinNormalLimits() : base.CreatePlayableMod(mod);
+
         protected override IEnumerable<DifficultyHitObject> CreateDifficultyHitObjects(IBeatmap beatmap, Mod[] mods)
         {
             CatchHitObject? lastObject = null;
@@ -52,6 +56,10 @@ namespace osu.Game.Rulesets.Catch.Difficulty
             List<DifficultyHitObject> objects = new List<DifficultyHitObject>(beatmap.HitObjects.Count);
 
             double clockRate = ModUtils.CalculateRateWithMods(mods);
+
+            // Wind Up and Wind Down change the rate over the beatmap. Time every object as it is played,
+            // and give each the rate at its start. The ramp is incompatible with every other rate mod.
+            var ramp = mods.OfType<ModTimeRamp>().FirstOrDefault();
 
             float halfCatcherWidth = Catcher.CalculateCatchWidth(beatmap.Difficulty) * 0.5f;
 
@@ -66,7 +74,11 @@ namespace osu.Game.Rulesets.Catch.Difficulty
                     continue;
 
                 if (lastObject != null)
-                    objects.Add(new CatchDifficultyHitObject(hitObject, lastObject, clockRate, halfCatcherWidth, objects, objects.Count));
+                {
+                    objects.Add(ramp == null
+                        ? new CatchDifficultyHitObject(hitObject, lastObject, clockRate, halfCatcherWidth, objects, objects.Count)
+                        : new CatchDifficultyHitObject(hitObject, lastObject, ramp.ApplyToRate(hitObject.StartTime), ramp.ToPlayTime, halfCatcherWidth, objects, objects.Count));
+                }
 
                 lastObject = hitObject;
             }

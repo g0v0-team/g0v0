@@ -1,6 +1,7 @@
 ﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE-OSU file in the repository root for full licence text.
 
+using System;
 using System.Collections.Generic;
 using osu.Game.Rulesets.Difficulty.Preprocessing;
 using osu.Game.Rulesets.Mania.Objects;
@@ -24,7 +25,17 @@ namespace osu.Game.Rulesets.Mania.Difficulty.Preprocessing
         public readonly double ColumnStrainTime;
 
         public ManiaDifficultyHitObject(HitObject hitObject, HitObject lastObject, double clockRate, List<DifficultyHitObject> objects, List<DifficultyHitObject>[] perColumnObjects, int index)
-            : base(hitObject, lastObject, clockRate, objects, index)
+            : this(hitObject, lastObject, clockRate, null, objects, perColumnObjects, index)
+        {
+        }
+
+        /// <summary>
+        /// Creates a <see cref="ManiaDifficultyHitObject"/> for a beatmap played at a varying rate, where <paramref name="toPlayTime"/>
+        /// gives the elapsed real time at which the beatmap reaches a time.
+        /// </summary>
+        public ManiaDifficultyHitObject(HitObject hitObject, HitObject lastObject, double clockRate, Func<double, double>? toPlayTime, List<DifficultyHitObject> objects,
+                                        List<DifficultyHitObject>[] perColumnObjects, int index)
+            : base(hitObject, lastObject, clockRate, toPlayTime, objects, index)
         {
             int totalColumns = perColumnObjects.Length;
             this.perColumnObjects = perColumnObjects;

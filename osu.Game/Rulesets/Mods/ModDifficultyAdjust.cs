@@ -59,6 +59,26 @@ namespace osu.Game.Rulesets.Mods
         [SettingSource(typeof(CommonModsStrings), nameof(CommonModsStrings.ExtendedLimitsLabel), nameof(CommonModsStrings.ExtendedLimitsDescription))]
         public BindableBool ExtendedLimits { get; } = new BindableBool();
 
+        /// <summary>
+        /// A copy with every setting beyond its normal range moved to the nearest normal value.
+        /// </summary>
+        /// <remarks>
+        /// Extended limits remain available in gameplay. Difficulty and performance rate such a score as if each
+        /// setting were at its normal limit.
+        /// </remarks>
+        public ModDifficultyAdjust CreateWithinNormalLimits()
+        {
+            var copy = (ModDifficultyAdjust)DeepClone();
+
+            foreach (var (_, property) in copy.GetOrderedSettingsSourceProperties())
+            {
+                if (property.GetValue(copy) is DifficultyBindable bindable && bindable.Value is float value)
+                    bindable.Value = Math.Clamp(value, bindable.MinValue, bindable.MaxValue);
+            }
+
+            return copy;
+        }
+
         protected ModDifficultyAdjust()
         {
             foreach (var (_, property) in this.GetOrderedSettingsSourceProperties())

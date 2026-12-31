@@ -60,7 +60,17 @@ namespace osu.Game.Rulesets.Catch.Difficulty.Preprocessing
         public readonly double StrainTime;
 
         public CatchDifficultyHitObject(HitObject hitObject, HitObject lastObject, double clockRate, float halfCatcherWidth, List<DifficultyHitObject> objects, int index)
-            : base(hitObject, lastObject, clockRate, objects, index)
+            : this(hitObject, lastObject, clockRate, null, halfCatcherWidth, objects, index)
+        {
+        }
+
+        /// <summary>
+        /// Creates a <see cref="CatchDifficultyHitObject"/> for a beatmap played at a varying rate, where <paramref name="toPlayTime"/> gives the
+        /// elapsed real time at which the beatmap reaches a time and <paramref name="clockRate"/> is the rate at this object.
+        /// </summary>
+        public CatchDifficultyHitObject(HitObject hitObject, HitObject lastObject, double clockRate, Func<double, double>? toPlayTime, float halfCatcherWidth,
+                                        List<DifficultyHitObject> objects, int index)
+            : base(hitObject, lastObject, clockRate, toPlayTime, objects, index)
         {
             // We will scale everything by this factor, so we can assume a uniform CircleSize among beatmaps.
             float scalingFactor = NORMALIZED_HALF_CATCHER_WIDTH / halfCatcherWidth;

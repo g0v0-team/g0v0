@@ -62,14 +62,34 @@ namespace osu.Game.Rulesets.Difficulty.Preprocessing
         /// <param name="objects">The list of <see cref="DifficultyHitObject"/>s in the current beatmap.</param>
         /// <param name="index">The index of this <see cref="DifficultyHitObject"/> in <paramref name="objects"/> list.</param>
         public DifficultyHitObject(HitObject hitObject, HitObject lastObject, double clockRate, List<DifficultyHitObject> objects, int index)
+            : this(hitObject, lastObject, clockRate, null, objects, index)
+        {
+        }
+
+        /// <summary>
+        /// Creates a <see cref="DifficultyHitObject"/>. For a beatmap played at a varying rate, <paramref name="toPlayTime"/> gives the elapsed
+        /// real time at which the beatmap reaches a time, and <paramref name="clockRate"/> is the rate at this object, used for its hit windows.
+        /// </summary>
+        public DifficultyHitObject(HitObject hitObject, HitObject lastObject, double clockRate, System.Func<double, double> toPlayTime, List<DifficultyHitObject> objects, int index)
         {
             difficultyHitObjects = objects;
             Index = index;
             BaseObject = hitObject;
             LastObject = lastObject;
-            DeltaTime = (hitObject.StartTime - lastObject.StartTime) / clockRate;
-            StartTime = hitObject.StartTime / clockRate;
-            EndTime = hitObject.GetEndTime() / clockRate;
+
+            if (toPlayTime == null)
+            {
+                DeltaTime = (hitObject.StartTime - lastObject.StartTime) / clockRate;
+                StartTime = hitObject.StartTime / clockRate;
+                EndTime = hitObject.GetEndTime() / clockRate;
+            }
+            else
+            {
+                StartTime = toPlayTime(hitObject.StartTime);
+                DeltaTime = StartTime - toPlayTime(lastObject.StartTime);
+                EndTime = toPlayTime(hitObject.GetEndTime());
+            }
+
             ClockRate = clockRate;
             HitWindowGreat = HitWindow(HitResult.Great);
         }
