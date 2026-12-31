@@ -30,7 +30,7 @@ namespace osu.Game.Tests.Gameplay
 
             var healthProcessor = ruleset.CreateHealthProcessor(beatmap.HitObjects[0].StartTime);
 
-            return new GameplayState(playableBeatmap, ruleset, mods, score, scoreProcessor, healthProcessor, localUserPlayingState: playState);
+            return new GameplayState(playableBeatmap, ruleset, mods, score, scoreProcessor, healthProcessor, localUserPlayingState: playState, sourceWorkingBeatmap: workingBeatmap);
         }
     }
 }

@@ -49,6 +49,11 @@ namespace osu.Game.Screens.Play
         public readonly Storyboard Storyboard;
 
         /// <summary>
+        /// The source working beatmap the gameplay beatmap was created from, when available.
+        /// </summary>
+        public readonly IWorkingBeatmap? SourceWorkingBeatmap;
+
+        /// <summary>
         /// Whether gameplay completed without the user failing.
         /// </summary>
         public bool HasPassed { get; set; }
@@ -88,7 +93,8 @@ namespace osu.Game.Screens.Play
             ScoreProcessor? scoreProcessor = null,
             HealthProcessor? healthProcessor = null,
             Storyboard? storyboard = null,
-            IBindable<LocalUserPlayingState>? localUserPlayingState = null)
+            IBindable<LocalUserPlayingState>? localUserPlayingState = null,
+            IWorkingBeatmap? sourceWorkingBeatmap = null)
         {
             Beatmap = beatmap;
             Ruleset = ruleset;
@@ -104,6 +110,7 @@ namespace osu.Game.Screens.Play
             ScoreProcessor = scoreProcessor ?? ruleset.CreateScoreProcessor();
             HealthProcessor = healthProcessor ?? ruleset.CreateHealthProcessor(beatmap.HitObjects[0].StartTime);
             Storyboard = storyboard ?? new Storyboard();
+            SourceWorkingBeatmap = sourceWorkingBeatmap;
 
             if (localUserPlayingState != null)
                 PlayingState.BindTo(localUserPlayingState);

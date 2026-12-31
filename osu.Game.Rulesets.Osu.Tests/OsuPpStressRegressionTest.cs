@@ -1,4 +1,4 @@
-// Copyright (c) GooGuTeam. Licensed under the MIT Licence.
+﻿// Copyright (c) GooGuTeam. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
@@ -613,6 +613,59 @@ namespace osu.Game.Rulesets.Osu.Tests
         }
 
         [Test]
+        public void TestAspirePlayableSourceAppliesRequestedMods()
+        {
+            var ruleset = new OsuRuleset();
+            Mod[] mods = [new OsuModHardRock()];
+            var expected = (OsuDifficultyAttributes)ruleset.CreateDifficultyCalculator(new TestWorkingBeatmap(createAspireMap(ruleset))).Calculate(mods);
+
+            // A defaulted playable map is not stated to have mods applied; requested mods must still take effect.
+            var noModPlayable = (OsuBeatmap)new TestWorkingBeatmap(createAspireMap(ruleset)).GetPlayableBeatmap(ruleset.RulesetInfo);
+            float originalY = noModPlayable.HitObjects[0].Position.Y;
+            var actual = (OsuDifficultyAttributes)ruleset.CreateDifficultyCalculator(new FlatWorkingBeatmap(noModPlayable)).Calculate(mods);
+
+            Assert.That(actual.StarRating, Is.EqualTo(expected.StarRating).Within(1e-6));
+            Assert.That(actual.HitCircleCount, Is.EqualTo(3));
+            Assert.That(actual.SliderCount, Is.Zero);
+            Assert.That(noModPlayable.HitObjects[0].Position.Y, Is.EqualTo(originalY));
+        }
+
+        [Test]
+        public void TestAspirePlayableHiddenTimingMatchesRaw()
+        {
+            var ruleset = new OsuRuleset();
+            Mod[] mods = [new OsuModHidden(), new OsuModFlashlight()];
+            var expected = (OsuDifficultyAttributes)ruleset.CreateDifficultyCalculator(new TestWorkingBeatmap(createAspireMap(ruleset))).Calculate(mods);
+
+            var playable = (OsuBeatmap)new TestWorkingBeatmap(createAspireMap(ruleset)).GetPlayableBeatmap(ruleset.RulesetInfo, mods);
+            var actual = (OsuDifficultyAttributes)ruleset.CreateDifficultyCalculator(new PlayablePassthroughWorkingBeatmap(playable)).Calculate(mods);
+
+            Assert.That(actual.StarRating, Is.EqualTo(expected.StarRating).Within(1e-6));
+        }
+
+        private static OsuBeatmap createAspireMap(OsuRuleset ruleset)
+        {
+            var points = new ControlPointInfo();
+            points.Add(0, new TimingControlPoint { BeatLength = 300, LegacyBeatLength = 300 });
+
+            var pts = new PathControlPoint[501];
+            for (int i = 0; i < pts.Length; i++)
+                pts[i] = new PathControlPoint(new Vector2(i, i % 2), i == 0 ? PathType.BEZIER : null);
+
+            var map = new OsuBeatmap
+            {
+                BeatmapInfo = { Ruleset = ruleset.RulesetInfo },
+                ControlPointInfo = points,
+                Difficulty = { CircleSize = 4, ApproachRate = 9, OverallDifficulty = 9, SliderMultiplier = 1.4f, SliderTickRate = 1f },
+                StackLeniency = 0,
+            };
+            map.HitObjects.Add(new HitCircle { StartTime = 1000, Position = new Vector2(100, 80) });
+            map.HitObjects.Add(new Slider { StartTime = 1300, Position = new Vector2(300, 120), Path = new SliderPath(pts, 200) });
+            map.HitObjects.Add(new HitCircle { StartTime = 1600, Position = new Vector2(400, 300) });
+            return map;
+        }
+
+        [Test]
         public void TestCalculateTimedAppliesMemoryModOrderingToMatchFullCalculation()
         {
             var ruleset = new OsuRuleset();
@@ -733,8 +786,10 @@ namespace osu.Game.Rulesets.Osu.Tests
             Assert.That(apFl.FlashlightDifficulty, Is.EqualTo(flOnly.FlashlightDifficulty!.Value * Math.Sqrt(0.4)).Within(1e-6));
         }
 
-        private sealed class PlayablePassthroughWorkingBeatmap : TestWorkingBeatmap
+        private sealed class PlayablePassthroughWorkingBeatmap : TestWorkingBeatmap, IAlreadyPlayableWorkingBeatmap
         {
+            public bool ModsAlreadyApplied => true;
+
             private readonly IBeatmap playable;
 
             public PlayablePassthroughWorkingBeatmap(IBeatmap playable)

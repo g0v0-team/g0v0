@@ -65,9 +65,11 @@ namespace osu.Game.Rulesets.Osu.Difficulty
             // Already-playable beatmaps (e.g. GameplayWorkingBeatmap) already have conversion,
             // defaults, and mods applied. Replace only the Aspire sliders in an isolated copy
             // without reconverting or double-applying mods.
-            if (isAlreadyPlayableOsuBeatmap(source))
-                return createSanitizedPlayableBeatmap((OsuBeatmap)source, isAspire!);
+            if (WorkingBeatmap is IAlreadyPlayableWorkingBeatmap { ModsAlreadyApplied: true } && source is OsuBeatmap osuSource)
+                return createSanitizedPlayableBeatmap(osuSource, isAspire!, mods);
 
+            // A source with requested mods still to apply is treated as raw: clone every object first
+            // so conversion and mods never mutate live objects, then let the regular conversion run.
             IBeatmap sanitizedRaw = createSanitizedRawBeatmap(source, isAspire!);
             return new FlatWorkingBeatmap(sanitizedRaw).GetPlayableBeatmap(targetRuleset, mods, cancellationToken);
         }
@@ -121,45 +123,124 @@ namespace osu.Game.Rulesets.Osu.Difficulty
             return isAspire != null;
         }
 
-        private static bool isAlreadyPlayableOsuBeatmap(IBeatmap source)
+        private static OsuBeatmap createSanitizedPlayableBeatmap(OsuBeatmap source, bool[] isAspire, Mod[] mods)
         {
-            if (source is not OsuBeatmap osuBeatmap)
-                return false;
-
-            foreach (var obj in osuBeatmap.HitObjects)
-            {
-                if (obj.HitWindows != null || obj is Slider { NestedHitObjects.Count: > 0 })
-                    return true;
-            }
-
-            return false;
-        }
-
-        private static OsuBeatmap createSanitizedPlayableBeatmap(OsuBeatmap source, bool[] isAspire)
-        {
+            bool hidden = mods.Any(m => m is OsuModHidden);
             var clone = (OsuBeatmap)source.Clone();
             var copy = new List<OsuHitObject>(source.HitObjects.Count);
 
             for (int i = 0; i < source.HitObjects.Count; i++)
             {
+                var original = source.HitObjects[i];
+
                 if (!isAspire[i])
                 {
-                    copy.Add(source.HitObjects[i]);
+                    copy.Add(clonePlayableOsuHitObject(original, clone));
                     continue;
                 }
 
-                var original = source.HitObjects[i];
                 var replacement = createCircleFromSlider(original);
                 replacement.ApplyDefaults(clone.ControlPointInfo, clone.Difficulty);
-                replacement.StackHeight = original.StackHeight;
-                replacement.Scale = original.Scale;
-                replacement.TimePreempt = original.TimePreempt;
-                replacement.TimeFadeIn = original.TimeFadeIn;
+                copyRuntimeState(original, replacement);
+                replacement.TimeFadeIn = hidden ? hiddenCircleTimeFadeIn(original.TimePreempt) : original.TimeFadeIn;
                 copy.Add(replacement);
             }
 
             clone.HitObjects = copy;
             return clone;
+        }
+
+        private static double hiddenCircleTimeFadeIn(double timePreempt)
+        {
+            double fadeIn = timePreempt * OsuModHidden.FADE_IN_DURATION_MULTIPLIER;
+            return double.IsNaN(fadeIn) ? 0 : Math.Max(0, fadeIn);
+        }
+
+        private static OsuHitObject clonePlayableOsuHitObject(OsuHitObject original, IBeatmap target)
+        {
+            OsuHitObject clone;
+
+            switch (original)
+            {
+                case Slider slider:
+                    var sliderClone = new Slider
+                    {
+                        StartTime = slider.StartTime,
+                        Samples = slider.Samples,
+                        Path = slider.Path,
+                        NodeSamples = slider.NodeSamples,
+                        RepeatCount = slider.RepeatCount,
+                        Position = slider.Position,
+                        NewCombo = slider.NewCombo,
+                        ComboOffset = slider.ComboOffset,
+                        TickDistanceMultiplier = slider.TickDistanceMultiplier,
+                        GenerateTicks = slider.GenerateTicks,
+                        SliderVelocityMultiplier = slider.SliderVelocityMultiplier,
+                        ClassicSliderJudgement = slider.ClassicSliderJudgement,
+                        ClassicSliderBehaviour = slider.ClassicSliderBehaviour,
+                        ScoreV2SliderBehaviour = slider.ScoreV2SliderBehaviour,
+                        SnapDisappearance = slider.SnapDisappearance,
+                        ClassicCompatibilityRequested = slider.ClassicCompatibilityRequested,
+                    };
+                    sliderClone.StackHeight = slider.StackHeight;
+                    sliderClone.ApplyDefaults(target.ControlPointInfo, target.Difficulty);
+                    clone = sliderClone;
+                    break;
+
+                case Spinner spinner:
+                    var spinnerClone = new Spinner
+                    {
+                        StartTime = spinner.StartTime,
+                        Samples = spinner.Samples,
+                        Duration = spinner.Duration,
+                        LegacyEndTime = spinner.LegacyEndTime,
+                        Position = spinner.Position,
+                        NewCombo = spinner.NewCombo,
+                        ComboOffset = spinner.ComboOffset,
+                        ClassicCompatibilityRequested = spinner.ClassicCompatibilityRequested,
+                    };
+
+                    if (spinner.LegacyScoreV1)
+                        spinnerClone.ApplyLegacyScoreV1(target.ControlPointInfo, target.Difficulty);
+                    else if (spinner.LegacyScoreV2)
+                        spinnerClone.ApplyLegacyScoreV2(target.ControlPointInfo, target.Difficulty);
+                    else
+                        spinnerClone.ApplyDefaults(target.ControlPointInfo, target.Difficulty);
+
+                    spinnerClone.ExclusiveLegacyInput = spinner.ExclusiveLegacyInput;
+                    spinnerClone.ClassicSpinnerBehaviour = spinner.ClassicSpinnerBehaviour;
+                    clone = spinnerClone;
+                    break;
+
+                case HitCircle circle:
+                    var circleClone = new HitCircle
+                    {
+                        StartTime = circle.StartTime,
+                        Samples = circle.Samples,
+                        Position = circle.Position,
+                        NewCombo = circle.NewCombo,
+                        ComboOffset = circle.ComboOffset,
+                        LegacyHoldEndTime = circle.LegacyHoldEndTime,
+                        ClassicCompatibilityRequested = circle.ClassicCompatibilityRequested,
+                    };
+                    circleClone.ApplyDefaults(target.ControlPointInfo, target.Difficulty);
+                    clone = circleClone;
+                    break;
+
+                default:
+                    return original;
+            }
+
+            copyRuntimeState(original, clone);
+            return clone;
+        }
+
+        private static void copyRuntimeState(OsuHitObject original, OsuHitObject clone)
+        {
+            clone.StackHeight = original.StackHeight;
+            clone.Scale = original.Scale;
+            clone.TimePreempt = original.TimePreempt;
+            clone.TimeFadeIn = original.TimeFadeIn;
         }
 
         private static IBeatmap createSanitizedRawBeatmap(IBeatmap source, bool[] isAspire)
