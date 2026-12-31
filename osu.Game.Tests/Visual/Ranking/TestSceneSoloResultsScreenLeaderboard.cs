@@ -12,6 +12,7 @@ using osu.Framework.Graphics;
 using osu.Framework.Platform;
 using osu.Framework.Testing;
 using osu.Game.Beatmaps;
+using osu.Game.Configuration;
 using osu.Game.Database;
 using osu.Game.Online.API;
 using osu.Game.Online.API.Requests;
@@ -40,6 +41,9 @@ namespace osu.Game.Tests.Visual.Ranking
         [Resolved]
         private SkinManager skins { get; set; } = null!;
 
+        [Resolved]
+        private OsuConfigManager config { get; set; } = null!;
+
         protected override IReadOnlyDependencyContainer CreateChildDependencies(IReadOnlyDependencyContainer parent)
         {
             var dependencies = new DependencyContainer(base.CreateChildDependencies(parent));
@@ -59,8 +63,12 @@ namespace osu.Game.Tests.Visual.Ranking
         {
             base.SetUpSteps();
 
-            // the triangles skin lays the results out in the default layout, with its score panels.
-            AddStep("use default results layout", () => skins.CurrentSkinInfo.Value = TrianglesSkin.CreateInfo().ToLiveUnmanaged());
+            // This fixture exercises the classic score panels, independently of the application default.
+            AddStep("use V1 results layout", () =>
+            {
+                skins.CurrentSkinInfo.Value = TrianglesSkin.CreateInfo().ToLiveUnmanaged();
+                config.SetValue(OsuSetting.ResultsScreenStyle, ResultsScreenStyle.V1);
+            });
             AddStep("load leaderboard manager", () => LoadComponent(leaderboardManager));
 
             // Reset the scope without issuing a request. Let the results screen fetch after the test installs its API handler.

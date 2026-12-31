@@ -444,6 +444,7 @@ namespace osu.Game.Tests.Visual.Gameplay
 
         private void assertSkinSourced()
         {
+            // The special-skin test fixture supplies a 128px hitcircleoverlay independently of bundled game skins.
             AddAssert("sprite came from skin", () =>
                 sprites.Any(sprite => sprite.ChildrenOfType<Sprite>().All(s => s.Size == new Vector2(128))));
         }

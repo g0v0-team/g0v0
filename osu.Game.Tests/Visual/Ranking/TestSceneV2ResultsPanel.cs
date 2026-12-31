@@ -31,6 +31,7 @@ using osu.Game.Rulesets.Mods;
 using osu.Game.Rulesets.Osu.Mods;
 using osu.Game.Rulesets;
 using osu.Game.Scoring;
+using osu.Game.Screens.Play.HUD;
 using osu.Game.Screens.Ranking;
 using osu.Game.Screens.Ranking.Expanded;
 using osu.Game.Screens.Ranking.Expanded.Accuracy;
@@ -269,7 +270,8 @@ namespace osu.Game.Tests.Visual.Ranking
                 Child = panel = new V2ResultsPanel(score);
             });
             AddUntilStep("panel loaded", () => panel.IsLoaded);
-            AddAssert("mods header only shown with mods", () => panel.ChildrenOfType<SpriteText>().Single(t => t.Name == "Mods header").IsPresent == hasMods);
+            AddAssert("mods header is omitted", () => !panel.ChildrenOfType<SpriteText>().Any(t => t.Name == "Mods header"));
+            AddAssert("mod display only shown with mods", () => panel.ChildrenOfType<ModDisplay>().Any() == hasMods);
             AddAssert("mods area contains no extra text", () =>
             {
                 var area = panel.ChildrenOfType<Container>().Single(c => c.Name == "Mods area");

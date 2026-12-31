@@ -21,6 +21,7 @@ using osu.Framework.Allocation;
 using osu.Framework.Bindables;
 using osu.Framework.Input.Events;
 using osu.Framework.Screens;
+using osu.Framework.Threading;
 using osu.Game.Rulesets;
 using osu.Game.Screens;
 using osu.Game.Screens.Menu;
@@ -658,7 +659,7 @@ namespace osu.Game.Overlays.Toolbar
         private OsuConfigManager screenConfig;
         private IBindable<ResultsPresentation> resultsPresentation;
 
-        internal void TrackScreenVisibility(OsuScreenStack stack, OsuConfigManager config, SkinManager skins)
+        internal void TrackScreenVisibility(OsuScreenStack stack, OsuConfigManager config, SkinManager skins, Scheduler updateScheduler)
         {
             skinManager = skins;
             screenConfig = config;
@@ -692,7 +693,9 @@ namespace osu.Game.Overlays.Toolbar
             {
                 resultsPresentation?.UnbindAll();
                 resultsPresentation = (screen as ResultsScreen)?.Presentation.GetBoundCopy();
-                resultsPresentation?.BindValueChanged(_ => Scheduler.AddOnce(() => updateScreenVisibility(stack.CurrentScreen)));
+                // The toolbar does not update while fully hidden. Schedule on the game so a modern results
+                // presentation can reveal it again, and so background loading cannot manipulate UI state.
+                resultsPresentation?.BindValueChanged(_ => updateScheduler.AddOnce(() => updateScreenVisibility(stack.CurrentScreen)));
                 updateScreenVisibility(screen);
             }
         }

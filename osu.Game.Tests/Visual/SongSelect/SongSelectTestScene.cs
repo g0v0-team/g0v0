@@ -108,7 +108,7 @@ namespace osu.Game.Tests.Visual.SongSelect
         protected override void LoadComplete()
         {
             base.LoadComplete();
-            toolbar.TrackScreenVisibility(Stack, Config, skins);
+            toolbar.TrackScreenVisibility(Stack, Config, skins, Scheduler);
         }
 
         protected override void Update()
