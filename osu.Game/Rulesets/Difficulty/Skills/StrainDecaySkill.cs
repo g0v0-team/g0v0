@@ -19,6 +19,12 @@ namespace osu.Game.Rulesets.Difficulty.Skills
         protected abstract double SkillMultiplier { get; }
 
         /// <summary>
+        /// Determines how quickly strain decays for the given skill.
+        /// For example a value of 0.15 indicates that strain decays to 15% of its original value in one second.
+        /// </summary>
+        protected abstract override double StrainDecayBase { get; }
+
+        /// <summary>
         /// The current strain level.
         /// </summary>
         protected double CurrentStrain { get; private set; }
@@ -27,6 +33,8 @@ namespace osu.Game.Rulesets.Difficulty.Skills
             : base(mods)
         {
         }
+
+        protected override double CalculateInitialStrain(double time, DifficultyHitObject current) => CurrentStrain * strainDecay(time - current.Previous(0).StartTime);
 
         protected override double StrainValueAt(DifficultyHitObject current)
         {
