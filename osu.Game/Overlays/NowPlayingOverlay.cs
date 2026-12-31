@@ -1,5 +1,5 @@
-// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
-// See the LICENCE-OSU file in the repository root for full licence text.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh> & GooGuTeam. Licensed under the MIT Licence.
+// See the LICENCE & LICENCE-OSU file in the repository root for full licence text.
 
 using System;
 using System.Threading;
@@ -15,7 +15,9 @@ using osu.Framework.Graphics.Sprites;
 using osu.Framework.Graphics.Textures;
 using osu.Framework.Input.Events;
 using osu.Framework.Localisation;
+using osu.Game.Audio;
 using osu.Game.Beatmaps;
+using osu.Game.Configuration;
 using osu.Game.Graphics;
 using osu.Game.Graphics.Containers;
 using osu.Game.Graphics.Sprites;
@@ -49,7 +51,9 @@ namespace osu.Game.Overlays
         private IconButton playButton = null!;
         private IconButton nextButton = null!;
         private MusicIconButton shuffleButton = null!;
-        private IconButton playlistButton = null!;
+        private MusicIconButton themeMusicButton = null!;
+        private MusicIconButton goToBeatmapButton = null!;
+        private MusicIconButton playlistButton = null!;
 
         private MarqueeContainer title = null!, artist = null!;
 
@@ -69,6 +73,12 @@ namespace osu.Game.Overlays
 
         [Resolved]
         private OsuColour colours { get; set; } = null!;
+
+        [Resolved]
+        private OsuConfigManager config { get; set; } = null!;
+
+        [Resolved(canBeNull: true)]
+        private OsuGame? game { get; set; }
 
         private Bindable<bool> allowTrackControl = null!;
         private readonly BindableBool shuffle = new BindableBool(true);
@@ -184,21 +194,59 @@ namespace osu.Game.Overlays
                                                 },
                                             }
                                         },
-                                        shuffleButton = new MusicIconButton
+                                        new FillFlowContainer<MusicIconButton>
                                         {
+                                            AutoSizeAxes = Axes.Both,
+                                            Direction = FillDirection.Horizontal,
+                                            Spacing = new Vector2(5),
+                                            Origin = Anchor.CentreLeft,
                                             Anchor = Anchor.CentreLeft,
-                                            Origin = Anchor.Centre,
-                                            Position = new Vector2(bottom_black_area_height / 2, 0),
-                                            Action = shuffle.Toggle,
-                                            Icon = FontAwesome.Solid.Random,
+                                            Position = new Vector2(bottom_black_area_height / 2 - IconButton.DEFAULT_BUTTON_SIZE / 2, 0),
+                                            Children = new[]
+                                            {
+                                                shuffleButton = new MusicIconButton
+                                                {
+                                                    Anchor = Anchor.Centre,
+                                                    Origin = Anchor.Centre,
+                                                    Action = shuffle.Toggle,
+                                                    Icon = FontAwesome.Solid.Random,
+                                                },
+                                                themeMusicButton = new MusicIconButton
+                                                {
+                                                    Anchor = Anchor.Centre,
+                                                    Origin = Anchor.Centre,
+                                                    Action = setThemeMusic,
+                                                    Icon = FontAwesome.Solid.Music,
+                                                    TooltipText = ThemeMusicStrings.UseAsThemeMusic,
+                                                },
+                                            }
                                         },
-                                        playlistButton = new MusicIconButton
+                                        new FillFlowContainer<MusicIconButton>
                                         {
-                                            Origin = Anchor.Centre,
+                                            AutoSizeAxes = Axes.Both,
+                                            Direction = FillDirection.Horizontal,
+                                            Spacing = new Vector2(5),
+                                            Origin = Anchor.CentreRight,
                                             Anchor = Anchor.CentreRight,
-                                            Position = new Vector2(-bottom_black_area_height / 2, 0),
-                                            Icon = FontAwesome.Solid.Bars,
-                                            Action = togglePlaylist
+                                            Position = new Vector2(-(bottom_black_area_height / 2 - IconButton.DEFAULT_BUTTON_SIZE / 2), 0),
+                                            Children = new[]
+                                            {
+                                                goToBeatmapButton = new MusicIconButton
+                                                {
+                                                    Anchor = Anchor.Centre,
+                                                    Origin = Anchor.Centre,
+                                                    Action = goToBeatmap,
+                                                    Icon = FontAwesome.Solid.AngleDoubleRight,
+                                                    TooltipText = CommonStrings.GoToBeatmap,
+                                                },
+                                                playlistButton = new MusicIconButton
+                                                {
+                                                    Anchor = Anchor.Centre,
+                                                    Origin = Anchor.Centre,
+                                                    Icon = FontAwesome.Solid.Bars,
+                                                    Action = togglePlaylist,
+                                                },
+                                            }
                                         },
                                     }
                                 },
@@ -270,11 +318,33 @@ namespace osu.Game.Overlays
                 playlist.ToggleVisibility();
         }
 
+        private void goToBeatmap()
+        {
+            if (!isLocalBeatmap)
+                return;
+
+            WorkingBeatmap workingBeatmap = beatmap.Value;
+            BeatmapInfo beatmapInfo = workingBeatmap.BeatmapInfo;
+
+            game?.PresentBeatmap(workingBeatmap.BeatmapSetInfo, b => b.Ruleset.Equals(beatmapInfo.Ruleset) && b.DifficultyName == beatmapInfo.DifficultyName);
+        }
+
+        private void setThemeMusic()
+        {
+            if (!isLocalBeatmap)
+                return;
+
+            ThemeMusic.SetBeatmapSet(config, beatmap.Value.BeatmapSetInfo);
+        }
+
+        private bool isLocalBeatmap => beatmap.Value.BeatmapSetInfo.ID != Guid.Empty && beatmap.Value.BeatmapInfo.ID != Guid.Empty;
+
         protected override void LoadComplete()
         {
             base.LoadComplete();
 
             beatmap.BindDisabledChanged(_ => Scheduler.AddOnce(updateEnabledStates));
+            beatmap.BindValueChanged(_ => Scheduler.AddOnce(updateEnabledStates));
 
             allowTrackControl = musicController.AllowTrackControl.GetBoundCopy();
             allowTrackControl.BindValueChanged(_ => Scheduler.AddOnce(updateEnabledStates), true);
@@ -423,6 +493,9 @@ namespace osu.Game.Overlays
             nextButton.Enabled.Value = !beatmapDisabled && !trackControlDisabled;
             playlistButton.Enabled.Value = !beatmapDisabled && !trackControlDisabled;
             playButton.Enabled.Value = !trackControlDisabled;
+
+            goToBeatmapButton.Enabled.Value = !beatmapDisabled && !trackControlDisabled && isLocalBeatmap;
+            themeMusicButton.Enabled.Value = !beatmapDisabled && isLocalBeatmap;
         }
 
         protected override void Dispose(bool isDisposing)
