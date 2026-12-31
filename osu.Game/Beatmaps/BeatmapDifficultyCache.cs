@@ -434,6 +434,11 @@ namespace osu.Game.Beatmaps
             }
         }
 
+        // Difficulty limits extended DA settings on its own mod copies. In combination
+        // with Wind Down the resulting timing and strain must come from that conversion.
+        private static bool requiresWindDownConversion(IReadOnlyList<Mod> mods) =>
+            mods.Any(m => m is ModWindDown) && mods.Any(m => m is ModDifficultyAdjust { ExtendedLimits.Value: true });
+
         /// <summary>
         /// A working beatmap that caches its playable representation.
         /// This is intended as single-use for when it is guaranteed that the playable beatmap can be reused.
@@ -449,10 +454,10 @@ namespace osu.Game.Beatmaps
             }
 
             public IBeatmap GetPlayableBeatmap(IRulesetInfo ruleset, IReadOnlyList<Mod> mods)
-                => playable ??= working.GetPlayableBeatmap(ruleset, mods);
+                => requiresWindDownConversion(mods) ? working.GetPlayableBeatmap(ruleset, mods) : playable ??= working.GetPlayableBeatmap(ruleset, mods);
 
             public IBeatmap GetPlayableBeatmap(IRulesetInfo ruleset, IReadOnlyList<Mod> mods, CancellationToken cancellationToken)
-                => playable ??= working.GetPlayableBeatmap(ruleset, mods, cancellationToken);
+                => requiresWindDownConversion(mods) ? working.GetPlayableBeatmap(ruleset, mods, cancellationToken) : playable ??= working.GetPlayableBeatmap(ruleset, mods, cancellationToken);
 
             IBeatmapInfo IWorkingBeatmap.BeatmapInfo => working.BeatmapInfo;
             bool IWorkingBeatmap.BeatmapLoaded => working.BeatmapLoaded;

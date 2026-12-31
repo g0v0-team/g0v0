@@ -53,7 +53,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty
         /// </summary>
         private readonly double effectiveMissCount;
 
-        private readonly double clockRate;
+        private readonly double relaxRateMultiplier;
         private readonly double overallDifficulty;
         private readonly double approachRate;
         private readonly double drainRate;
@@ -131,7 +131,19 @@ namespace osu.Game.Rulesets.Osu.Difficulty
 
             var difficulty = OsuPerformanceCalculator.GetModdedDifficulty(score, mods);
 
-            clockRate = ModUtils.CalculateEffectiveRateWithMods(mods);
+            double clockRate = ModUtils.CalculateEffectiveRateWithMods(mods);
+
+            if (dedicatedRelax)
+            {
+                double fraction = Relax.RateBonusFraction(clockRate);
+
+                // Keep the duration-based ceiling. Older cached attributes have no local
+                // weights, so only grant the bonus guaranteed at the fastest rate.
+                if (mods.OfType<ModWindDown>().FirstOrDefault() is { } windDown)
+                    fraction = Math.Min(fraction, attributes.RelaxWindDownBonusFraction ?? Relax.RateBonusFraction(windDown.InitialRate.Value));
+
+                relaxRateMultiplier = 1 + relax_clock_rate_bonus * fraction;
+            }
 
             HitWindows hitWindows = new OsuHitWindows();
             hitWindows.SetDifficulty(difficulty.OverallDifficulty);
@@ -311,7 +323,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty
             aimValue *= 0.98 + Math.Pow(Math.Max(0.0, overallDifficulty), 2) / 2500.0;
 
             if (dedicatedRelax)
-                aimValue *= relaxClockRateBonus(clockRate);
+                aimValue *= relaxRateMultiplier;
 
             return aimValue;
         }
@@ -352,13 +364,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty
             return speedValue;
         }
 
-        // The bonus for normal clock rates fades out across the usual speed-up rates instead of
-        // ending at exactly 1, where a rate of 1.01 used to lose more than it gained in difficulty.
-        private static double relaxClockRateBonus(double clockRate) =>
-            1 + relax_clock_rate_bonus * (1 - DiffUtils.Smootherstep(clockRate, 1, relax_clock_rate_bonus_end));
-
         private const double relax_clock_rate_bonus = 0.2;
-        private const double relax_clock_rate_bonus_end = 1.5;
 
         // Calibrated on SS. Use the unpenalised aim as the reference so a miss or slider
         // break cannot increase the multiplier. The entire bonus follows aim penalties.
@@ -371,7 +377,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty
             double movement = DiffUtils.Smootherstep(attributes.AimDifficulty, 0, 0.5)
                               * DiffUtils.Smootherstep(attributes.AimDifficultStrainCount / targets, 0, 0.05);
             double length = DiffUtils.Pow(moving / 1000.0, moving < 1000 ? 0.3 : 0.1);
-            double reference = baseAim * relaxClockRateBonus(clockRate);
+            double reference = baseAim * relaxRateMultiplier;
             double ratio = 205 * Math.Exp(0.415 * (overallDifficulty - 10)) * length / reference;
             double bonus = 0.87 * DiffUtils.Pow(ratio, 1.05);
 

@@ -7,6 +7,7 @@ using System.Linq;
 using osu.Framework.Utils;
 using osu.Game.Rulesets.Difficulty.Preprocessing;
 using osu.Game.Rulesets.Difficulty.Skills;
+using osu.Game.Rulesets.Difficulty.Utils;
 using osu.Game.Rulesets.Mods;
 using osu.Game.Rulesets.Osu.Difficulty.Evaluators;
 using osu.Game.Rulesets.Osu.Difficulty.Preprocessing;
@@ -38,6 +39,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
             : base(mods)
         {
             IncludeSliders = includeSliders;
+            trackWindDown = includeSliders && mods.Any(m => m is ModWindDown);
         }
 
         // Relax taps by itself, so rhythm complexity no longer multiplies its aim.
@@ -61,6 +63,15 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
         private double currentStrain;
         private double movementCount;
 
+        private readonly bool trackWindDown;
+        private double windDownWeight;
+        private double windDownBonusWeight;
+
+        internal double? WindDownBonusFraction => windDownWeight > 0 ? Math.Clamp(windDownBonusWeight / windDownWeight, 0, 1) : null;
+
+        // The normal-rate aim bonus fades smoothly between 1x and 1.5x.
+        internal static double RateBonusFraction(double rate) => 1 - DiffUtils.Smootherstep(rate, 1, 1.5);
+
         private readonly List<double> sliderStrains = new List<double>();
 
         private double strainDecay(double ms) => Math.Pow(strain_decay_base, ms / 1000);
@@ -82,6 +93,16 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
                 addition = delta > 1e-12 ? osuCurrent.CompressLowPrecisionStrain(addition / delta) * delta : (1 - osuCurrent.LowPrecisionCompression) * addition;
 
             currentStrain *= decay;
+
+            if (trackWindDown && addition > 0)
+            {
+                // Weight the local bonus by the increase in squared aim strain. A slow
+                // tail with no further movement cannot earn a bonus for earlier jumps.
+                double weight = addition * (2 * currentStrain + addition);
+                windDownWeight += weight;
+                windDownBonusWeight += weight * RateBonusFraction(current.ClockRate);
+            }
+
             currentStrain += addition;
 
             if (current.BaseObject is Slider)

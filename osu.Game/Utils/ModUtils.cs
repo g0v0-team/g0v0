@@ -288,16 +288,16 @@ namespace osu.Game.Utils
         {
             double rate = 1;
 
-            // TODO: This doesn't consider mods which apply variable rates, yet.
+            // A single displayed duration, BPM or hit window must account for the slow
+            // portion of Wind Down even before a playable beatmap has been prepared.
             foreach (var mod in mods.OfType<IApplicableToRate>())
-                rate = mod.ApplyToRate(0, rate);
+                rate = mod is ModWindDown windDown ? rate * windDown.EffectiveRate : mod.ApplyToRate(0, rate);
 
             return rate;
         }
 
         /// <summary>
-        /// Like <see cref="CalculateRateWithMods"/>, but a <see cref="ModTimeRamp"/> contributes the rate that takes as long
-        /// to play the beatmap as the whole ramp, rather than its rate at time 0.
+        /// Returns the duration-equivalent rate for all time ramps, including Wind Up.
         /// </summary>
         public static double CalculateEffectiveRateWithMods(IEnumerable<Mod> mods)
         {

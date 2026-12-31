@@ -184,6 +184,15 @@ namespace osu.Game.Rulesets.Difficulty
         {
             playableMods = mods.Select(CreatePlayableMod).ToArray();
             Beatmap = CreatePlayableBeatmap(ruleset, playableMods, cancellationToken);
+
+            // Song select and the gameplay HUD can return an already playable beatmap.
+            // The cloned Wind Down then has its settings but no timing bounds. Initialise
+            // only its clock against the full map, never against a timed prefix.
+            foreach (var mod in playableMods)
+            {
+                if (mod is ModWindDown windDown)
+                    windDown.InitialiseTiming(Beatmap);
+            }
         }
 
         /// <summary>

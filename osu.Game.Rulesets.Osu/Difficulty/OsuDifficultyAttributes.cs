@@ -150,6 +150,12 @@ namespace osu.Game.Rulesets.Osu.Difficulty
         public double? RelaxMovementCount { get; set; }
 
         /// <summary>
+        /// Fraction of the normal-rate Relax aim bonus earned by the movements in a Wind Down play.
+        /// </summary>
+        [JsonProperty("relax_wind_down_bonus_fraction", NullValueHandling = NullValueHandling.Ignore)]
+        public double? RelaxWindDownBonusFraction { get; set; }
+
+        /// <summary>
         /// For Relax with Touch Device, the head-to-head motion two fingers need as a fraction of one cursor's.
         /// </summary>
         [JsonProperty("relax_touch_motion", NullValueHandling = NullValueHandling.Ignore)]
@@ -208,6 +214,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty
         private const int attrib_id_aim_movement_count = 2102;
         private const int attrib_id_hit_circle_count = 2103;
         private const int attrib_id_slider_count = 2104;
+        private const int attrib_id_relax_wind_down_bonus_fraction = 2105;
 
         // Each thinned difficulty takes a block of IDs from here.
         private const int attrib_id_thinned_start = 3000;
@@ -266,6 +273,9 @@ namespace osu.Game.Rulesets.Osu.Difficulty
 
             if (RelaxMovementCount is double movementCount)
                 yield return (attrib_id_relax_movement_count, movementCount);
+
+            if (RelaxWindDownBonusFraction is double bonusFraction)
+                yield return (attrib_id_relax_wind_down_bonus_fraction, bonusFraction);
 
             if (RelaxTouchMotion is double touchMotion)
                 yield return (attrib_id_relax_touch_motion, touchMotion);
@@ -376,6 +386,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty
             AutoSpinnerCount = (int)values.GetValueOrDefault(attrib_id_auto_spinner_count);
             AimMovementCount = values.TryGetValue(attrib_id_aim_movement_count, out double movement) ? movement : null;
             RelaxMotionCurve = null;
+            RelaxWindDownBonusFraction = values.TryGetValue(attrib_id_relax_wind_down_bonus_fraction, out double bonusFraction) && bonusFraction is >= 0 and <= 1 ? bonusFraction : null;
             RelaxMovementCount = values.TryGetValue(attrib_id_relax_movement_count, out double relaxMovementCount) ? relaxMovementCount : null;
             RelaxTouchMotion = values.TryGetValue(attrib_id_relax_touch_motion, out double relaxTouchMotion) ? relaxTouchMotion : null;
 

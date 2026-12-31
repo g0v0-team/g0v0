@@ -826,6 +826,41 @@ namespace osu.Game.Rulesets.Osu.Tests
             Assert.That(apFl.FlashlightDifficulty, Is.EqualTo(flOnly.FlashlightDifficulty!.Value * Math.Sqrt(0.4)).Within(1e-6));
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void TestWindDownInitialisesClonedClockOnAlreadyPlayableBeatmap(bool relax)
+        {
+            var ruleset = new OsuRuleset();
+            var map = new OsuBeatmap { BeatmapInfo = { Ruleset = ruleset.RulesetInfo } };
+
+            for (int i = 0; i < 80; i++)
+            {
+                map.HitObjects.Add(new HitCircle
+                {
+                    StartTime = 1500 + i * 95,
+                    Position = new Vector2(i % 2 == 0 ? 64 : 448, 192),
+                });
+            }
+
+            var working = new TestWorkingBeatmap(map);
+            var ramp = new ModWindDown { InitialRate = { Value = 2 }, FinalRate = { Value = 0.5 } };
+            Mod[] mods = relax ? [new OsuModRelax(), ramp] : [ramp];
+            var playable = working.GetPlayableBeatmap(ruleset.RulesetInfo, mods);
+            var cached = new PlayablePassthroughWorkingBeatmap(playable);
+            var original = (OsuDifficultyAttributes)ruleset.CreateModSpecificDifficultyCalculator(working).Calculate(mods);
+            var calculator = ruleset.CreateModSpecificDifficultyCalculator(cached);
+            var preview = (OsuDifficultyAttributes)calculator.Calculate(mods);
+            var hud = (OsuDifficultyAttributes)calculator.CalculateTimed(mods)[^1].Attributes;
+
+            Assert.That(original.StarRating, Is.Positive);
+
+            foreach (var attributes in new[] { preview, hud })
+            {
+                Assert.That(attributes.StarRating, Is.EqualTo(original.StarRating).Within(1e-8));
+                Assert.That(attributes.RelaxWindDownBonusFraction, Is.EqualTo(original.RelaxWindDownBonusFraction));
+            }
+        }
+
         private sealed class PlayablePassthroughWorkingBeatmap : TestWorkingBeatmap, IAlreadyPlayableWorkingBeatmap
         {
             public bool ModsAlreadyApplied => true;

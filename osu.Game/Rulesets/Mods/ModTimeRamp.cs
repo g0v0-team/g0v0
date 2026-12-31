@@ -82,7 +82,11 @@ namespace osu.Game.Rulesets.Mods
         public virtual void ApplyToBeatmap(IBeatmap beatmap)
         {
             SpeedChange.SetDefault();
+            InitialiseTiming(beatmap);
+        }
 
+        internal void InitialiseTiming(IBeatmap beatmap)
+        {
             double firstObjectStart = beatmap.HitObjects.FirstOrDefault()?.StartTime ?? 0;
             double lastObjectEnd = beatmap.HitObjects.Any() ? beatmap.GetLastObjectTime() : 0;
 

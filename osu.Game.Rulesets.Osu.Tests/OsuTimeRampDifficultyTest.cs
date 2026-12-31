@@ -53,6 +53,24 @@ namespace osu.Game.Rulesets.Osu.Tests
         }
 
         [Test]
+        public void TestWindDownDisplayUsesElapsedTime()
+        {
+            var ramp = new ModWindDown { InitialRate = { Value = 2 }, FinalRate = { Value = 0.5 } };
+            Mod[] mods = [ramp];
+            var ruleset = new OsuRuleset();
+            var info = new BeatmapInfo { Difficulty = new BeatmapDifficulty { ApproachRate = 9, OverallDifficulty = 8 } };
+            var display = ruleset.GetAdjustedDisplayDifficulty(info, mods);
+
+            Assert.That(18199 / ModUtils.CalculateRateWithMods(mods), Is.EqualTo(21714).Within(5));
+            Assert.That(display.ApproachRate, Is.LessThan(9));
+            Assert.That(display.OverallDifficulty, Is.LessThan(8));
+
+            ramp.FinalRate.Value = 1.5;
+            Assert.That(ModUtils.CalculateRateWithMods(mods), Is.EqualTo(ramp.EffectiveRate).Within(1e-9));
+            Assert.That(ruleset.GetAdjustedDisplayDifficulty(info, mods).OverallDifficulty, Is.GreaterThan(8));
+        }
+
+        [Test]
         public void TestPlayTimeIntegratesRate()
         {
             var beatmap = GetBeatmap("diffcalc-test").GetPlayableBeatmap(new OsuRuleset().RulesetInfo);

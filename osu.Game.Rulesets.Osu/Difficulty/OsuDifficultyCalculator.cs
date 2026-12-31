@@ -42,7 +42,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty
         private protected IRulesetInfo TargetRulesetInfo => targetRulesetInfo;
         private bool enforceMemoryModOrdering = true;
 
-        public override int Version => 20261228;
+        public override int Version => 20261231;
 
         public OsuDifficultyCalculator(IRulesetInfo ruleset, IWorkingBeatmap beatmap)
             : base(ruleset, beatmap)
@@ -812,6 +812,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty
                 LegacyScoreBaseMultiplier = legacyScoreBaseMultiplier,
                 MaximumLegacyComboScore = maximumLegacyComboScore,
                 RelaxMovementCount = aim is Relax ? aim.MovementCount : null,
+                RelaxWindDownBonusFraction = (aim as Relax)?.WindDownBonusFraction,
             };
 
             return attributes;

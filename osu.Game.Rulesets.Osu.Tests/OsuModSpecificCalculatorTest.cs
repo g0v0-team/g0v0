@@ -1604,6 +1604,42 @@ namespace osu.Game.Rulesets.Osu.Tests
         }
 
         [Test]
+        public void TestWindDownBonusFollowsMovementAndSurvivesAttributeCache()
+        {
+            var ramp = new ModWindDown { InitialRate = { Value = 2 }, FinalRate = { Value = 0.5 } };
+            Mod[] mods = [new OsuModRelax(), ramp];
+            var early = createPattern(i => new HitCircle { Position = new Vector2(i < 16 && i % 2 == 1 ? 420 : 80, 192) });
+            var late = createPattern(i => new HitCircle { Position = new Vector2(i >= 64 && i % 2 == 1 ? 420 : 80, 192) });
+            var fast = (OsuDifficultyAttributes)CreateDifficultyCalculator(early).Calculate(mods);
+            var slow = (OsuDifficultyAttributes)CreateDifficultyCalculator(late).Calculate(mods);
+
+            Assert.That(fast.RelaxWindDownBonusFraction, Is.Zero);
+            Assert.That(slow.RelaxWindDownBonusFraction, Is.EqualTo(1).Within(1e-9));
+
+            var map = createPattern(i => new HitCircle { Position = new Vector2(i % 2 == 0 ? 80 : 420, 192) });
+            var attributes = (OsuDifficultyAttributes)CreateDifficultyCalculator(map).Calculate(mods);
+            Assert.That(attributes.RelaxWindDownBonusFraction, Is.GreaterThan(0).And.LessThan(1));
+            var values = attributes.ToDatabaseAttributes().ToDictionary(v => v.attributeId, v => Convert.ToDouble(v.value));
+            var online = new APIBeatmap { CircleCount = attributes.HitCircleCount };
+            var copy = new OsuDifficultyAttributes();
+            copy.FromDatabaseAttributes(values, online);
+            double pp = perfectScore(map, attributes, mods).Total;
+
+            Assert.That(copy.RelaxWindDownBonusFraction, Is.EqualTo(attributes.RelaxWindDownBonusFraction));
+            Assert.That(perfectScore(map, copy, mods).Total, Is.EqualTo(pp).Within(1e-8));
+            copy.RelaxWindDownBonusFraction = 1;
+            Assert.That(perfectScore(map, copy, mods).Total, Is.GreaterThan(pp));
+            values.Remove(2105);
+            copy.FromDatabaseAttributes(values, online);
+            Assert.That(copy.RelaxWindDownBonusFraction, Is.Null);
+            Assert.That(perfectScore(map, copy, mods).Total, Is.LessThan(pp));
+
+            Mod[] steady = [new OsuModRelax(), new OsuModDoubleTime()];
+            var fixedRate = (OsuDifficultyAttributes)CreateDifficultyCalculator(map).Calculate(steady);
+            Assert.That(fixedRate.RelaxWindDownBonusFraction, Is.Null);
+        }
+
+        [Test]
         public void TestRelaxMultiMissPenaltyHarshnessAndMonotonicity()
         {
             var map = GetBeatmap("diffcalc-test");
