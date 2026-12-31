@@ -10,7 +10,9 @@ using osu.Game.Rulesets.Mods;
 using osu.Game.Rulesets.Osu.Difficulty.Preprocessing;
 using osu.Game.Rulesets.Osu.Difficulty.Skills;
 using osu.Game.Rulesets.Osu.Mods;
+using osu.Game.Rulesets.Osu.Objects;
 using osu.Game.Rulesets.Osu.Scoring;
+using osu.Game.Rulesets.Objects;
 using osu.Game.Rulesets.Scoring;
 using osu.Game.Scoring;
 using osu.Game.Utils;
@@ -98,7 +100,18 @@ namespace osu.Game.Rulesets.Osu.Difficulty
             manualSpinners = attributes.SpinnerCount - automatic;
             manualJudgements = totalHits - automatic;
             maxCombo = Math.Max(0, attributes.MaxCombo - automatic);
-            scoreMaxCombo = Math.Clamp(score.MaxCombo - automatic, 0, maxCombo);
+
+            if (automatic == 0)
+                scoreMaxCombo = Math.Clamp(score.MaxCombo, 0, maxCombo);
+            else if (tryGetManualMaxCombo(score, out int manualMaxCombo))
+                scoreMaxCombo = Math.Clamp(manualMaxCombo, 0, maxCombo);
+            else
+            {
+                // Without per-object results only an upper bound on a manual run is known: the score's
+                // longest run cannot retain automatic spinners, and cannot exceed the manual hits made.
+                int manualSuccessfulHits = Math.Max(0, manualJudgements - countMiss);
+                scoreMaxCombo = Math.Clamp(Math.Min(score.MaxCombo, manualSuccessfulHits), 0, maxCombo);
+            }
 
             accuracy = accuracyWithout(score, automatic);
             countGreat -= automatic;
@@ -611,6 +624,45 @@ namespace osu.Game.Rulesets.Osu.Difficulty
                 return 0;
 
             return Math.Clamp((accuracy * maximum - removed) / (maximum - removed), 0, 1);
+        }
+
+        private static bool tryGetManualMaxCombo(IScoreInfo score, out int manualMaxCombo)
+        {
+            manualMaxCombo = 0;
+
+            if (score is not IScoreWithReplayData { HitEvents: { Count: > 0 } hitEvents })
+                return false;
+
+            int combo = 0;
+
+            foreach (var hitEvent in hitEvents)
+            {
+                if (isAutomaticSpinner(hitEvent.HitObject))
+                    continue;
+
+                if (hitEvent.Result.IncreasesCombo())
+                {
+                    combo++;
+                    manualMaxCombo = Math.Max(manualMaxCombo, combo);
+                }
+                else if (hitEvent.Result.BreaksCombo())
+                    combo = 0;
+            }
+
+            return true;
+        }
+
+        private static bool isAutomaticSpinner(HitObject? hitObject)
+        {
+            while (hitObject != null)
+            {
+                if (hitObject is Spinner { IsAutoCompleted: true })
+                    return true;
+
+                hitObject = hitObject.Parent;
+            }
+
+            return false;
         }
 
         private double aimLength()

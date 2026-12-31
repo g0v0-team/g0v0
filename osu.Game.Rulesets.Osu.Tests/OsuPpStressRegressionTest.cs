@@ -1,4 +1,4 @@
-﻿// Copyright (c) GooGuTeam. Licensed under the MIT Licence.
+// Copyright (c) GooGuTeam. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
@@ -183,6 +183,46 @@ namespace osu.Game.Rulesets.Osu.Tests
             Assert.That(b.attributes.MaxCombo, Is.EqualTo(a.attributes.MaxCombo + 512));
             Assert.That(b.perfect, Is.EqualTo(a.perfect).Within(1).Percent);
             Assert.That(b.imperfect, Is.EqualTo(a.imperfect).Within(1).Percent);
+        }
+
+        [Test]
+        public void TestAutomaticSpinnersDoNotZeroLongestManualCombo()
+        {
+            var ruleset = new OsuRuleset();
+            var map = new OsuBeatmap
+            {
+                BeatmapInfo = { Ruleset = ruleset.RulesetInfo },
+                Difficulty = { OverallDifficulty = 9 },
+                StackLeniency = 0,
+            };
+
+            for (int i = 0; i < 100; i++)
+                map.HitObjects.Add(new Spinner { StartTime = 1000 + i * 35, Duration = 17 });
+
+            for (int i = 0; i < 100; i++)
+            {
+                map.HitObjects.Add(new HitCircle
+                {
+                    StartTime = 5000 + i * 150,
+                    Position = new Vector2(i % 2 == 0 ? 120 : 390, 100 + i % 3 * 60),
+                });
+            }
+
+            Mod[] mods = [new OsuModFlashlight()];
+            var attributes = (OsuDifficultyAttributes)ruleset.CreateDifficultyCalculator(new TestWorkingBeatmap(map)).Calculate(mods);
+            Assert.That(attributes.AutoSpinnerCount, Is.EqualTo(100));
+
+            // 100 automatic spinners run before the missed circle, then 99 circles are hit.
+            var score = new ScoreInfo(map.BeatmapInfo, ruleset.RulesetInfo)
+            {
+                Mods = mods,
+                Accuracy = 1,
+                MaxCombo = 100,
+                Statistics = { [HitResult.Great] = 199, [HitResult.Miss] = 1 },
+            };
+
+            var performance = (OsuPerformanceAttributes)ruleset.CreatePerformanceCalculator().Calculate(score, attributes);
+            Assert.That(performance.Flashlight, Is.GreaterThan(0));
         }
 
         [Test]
