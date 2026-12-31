@@ -89,20 +89,20 @@ namespace osu.Game.Rulesets.Mania.Tests
                 current.Add(i * 4, (random.Next(0, 50) / 3.0, random.Next(0, 100) * 0.5));
 
             var cache = new RankPrefixCache();
-            var values = new double[fractions.Length];
+            double[] values = new double[fractions.Length];
 
             bool query()
             {
-                var times = current.Keys.Select(k => (double)k).ToArray();
-                var levels = current.Values.Select(v => v.Level).ToArray();
-                var weights = current.Values.Select(v => v.Weight).ToArray();
+                double[] times = current.Keys.Select(k => (double)k).ToArray();
+                double[] levels = current.Values.Select(v => v.Level).ToArray();
+                double[] weights = current.Values.Select(v => v.Weight).ToArray();
                 bool result = cache.TryPercentiles(times, levels, weights, fractions, values);
                 if (result)
                 {
                     var curve = new DecreasingRearrangement();
                     for (int i = 0; i < times.Length; i++)
                         curve.AddConstant(levels[i], weights[i]);
-                    var expected = new double[fractions.Length];
+                    double[] expected = new double[fractions.Length];
                     curve.PercentilesDescending(fractions, expected);
                     Assert.That(values, Is.EqualTo(expected));
                     Assert.That(cache.TotalMeasure, Is.EqualTo(curve.TotalMeasure));

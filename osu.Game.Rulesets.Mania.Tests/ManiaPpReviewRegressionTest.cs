@@ -5,7 +5,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using NUnit.Framework;
-using osu.Game.Beatmaps;
 using osu.Game.Beatmaps.ControlPoints;
 using osu.Game.Rulesets.Mania.Beatmaps;
 using osu.Game.Rulesets.Mania.Difficulty;
@@ -16,7 +15,6 @@ using osu.Game.Rulesets.Mania.Mods;
 using osu.Game.Rulesets.Mania.Scoring;
 using osu.Game.Rulesets.Osu;
 using osu.Game.Rulesets.Scoring;
-using osu.Game.Tests.Beatmaps;
 using ManiaNote = osu.Game.Rulesets.Mania.Objects.Note;
 using SunnyNote = osu.Game.Rulesets.Mania.Difficulty.Calculators.Note;
 
@@ -60,14 +58,14 @@ namespace osu.Game.Rulesets.Mania.Tests
                     if (gap < 2 * window)
                     {
                         double room = 1 - Math.Max(0, 2 * reference - gap) / (2 * window - gap);
-                        double reach = Math.Pow(Math.Min(1, (window-reference) / Math.Max(gap, 1)), 5);
+                        double reach = Math.Pow(Math.Min(1, (window - reference) / Math.Max(gap, 1)), 5);
                         a = Math.Min(Math.Clamp(room, 0, 1), reach);
                     }
                     for (int j = 0; j < groups[g].count; j++) advantages.Add(a);
                 }
 
                 advantages.Sort((a, b) => b.CompareTo(a));
-                var expected = new double[101];
+                double[] expected = new double[101];
                 double sum = 0;
                 int taken = 0;
                 for (int q = 0; q < expected.Length; q++)
@@ -106,8 +104,8 @@ namespace osu.Game.Rulesets.Mania.Tests
                 double[] direct(int[] offsets) => times.SelectMany(t => offsets.Select(d => t + d))
                                                       .Append(0).Append(T).Where(t => t >= 0 && t <= T)
                                                       .Distinct().OrderBy(t => t).Select(t => (double)t).ToArray();
-                var expectedBase = direct([0, 501, -499, 1]);
-                var expectedA = direct([0, 1000, -1000]);
+                double[] expectedBase = direct([0, 501, -499, 1]);
+                double[] expectedA = direct([0, 1000, -1000]);
                 var actual = grid.Build();
                 Assert.That(actual.Base, Is.EqualTo(expectedBase));
                 Assert.That(actual.A, Is.EqualTo(expectedA));
@@ -123,7 +121,7 @@ namespace osu.Game.Rulesets.Mania.Tests
         {
             var curve = new DecreasingRearrangement();
             curve.AddConstant(3, 1);
-            var aliased = new[] { 0.9, 0.1 };
+            double[] aliased = new[] { 0.9, 0.1 };
             Assert.Throws<ArgumentException>(() => curve.PercentilesDescending(aliased, aliased));
             Assert.Throws<ArgumentException>(() => curve.PercentilesDescending(new[] { 0.1, 0.9 }, new double[2]));
             Assert.Throws<ArgumentException>(() => curve.PercentilesDescending(new[] { double.NaN }, new double[1]));
@@ -156,9 +154,9 @@ namespace osu.Game.Rulesets.Mania.Tests
                     }
                 }
 
-                var fractions = Enumerable.Range(0, 100).Select(i => i / 99.0)
-                                          .Concat(new[] { 1.0, 0.5, 0.5, 0.0 })
-                                          .OrderByDescending(x => x).ToArray();
+                double[] fractions = Enumerable.Range(0, 100).Select(i => i / 99.0)
+                                               .Concat(new[] { 1.0, 0.5, 0.5, 0.0 })
+                                               .OrderByDescending(x => x).ToArray();
                 double[] actual = new double[fractions.Length];
                 curve.PercentilesDescending(fractions, actual);
                 Assert.That(actual, Is.EqualTo(fractions.Select(curve.Percentile).ToArray()));
@@ -171,9 +169,9 @@ namespace osu.Game.Rulesets.Mania.Tests
             var random = new Random(32849);
             for (int trial = 0; trial < 100; trial++)
             {
-                var grid = Enumerable.Range(0, 100).Select(_ => (double)random.Next(0, 10000)).Distinct().OrderBy(x => x).ToArray();
-                var values = grid.Select(_ => random.NextDouble() * 100).ToArray();
-                var queries = grid.Concat(Enumerable.Range(0, 50).Select(_ => (double)random.Next(-10, 10010))).Distinct().OrderBy(x => x).ToArray();
+                double[] grid = Enumerable.Range(0, 100).Select(_ => (double)random.Next(0, 10000)).Distinct().OrderBy(x => x).ToArray();
+                double[] values = grid.Select(_ => random.NextDouble() * 100).ToArray();
+                double[] queries = grid.Concat(Enumerable.Range(0, 50).Select(_ => (double)random.Next(-10, 10010))).Distinct().OrderBy(x => x).ToArray();
                 Assert.That(MACalculator.StepInterpSorted(queries, grid, values), Is.EqualTo(MACalculator.StepInterp(queries, grid, values)));
 
                 double interpolate(double q)
@@ -188,7 +186,7 @@ namespace osu.Game.Rulesets.Mania.Tests
                 }
 
                 Assert.That(MACalculator.InterpValues(queries, grid, values), Is.EqualTo(queries.Select(interpolate).ToArray()));
-                var cumsum = new double[grid.Length];
+                double[] cumsum = new double[grid.Length];
                 for (int i = 1; i < grid.Length; i++)
                     cumsum[i] = cumsum[i - 1] + values[i - 1] * (grid[i] - grid[i - 1]);
 
@@ -202,7 +200,7 @@ namespace osu.Game.Rulesets.Mania.Tests
                     return cumsum[j] + values[j] * (q - grid[j]);
                 }
 
-                var expected = grid.Select(x => 0.001 * (integral(Math.Min(x + 500, grid[^1])) - integral(Math.Max(x - 500, grid[0])))).ToArray();
+                double[] expected = grid.Select(x => 0.001 * (integral(Math.Min(x + 500, grid[^1])) - integral(Math.Max(x - 500, grid[0])))).ToArray();
                 Assert.That(MACalculator.SmoothOnCorners(grid, values, 500, 0.001, "sum"), Is.EqualTo(expected));
                 var times = Enumerable.Range(0, 300).Select(_ => random.Next(0, 10000)).Concat(grid.Select(x => (int)x)).OrderBy(x => x).ToList();
                 Assert.That(MACalculator.CountWindowSorted(grid, times), Is.EqualTo(grid.Select(t => (double)times.Count(time => time >= t - 500 && time < t + 500)).ToArray()));
@@ -240,7 +238,7 @@ namespace osu.Game.Rulesets.Mania.Tests
             var sparse = new MACalculator.HoldBodyIntegral();
             var random = new Random(58751);
             const int length = 1600;
-            var dense = new double[length];
+            double[] dense = new double[length];
 
             for (int note = 0; note < 80; note++)
             {
