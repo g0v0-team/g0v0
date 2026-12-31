@@ -6,6 +6,7 @@ using System.Linq;
 using NUnit.Framework;
 using osu.Framework.Allocation;
 using osu.Framework.Audio;
+using osu.Framework.Graphics;
 using osu.Framework.Graphics.Containers;
 using osu.Framework.Lists;
 using osu.Framework.Testing;
@@ -39,6 +40,22 @@ namespace osu.Game.Tests.Visual.Gameplay
             CreateSkinTest(TrianglesSkin.CreateInfo(), () => new LegacyBeatmapSkin(new BeatmapInfo(), null));
             AddUntilStep("wait for hud load", () => Player.ChildrenOfType<SkinnableContainer>().All(c => c.ComponentsLoaded));
             AddAssert("hud from default skin", () => AssertComponentsFromExpectedSource(GlobalSkinnableContainers.MainHUDComponents, skinManager.CurrentSkin.Value));
+        }
+
+        [Test]
+        public void TestHUDDependenciesCachedBeforeSkinLookup()
+        {
+            bool hudLookupPerformed = false;
+            CreateSkinTest(TrianglesSkin.CreateInfo(), () => new HUDLookupCheckingSkin(() =>
+            {
+                // The skin lookup takes place while the player is loading, before its HUD components are loaded asynchronously.
+                Assert.That(Player.HUDOverlay, Is.Not.Null);
+                Assert.That(Player.Dependencies.Get<HUDOverlay>(), Is.SameAs(Player.HUDOverlay));
+                Assert.That(Player.Dependencies.Get<GameplayState>(), Is.SameAs(Player.GameplayState));
+                hudLookupPerformed = true;
+            }));
+            AddUntilStep("wait for hud load", () => Player.ChildrenOfType<SkinnableContainer>().All(c => c.ComponentsLoaded));
+            AddAssert("HUD lookup performed", () => hudLookupPerformed);
         }
 
         protected void CreateSkinTest(SkinInfo gameCurrentSkin, Func<ISkin> getBeatmapSkin)
@@ -105,6 +122,25 @@ namespace osu.Game.Tests.Visual.Gameplay
             => new CustomSkinWorkingBeatmap(beatmap, storyboard, Clock, Audio, currentBeatmapSkin);
 
         protected override Ruleset CreatePlayerRuleset() => new TestOsuRuleset();
+
+        private class HUDLookupCheckingSkin : LegacyBeatmapSkin
+        {
+            private readonly Action checkDependencies;
+
+            public HUDLookupCheckingSkin(Action checkDependencies)
+                : base(new BeatmapInfo(), null)
+            {
+                this.checkDependencies = checkDependencies;
+            }
+
+            public override Drawable? GetDrawableComponent(ISkinComponentLookup lookup)
+            {
+                if (lookup is GlobalSkinnableContainerLookup { Lookup: GlobalSkinnableContainers.MainHUDComponents })
+                    checkDependencies();
+
+                return base.GetDrawableComponent(lookup);
+            }
+        }
 
         private class CustomSkinWorkingBeatmap : ClockBackedTestWorkingBeatmap
         {
