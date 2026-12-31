@@ -86,15 +86,45 @@ namespace osu.Game.Tests.NonVisual
         /// A database which cannot be opened because something else is holding it must not be silently copied to a snapshot.
         /// </summary>
         [Test]
-        public void TestDatabaseInUseIsReported()
+        public void TestLockedDatabaseIsNeverCopied()
         {
             string databasePath = createInstallation(RealmAccess.SCHEMA_VERSION);
+            byte[] originalContents = File.ReadAllBytes(databasePath);
 
             using (new FileStream(databasePath, FileMode.Open, FileAccess.Read, FileShare.None))
             using (var storage = new LazerStorage(directory))
             {
-                Assert.That(storage.OpenRealm, Throws.TypeOf<LazerStorageUnavailableException>());
+                if (OperatingSystem.IsWindows())
+                    Assert.That(storage.OpenRealm, Throws.TypeOf<LazerStorageUnavailableException>());
+                else
+                {
+                    // Unix file-sharing locks are advisory; native Realm may still read the database in place.
+                    try
+                    {
+                        using Realm realm = storage.OpenRealm();
+                        Assert.That(realm.Config.DatabasePath, Is.EqualTo(databasePath));
+                        Assert.That(realm.All<BeatmapSetInfo>().Count(), Is.EqualTo(1));
+                    }
+                    catch (LazerStorageUnavailableException)
+                    {
+                        Assert.That(storage.SourceSchemaVersion, Is.Null);
+                    }
+                }
             }
+
+            Assert.That(File.ReadAllBytes(databasePath), Is.EqualTo(originalContents));
+        }
+
+        [Test]
+        public void TestInvalidDatabaseIsReported()
+        {
+            string databasePath = Path.Combine(directory, OsuGameBase.CLIENT_DATABASE_FILENAME);
+            File.WriteAllText(databasePath, "Not a Realm database");
+
+            using var storage = new LazerStorage(directory);
+            Assert.That(storage.OpenRealm, Throws.TypeOf<LazerStorageUnavailableException>());
+            Assert.That(storage.SourceSchemaVersion, Is.Null);
+            Assert.That(File.ReadAllText(databasePath), Is.EqualTo("Not a Realm database"));
         }
 
         private void assertInstallationReadable(ulong schemaVersion)

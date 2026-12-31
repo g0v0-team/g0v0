@@ -1406,7 +1406,7 @@ namespace osu.Game
                 },
             }, toolbar =>
             {
-                Toolbar.TrackScreenVisibility(ScreenStack, LocalConfig, SkinManager);
+                Toolbar.TrackScreenVisibility(ScreenStack, LocalConfig, SkinManager, Scheduler);
 
                 // the toolbar's icon buttons need both a full-screen context menu container and a full-screen popover
                 // container to be present as ancestors, as both need to know the available space around their target.

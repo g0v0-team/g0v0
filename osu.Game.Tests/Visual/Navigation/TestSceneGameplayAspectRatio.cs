@@ -9,6 +9,7 @@ using osu.Framework.Graphics.Containers;
 using osu.Game.Graphics.Cursor;
 using osu.Game.Screens.Menu;
 using osu.Game.Screens.Ranking;
+using osu.Game.Screens.RankingV2;
 using osu.Game.Tests.Resources;
 using osu.Framework.Extensions;
 using osu.Framework.Screens;
@@ -48,6 +49,7 @@ namespace osu.Game.Tests.Visual.Navigation
             SoloResultsScreen results = null!;
             AddStep("configure legacy results", () =>
             {
+                Game.LocalConfig.SetValue(OsuSetting.ResultsScreenStyle, ResultsScreenStyle.FollowSkin);
                 useClassicSkin(true);
                 Game.LocalConfig.SetValue(OsuSetting.LegacySongSelectAspectRatio, ratio);
             });
@@ -64,6 +66,7 @@ namespace osu.Game.Tests.Visual.Navigation
             float windowRatio = 0;
             AddStep("configure modern results", () =>
             {
+                Game.LocalConfig.SetValue(OsuSetting.ResultsScreenStyle, ResultsScreenStyle.FollowSkin);
                 useClassicSkin(false);
                 Game.LocalConfig.SetValue(OsuSetting.LegacySongSelectAspectRatio, LegacySongSelectAspectRatio.WidescreenTall);
             });
@@ -75,7 +78,8 @@ namespace osu.Game.Tests.Visual.Navigation
             AddUntilStep("toolbar hidden live", () => Game.Toolbar.State.Value == Visibility.Hidden && Game.Toolbar.Alpha == 0);
             AddUntilStep("legacy cursor applied live", () => Game.ChildrenOfType<GlobalCursorDisplay>().Single().UseGameplayCursor);
             AddStep("switch back while results are open", () => useClassicSkin(false));
-            AddUntilStep("modern toolbar fully visible", () => Game.Toolbar.IsLoaded && Game.Toolbar.State.Value == Visibility.Visible && Game.Toolbar.Y == 0 && Game.Toolbar.Alpha == 1);
+            AddUntilStep("modern presentation restored", () => results.Presentation.Value, () => Is.EqualTo(ResultsPresentation.Default));
+            AddUntilStep("modern toolbar fully visible", () => (Game.Toolbar.State.Value, Game.Toolbar.Y, Game.Toolbar.Alpha), () => Is.EqualTo((Visibility.Visible, 0f, 1f)));
             AddUntilStep("window ratio restored", () => System.Math.Abs(results.DrawWidth / results.DrawHeight - windowRatio) < 0.01f);
             AddUntilStep("modern cursor restored", () => !Game.ChildrenOfType<GlobalCursorDisplay>().Single().UseGameplayCursor);
             AddAssert("same screen retained", () => ReferenceEquals(Game.ScreenStack.CurrentScreen, results));
