@@ -2,6 +2,7 @@
 // See the LICENCE & LICENCE-OSU file in the repository root for full licence text.
 // Ported from ShikkesoraSIM/torii-osu, commit 8d7f1f25b737263dd140bbe59b0d51b999a7fc24.
 
+using System;
 using osu.Framework.Allocation;
 using osu.Framework.Bindables;
 using osu.Framework.Extensions.ObjectExtensions;
@@ -15,10 +16,7 @@ using osu.Game.Skinning.Select;
 namespace osu.Game.Screens.Select
 {
     /// <summary>
-    /// "mode button" skinning trick. Skins ship a large selection-mode
-    /// Group / Sort / Rankings. This draws the same mode-button graphic as a layer in front of the carousel
-    /// but behind the legacy chrome, so the labels / boxes read on top of it (the footer's own mode button
-    /// is clamped to normal size so it does not cover them again). Positioned to match the footer's.
+    /// Some skins use the mode icon as a full-size header anchored to the footer's mode button.
     /// </summary>
     public partial class LegacyTopDecoration : CompositeDrawable
     {
@@ -31,39 +29,30 @@ namespace osu.Game.Screens.Select
         [Resolved]
         private IBindable<RulesetInfo> ruleset { get; set; } = null!;
 
-        private Sprite background = null!;
         private Sprite icon = null!;
+
+        internal bool HasArtwork => icon.Texture != null;
 
         [BackgroundDependencyLoader]
         private void load()
         {
             RelativeSizeAxes = Axes.Both;
-
-            InternalChildren = new Drawable[]
+            InternalChild = icon = new Sprite
             {
-                // selection-mode background: at the mode button's bottom left (like LegacyFooterButton).
-                background = new Sprite
-                {
-                    Anchor = Anchor.BottomLeft,
-                    Origin = Anchor.BottomLeft,
-                },
-                // mode-*-small icon: offset from the button's bottom left (like LegacyRulesetFooterButton).
-                icon = new Sprite
-                {
-                    Anchor = Anchor.BottomLeft,
-                    Origin = Anchor.Centre,
-                    Y = -35 * 1.6f,
-                    Blending = BlendingParameters.Additive,
-                },
+                Anchor = Anchor.BottomLeft,
+                Origin = Anchor.Centre,
+                Y = -35 * 1.6f,
             };
         }
 
         protected override void Update()
         {
             base.Update();
-
-            background.X = LegacyFooter.ButtonsX(DrawWidth);
-            icon.X = background.X + icon_offset_x;
+            float buttonCentre = LegacyFooter.ButtonsX(DrawWidth) + icon_offset_x;
+            // A full-width header's filters follow the right edge on narrower displays.
+            icon.X = icon.DrawWidth >= DrawWidth && icon.DrawHeight >= DrawHeight
+                ? Math.Min(buttonCentre, DrawWidth - icon.DrawWidth / 2)
+                : buttonCentre;
         }
 
         protected override void LoadComplete()
@@ -76,8 +65,8 @@ namespace osu.Game.Screens.Select
 
         private void updateTextures()
         {
-            background.Texture = skin.GetStableTexture(@"selection-mode");
-            icon.Texture = skin.GetStableTexture($@"mode-{ruleset.Value.ShortName}-small");
+            var texture = skin.GetStableTexture($@"mode-{ruleset.Value.ShortName}-small");
+            icon.Texture = texture != null && LegacyFooterButton.IsDecoration(texture) ? texture : null;
         }
 
         protected override void Dispose(bool isDisposing)

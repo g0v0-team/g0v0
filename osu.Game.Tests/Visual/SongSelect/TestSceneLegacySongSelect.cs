@@ -139,6 +139,14 @@ namespace osu.Game.Tests.Visual.SongSelect
             LoadSongSelect();
             AddUntilStep("legacy top loaded", () => SongSelect.ChildrenOfType<LegacySongSelectTop>().SingleOrDefault()?.IsLoaded == true);
             AddAssert("global footer owns legacy presentation", () => SongSelect.FooterContent.Value.Mode == ScreenFooterContent.FooterMode.Argon && SongSelect.AllowLegacyFooterSkinning);
+            AddUntilStep("legacy footer loaded", () => this.ChildrenOfType<LegacyFooter>().SingleOrDefault()?.IsLoaded == true);
+            AddAssert("song select and footer share the same viewport", () =>
+            {
+                var top = SongSelect.ChildrenOfType<LegacySongSelectTop>().Single().ScreenSpaceDrawQuad;
+                var footer = this.ChildrenOfType<LegacyFooter>().Single().ScreenSpaceDrawQuad;
+                return Vector2.Distance(top.BottomLeft, footer.BottomLeft) < 0.5f
+                       && Vector2.Distance(top.BottomRight, footer.BottomRight) < 0.5f;
+            });
             AddUntilStep("modern filter hidden", () => !SongSelect.ChildrenOfType<FilterControl>().Single().IsPresent);
             AddStep("disable legacy live", () => Config.SetValue(OsuSetting.LegacyFooterUseSkin, false));
             AddUntilStep("modern filter restored", () => SongSelect.ChildrenOfType<FilterControl>().Single().Alpha == 1);

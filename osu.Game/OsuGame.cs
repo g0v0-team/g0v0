@@ -2112,7 +2112,7 @@ namespace osu.Game
             base.UpdateAfterChildren();
 
             float toolbarOffset = (Toolbar?.Position.Y ?? 0) + (Toolbar?.DrawHeight ?? 0);
-            float footerOffset = ScreenFooter.DrawHeight * (1 - (ScreenFooter.Y / ScreenFooterButton.HEIGHT));
+            float footerOffset = screenStackFooter.ReservedHeight;
 
             Toolbar?.UseV2ResultsStyle.Value = ScreenStack.CurrentScreen is ResultsScreen v2Results && v2Results.Presentation.Value is ResultsPresentation.V2 or ResultsPresentation.Argon;
 

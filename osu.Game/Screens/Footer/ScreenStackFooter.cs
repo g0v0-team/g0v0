@@ -42,6 +42,12 @@ namespace osu.Game.Screens.Footer
         /// </summary>
         public readonly ScreenFooter Footer;
 
+        // The skinned song select and its footer share the full viewport. Only reserve space
+        // for the modern footer, including its overlays, and the standalone legacy footer.
+        internal float ReservedHeight => !Footer.DefaultChromeVisible && footerUseSkin.Value
+            ? 0
+            : Footer.DrawHeight * (1 - Footer.Y / ScreenFooterButton.HEIGHT);
+
         /// <summary>
         /// Describes the footer content to be displayed, as requested by the current <see cref="IOsuScreen"/>.
         /// </summary>
