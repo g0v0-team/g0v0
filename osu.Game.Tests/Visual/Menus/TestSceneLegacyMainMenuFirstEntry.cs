@@ -1,10 +1,9 @@
 // Copyright (c) GooGuTeam. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
-using System.Collections.Generic;
 using System.Linq;
 using NUnit.Framework;
-using osu.Framework.Graphics;
+using osu.Framework.Allocation;
 using osu.Framework.Graphics.Containers;
 using osu.Framework.Testing;
 using osu.Game.Configuration;
@@ -28,10 +27,10 @@ namespace osu.Game.Tests.Visual.Menus
             AddUntilStep("legacy menu visible", () => Game.ChildrenOfType<LegacyButtonSystem>().Any(b => b.IsPresent));
             AddWaitStep("finish arrival", 10);
             AddStep("switch to modern", () => Game.LocalConfig.SetValue(OsuSetting.LegacyMainMenu, false));
-            AddUntilStep("modern logo restored", () => mainLogos().Any(l => l.Alpha > 0));
+            AddUntilStep("modern logo restored", () => mainLogo.Alpha > 0);
             AddAssert("modern buttons active", () => Game.ChildrenOfType<ButtonSystem>().Any(b => b.IsPresent));
             AddStep("switch back", () => Game.LocalConfig.SetValue(OsuSetting.LegacyMainMenu, true));
-            AddUntilStep("modern logo hidden", () => mainLogos().All(l => l.Alpha == 0));
+            AddUntilStep("modern logo hidden", () => mainLogo.Alpha == 0);
         }
 
         [Test]
@@ -55,7 +54,7 @@ namespace osu.Game.Tests.Visual.Menus
             AddAssert("exit button hovered", () => InputManager.HoveredDrawables.OfType<LegacyMenuButton>().Any(b => b.Kind == "exit"));
             AddStep("click exit", () => InputManager.Click(MouseButton.Left));
             AddUntilStep("menu exiting", () => Game.ScreenStack.CurrentScreen is not MainMenu);
-            AddAssert("lazer logo stays hidden", () => !mainLogos().Any(l => l.Alpha > 0));
+            AddAssert("lazer logo stays hidden", () => mainLogo.Alpha == 0);
         }
 
         private partial class LegacyMenuTestGame : TestOsuGame
@@ -73,8 +72,8 @@ namespace osu.Game.Tests.Visual.Menus
         }
 
         /// <summary>
-        /// The main menu's logo; the legacy menu's cookie is one too.
+        /// The shared game logo used by the screens, not a decorative logo in an overlay.
         /// </summary>
-        private IEnumerable<OsuLogo> mainLogos() => Game.ChildrenOfType<OsuLogo>().Where(l => l.FindClosestParent<LegacyButtonSystem>() == null);
+        private OsuLogo mainLogo => Game.Dependencies.Get<OsuLogo>();
     }
 }
