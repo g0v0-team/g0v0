@@ -194,7 +194,7 @@ namespace osu.Game.Database
                 if (notification?.State == ProgressNotificationState.Cancelled)
                     break;
 
-                updateNotificationProgress(notification, processedCount, beatmapIds.Count);
+                updateNotificationProgress(notification, NotificationsStrings.ReprocessingStarRatings, processedCount, beatmapIds.Count);
 
                 sleepIfRequired();
 
@@ -267,7 +267,7 @@ namespace osu.Game.Database
                 if (notification?.State == ProgressNotificationState.Cancelled)
                     break;
 
-                updateNotificationProgress(notification, processedCount, beatmapSetIds.Count);
+                updateNotificationProgress(notification, NotificationsStrings.UpdatingOnlineData, processedCount, beatmapSetIds.Count);
 
                 sleepIfRequired();
 
@@ -321,7 +321,7 @@ namespace osu.Game.Database
                 if (notification?.State == ProgressNotificationState.Cancelled)
                     break;
 
-                updateNotificationProgress(notification, processedCount, beatmapIds.Count);
+                updateNotificationProgress(notification, NotificationsStrings.PopulatingBeatmapStatistics, processedCount, beatmapIds.Count);
 
                 sleepIfRequired();
 
@@ -382,7 +382,7 @@ namespace osu.Game.Database
                 if (notification?.State == ProgressNotificationState.Cancelled)
                     break;
 
-                updateNotificationProgress(notification, processedCount, scoreIds.Count);
+                updateNotificationProgress(notification, NotificationsStrings.PopulatingScoreStatistics, processedCount, scoreIds.Count);
 
                 sleepIfRequired();
 
@@ -450,7 +450,7 @@ namespace osu.Game.Database
                 if (notification?.State == ProgressNotificationState.Cancelled)
                     break;
 
-                updateNotificationProgress(notification, processedCount, scoreIds.Count);
+                updateNotificationProgress(notification, NotificationsStrings.UpgradingModMultipliers, processedCount, scoreIds.Count);
 
                 sleepIfRequired();
 
@@ -516,7 +516,7 @@ namespace osu.Game.Database
                 if (notification?.State == ProgressNotificationState.Cancelled)
                     break;
 
-                updateNotificationProgress(notification, processedCount, scoreIds.Count);
+                updateNotificationProgress(notification, NotificationsStrings.UpgradingScoringAlgorithm, processedCount, scoreIds.Count);
 
                 sleepIfRequired();
 
@@ -576,7 +576,7 @@ namespace osu.Game.Database
                 if (notification?.State == ProgressNotificationState.Cancelled)
                     break;
 
-                updateNotificationProgress(notification, processedCount, scoreIds.Count);
+                updateNotificationProgress(notification, NotificationsStrings.AdjustingScoreRanks, processedCount, scoreIds.Count);
 
                 sleepIfRequired();
 
@@ -685,7 +685,7 @@ namespace osu.Game.Database
                     break;
                 }
 
-                updateNotificationProgress(notification, processedCount, beatmapSetIds.Count);
+                updateNotificationProgress(notification, NotificationsStrings.PopulatingSubmissionDates, processedCount, beatmapSetIds.Count);
 
                 sleepIfRequired();
 
@@ -723,7 +723,7 @@ namespace osu.Game.Database
                         if (notification == null)
                         {
                             notification = showProgressNotification(beatmapSetIds.Count, NotificationsStrings.PopulatingSubmissionDates, NotificationsStrings.SubmissionDatesPopulated);
-                            updateNotificationProgress(notification, processedCount, beatmapSetIds.Count);
+                            updateNotificationProgress(notification, NotificationsStrings.PopulatingSubmissionDates, processedCount, beatmapSetIds.Count);
                         }
                     }
                     else
@@ -803,7 +803,7 @@ namespace osu.Game.Database
                 if (notification?.State == ProgressNotificationState.Cancelled)
                     break;
 
-                updateNotificationProgress(notification, processedCount, beatmapIds.Count);
+                updateNotificationProgress(notification, NotificationsStrings.UpdatingUserTags, processedCount, beatmapIds.Count);
 
                 sleepIfRequired();
 
@@ -860,12 +860,12 @@ namespace osu.Game.Database
             config.SetValue(OsuSetting.LastOnlineTagsPopulation, metadataSourceFetchDate);
         }
 
-        private void updateNotificationProgress(ProgressNotification? notification, int processedCount, int totalCount)
+        private void updateNotificationProgress(ProgressNotification? notification, LocalisableString taskText, int processedCount, int totalCount)
         {
             if (notification == null)
                 return;
 
-            notification.Text = notification.Text.ToString().Split('(').First().TrimEnd() + $" ({processedCount} of {totalCount})";
+            notification.Text = NotificationsStrings.BackgroundTaskProgress(taskText, processedCount, totalCount);
             notification.Progress = (float)processedCount / totalCount;
 
             if (processedCount % 100 == 0)
@@ -883,17 +883,19 @@ namespace osu.Game.Database
             }
             else if (processedCount == totalCount)
             {
-                notification.CompletionText = $"{processedCount} {notification.CompletionText}";
+                notification.CompletionText = NotificationsStrings.BackgroundTaskCompleted(processedCount, notification.CompletionText);
                 notification.Progress = 1;
                 notification.State = ProgressNotificationState.Completed;
             }
             else
             {
-                notification.Text = $"{processedCount} of {totalCount} {notification.CompletionText}";
+                LocalisableString incompleteText = NotificationsStrings.BackgroundTaskIncomplete(processedCount, totalCount, notification.CompletionText);
 
                 // We may have arrived here due to user cancellation or completion with failures.
                 if (failedCount > 0)
-                    notification.Text += $" Check logs for issues with {failedCount} failed items.";
+                    incompleteText = NotificationsStrings.WithFailedItems(incompleteText, failedCount.Value);
+
+                notification.Text = incompleteText;
 
                 notification.State = ProgressNotificationState.Cancelled;
             }

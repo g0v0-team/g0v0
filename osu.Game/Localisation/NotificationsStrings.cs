@@ -631,6 +631,26 @@ Click to see what's new!", version);
         /// </summary>
         public static LocalisableString UserTagsUpdated => new TranslatableString(getKey(@"user_tags_updated"), @"beatmaps have had their tags updated. This runs once a month to allow searching user tags.");
 
+        /// <summary>
+        /// "{0} ({1} of {2})"
+        /// </summary>
+        public static LocalisableString BackgroundTaskProgress(LocalisableString taskText, int processedCount, int totalCount) => new TranslatableString(getKey(@"background_task_progress"), @"{0} ({1} of {2})", taskText, processedCount, totalCount);
+
+        /// <summary>
+        /// "{0} {1}"
+        /// </summary>
+        public static LocalisableString BackgroundTaskCompleted(int processedCount, LocalisableString completionText) => new TranslatableString(getKey(@"background_task_completed"), @"{0} {1}", processedCount, completionText);
+
+        /// <summary>
+        /// "{0} of {1} {2}"
+        /// </summary>
+        public static LocalisableString BackgroundTaskIncomplete(int processedCount, int totalCount, LocalisableString completionText) => new TranslatableString(getKey(@"background_task_incomplete"), @"{0} of {1} {2}", processedCount, totalCount, completionText);
+
+        /// <summary>
+        /// "{0} Check logs for issues with {1} failed items."
+        /// </summary>
+        public static LocalisableString WithFailedItems(LocalisableString text, int failedCount) => new TranslatableString(getKey(@"with_failed_items"), @"{0} Check logs for issues with {1} failed items.", text, failedCount);
+
         private static string getKey(string key) => $@"{prefix}:{key}";
     }
 }
