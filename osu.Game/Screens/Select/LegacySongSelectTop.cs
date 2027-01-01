@@ -57,10 +57,10 @@ namespace osu.Game.Screens.Select
         private Drawable groupDropdown = null!;
         private Drawable sortDropdown = null!;
         private Drawable groupTabs = null!;
-        private Drawable searchBox = null!;
+        private LegacySearchBox searchBox = null!;
+        private LegacyTopDecoration decoration = null!;
         private Sprite searchBackground = null!;
 
-        private LegacyTopDecoration decoration = null!;
         private LegacyBeatmapInfoPanel infoPanel = null!;
         private Container proxyHome = null!;
         private Drawable[]? frontProxies;
@@ -115,9 +115,8 @@ namespace osu.Game.Screens.Select
 
             InternalChildren = new[]
             {
-                // The skin's skinnable "mode button" decoration (selection-mode + mode-*-small), placed
-                // between the songselect-top (behind, added by rebuildTopLayers) and the beatmap info /
-                // Group / Sort / Rankings (in front). order: labels > skinnable top > default.
+                // Skinned headers can include the labels and tabs, but the interactive fields
+                // and the beatmap details must remain visible above the artwork.
                 decoration = new LegacyTopDecoration { Depth = 2 },
                 infoPanel = new LegacyBeatmapInfoPanel
                 {
@@ -174,8 +173,8 @@ namespace osu.Game.Screens.Select
                 searchBox = new LegacySearchBox
                 {
                     Anchor = Anchor.TopRight,
-                    Origin = Anchor.TopLeft,
-                    Position = new Vector2(-220, 54) * 1.6f,
+                    Origin = Anchor.TopRight,
+                    Position = new Vector2(-5, 54) * 1.6f,
                     Current = { BindTarget = FilterControl.SearchQuery },
                 },
                 proxyHome = new Container
@@ -189,7 +188,6 @@ namespace osu.Game.Screens.Select
 
             frontProxies = new[]
             {
-                createProxy(decoration, ScreenFrontLayer.Depths.SELECTION_MODE),
                 createProxy(groupDropdown, ScreenFrontLayer.Depths.TOP_CONTROLS),
                 createProxy(sortDropdown, ScreenFrontLayer.Depths.TOP_CONTROLS),
                 createProxy(infoPanel.StatsLine, ScreenFrontLayer.Depths.TOP_CONTROLS),
@@ -265,6 +263,9 @@ namespace osu.Game.Screens.Select
         protected override void Update()
         {
             base.Update();
+
+            // Wide headers can supply their own search icon in the label slot.
+            searchBox.ShowLabel = !decoration.HasArtwork;
             updateFrontLayer();
         }
 

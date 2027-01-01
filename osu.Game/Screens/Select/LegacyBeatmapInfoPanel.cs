@@ -141,9 +141,15 @@ namespace osu.Game.Screens.Select
                     Shadow = true,
                     Alpha = 0,
                 },
-                // It has a higher depth so it always stays behind the detail lines when a long / tall title
-                // overlaps them.
-                titleText = line(new Vector2(34, -3), 28, FontWeight.Light, depth: 1),
+                titleText = new TruncatingSpriteText
+                {
+                    Position = new Vector2(34, -3),
+                    RelativeSizeAxes = Axes.X,
+                    Padding = new MarginPadding { Right = 34 + 16 },
+                    Font = LegacyFonts.Get(28, FontWeight.Light),
+                    Shadow = true,
+                    Depth = 1,
+                },
                 mapperText = line(new Vector2(37, 19), 18, FontWeight.Light),
                 lengthLine = flowLine(new Vector2(2, 38)),
                 countsText = line(new Vector2(2, 58), 18, FontWeight.Bold),
@@ -157,14 +163,13 @@ namespace osu.Game.Screens.Select
                 },
             };
 
-            static OsuSpriteText line(Vector2 position, float size, FontWeight weight, float depth = 0) => new OsuSpriteText
+            static OsuSpriteText line(Vector2 position, float size, FontWeight weight) => new OsuSpriteText
             {
                 Anchor = Anchor.TopLeft,
                 Origin = Anchor.TopLeft,
                 Position = position,
                 Font = LegacyFonts.Get(size, weight),
                 Shadow = true,
-                Depth = depth,
             };
 
             static FillFlowContainer flowLine(Vector2 position) => new FillFlowContainer

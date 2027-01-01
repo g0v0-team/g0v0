@@ -101,11 +101,7 @@ namespace osu.Game.Skinning.Select
             // stats card goes on top, and the skin's cosmetic selection-mode on top of that.
             var bottomTexture = useSkin ? (skin.GetStableTexture(@"songselect-bottom") ?? skins.DefaultClassicSkin.GetStableTexture(@"songselect-bottom")) : null;
 
-            // Some skins put the footer inside a huge "selection-mode" (the same texture as
-            // the skinnable-top decoration, whose bottom part is the footer design). That bottom part
-            // is drawn as a cosmetic above the stats card (it covers performance / acc / lvl and
-            // has a transparent circle for the avatar). Note: use the `skin` lookup directly, because
-            // skins.CurrentSkin.Value.GetTexture returns null for legacy skin textures (there is no transformer).
+            // Some skins combine the whole footer and screen artwork in selection-mode.
             var modeTexture = useSkin ? skin.GetStableTexture(@"selection-mode") : null;
             bool skinFooterDecoration = modeTexture != null && Math.Max(modeTexture.DisplayWidth, modeTexture.DisplayHeight) > 90;
 
@@ -167,26 +163,14 @@ namespace osu.Game.Skinning.Select
                                 Y = 2 * 1.6f,
                             },
                         },
-                        // Front layer: the skin's cosmetic selection-mode, above the stats card
-                        // (covering performance / acc / lvl; the transparent circle shows the avatar). Same texture and
-                        // X as the decoration above so it lines up; cropped to the footer band so
-                        // its top design does not climb above the song select chrome.
-                        new Container
+                        // Keep the entire artwork in one layer so its transparent areas, the stats
+                        // card and the footer buttons all use the same bottom-left origin.
+                        modeDecoration = new Sprite
                         {
-                            RelativeSizeAxes = Axes.X,
-                            Width = 1,
-                            Height = 110,
+                            Texture = skinFooterDecoration ? modeTexture : null,
                             Anchor = Anchor.BottomLeft,
                             Origin = Anchor.BottomLeft,
-                            Masking = true,
-                            Alpha = skinFooterDecoration ? 1 : 0,
-                            Child = modeDecoration = new Sprite
-                            {
-                                Texture = modeTexture,
-                                Anchor = Anchor.BottomLeft,
-                                Origin = Anchor.BottomLeft,
-                                X = buttons_pos_16_9,
-                            },
+                            X = buttons_pos_16_9,
                         },
                         // The footer buttons (mode / mods / random / options), above the selection-mode decoration
                         // so their hover -over glow is not covered. Same X as components, synced in Update().

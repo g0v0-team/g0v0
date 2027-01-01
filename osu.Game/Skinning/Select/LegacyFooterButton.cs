@@ -44,6 +44,8 @@ namespace osu.Game.Skinning.Select
         // Beyond this the texture is footer decoration art, not a button glyph.
         private const float max_glyph_dimension = 250;
 
+        internal static bool IsDecoration(Texture texture) => Math.Max(texture.DisplayWidth, texture.DisplayHeight) > max_glyph_dimension;
+
         public LegacyFooterButton(string kind)
         {
             this.kind = kind;
@@ -69,7 +71,7 @@ namespace osu.Game.Skinning.Select
                 // A decoration-sized texture is no use as a button glyph (some skins put
                 // the whole footer art in these slots); fall back to the bundled classic glyph
                 // instead of drawing it huge over everything.
-                if (tex != null && Math.Max(tex.DisplayWidth, tex.DisplayHeight) > max_glyph_dimension)
+                if (tex != null && IsDecoration(tex))
                     tex = skins.DefaultClassicSkin.GetStableTexture(name);
 
                 return tex;

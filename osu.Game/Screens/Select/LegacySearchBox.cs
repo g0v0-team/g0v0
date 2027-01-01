@@ -28,6 +28,13 @@ namespace osu.Game.Screens.Select
     {
         public Bindable<string> Current { get; } = new Bindable<string>();
 
+        private OsuSpriteText label = null!;
+
+        internal bool ShowLabel
+        {
+            set => label.Alpha = value ? 1 : 0;
+        }
+
         private const float font_size = 13 * 1.6f;
         private const float line_height = font_size * 1.25f;
 
@@ -42,7 +49,6 @@ namespace osu.Game.Screens.Select
                 Masking = true,
                 Children = new Drawable[]
                 {
-                    // their top through selection-mode often cover the label, leaving the text box's start as the edge to line up with.
                     new FillFlowContainer
                     {
                         AutoSizeAxes = Axes.X,
@@ -50,7 +56,7 @@ namespace osu.Game.Screens.Select
                         Direction = FillDirection.Horizontal,
                         Children = new Drawable[]
                         {
-                            new OsuSpriteText
+                            label = new OsuSpriteText
                             {
                                 Anchor = Anchor.CentreLeft,
                                 Origin = Anchor.CentreLeft,

@@ -49,11 +49,10 @@ namespace osu.Game.Tests.Visual
 
         protected ScalingContainer ScalingContainer { get; }
 
-        private float footerOffset => ScreenFooter.DrawHeight * (1 - (ScreenFooter.Y / ScreenFooterButton.HEIGHT));
+        private readonly ScreenStackFooter screenStackFooter;
 
         protected ScreenTestScene()
         {
-            ScreenStackFooter screenStackFooter;
             ScreenFooter.InputReceptor inputReceptor;
 
             base.Content.Add(ScalingContainer = new ScalingContainer(ScalingMode.Everything)
@@ -132,7 +131,7 @@ namespace osu.Game.Tests.Visual
             // Matches OsuGame implementation.
             Stack.Padding = new MarginPadding
             {
-                Bottom = footerOffset,
+                Bottom = screenStackFooter.ReservedHeight,
             };
         }
 

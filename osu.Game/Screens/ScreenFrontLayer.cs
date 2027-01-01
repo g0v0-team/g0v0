@@ -103,11 +103,9 @@ namespace osu.Game.Screens
             /// </summary>
             public const float MODE_MENU = 2;
 
-            public const float SONG_SELECT_TOP = 1.75f;
-
-            public const float SELECTION_MODE = 1.5f;
-
             public const float FOREGROUND = 1;
+
+            public const float SONG_SELECT_TOP = 0.5f;
 
             public const float TOP_CONTROLS = 0;
 
