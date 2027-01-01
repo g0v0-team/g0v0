@@ -1,5 +1,5 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
-// See the LICENCE-OSU file in the repository root for full licence text.
+﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh> & GooGuTeam. Licensed under the MIT Licence.
+// See the LICENCE & LICENCE-OSU file in the repository root for full licence text.
 
 #nullable disable
 
@@ -70,8 +70,13 @@ namespace osu.Game.Tests.Visual.Gameplay
             // These samples are timeline clips rather than fire-and-forget events, so the one covering
             // the position the skip landed on keeps playing from inside its clip instead of being restarted.
             // The gameplay clock keeps running after the skip, so the sample starting at 0 may legitimately have started by the time these are checked.
-            AddAssert("sample covering the seek position plays", () => sampleAt(-5000).IsPlaying);
-            AddAssert("resumed from inside its clip", () => sampleAt(-5000).CurrentPlaybackTime, () => Is.GreaterThan(4000));
+            // Playing can report an enqueued playback start before the audio thread has applied the seek.
+            // Wait for both playback and the in-clip position, not just the requested playing state.
+            AddUntilStep("sample covering the seek position resumes from inside its clip", () =>
+            {
+                var sample = sampleAt(-5000);
+                return sample.IsPlaying && sample.CurrentPlaybackTime > 4000;
+            });
             AddAssert("sample the seek passed is stopped", () => !sampleAt(-7000).IsPlaying && sampleAt(-7000).CurrentPlaybackTime == 0);
             AddAssert("samples not yet reached are stopped", () => allStoryboardSamples.Where(s => startTimeOf(s) > Player.GameplayClockContainer.CurrentTime).All(s => !s.IsPlaying));
 
