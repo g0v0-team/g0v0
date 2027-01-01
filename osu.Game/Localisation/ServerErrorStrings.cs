@@ -39,9 +39,9 @@ namespace osu.Game.Localisation
         {
             return key switch
             {
-                // These keys are sent together with a free-form details["error"] override on the server, which replaces
+                // These keys are raised together with a free-form `message` override on the server, which replaces
                 // the canonical message. Localising them would hide that text, so the server's own message is used.
-                @"invalid_request" or @"internal_error" or @"score_not_found" or @"user_not_verified" or null or @"" => notLocalised,
+                @"invalid_request" or @"internal_error" or @"score_not_found" or null or @"" => notLocalised,
                 _ => key switch
                 {
                     @"account_restricted" => AccountRestricted,
@@ -58,6 +58,7 @@ namespace osu.Game.Localisation
                     @"beatmapset_has_been_rated" => BeatmapsetHasBeenRated,
                     @"beatmapset_has_not_been_played" => BeatmapsetHasNotBeenPlayed,
                     @"beatmapset_ids_too_many" => BeatmapsetIdsTooMany,
+                    @"beatmapset_mismatch_playlist_item" => BeatmapsetMismatchPlaylistItem,
                     @"beatmapset_not_found" => BeatmapsetNotFound,
                     @"beatmapset_rating_forbidden" => BeatmapsetRatingForbidden,
                     @"cannot_add_relationship_to_self" => CannotAddRelationshipToSelf,
@@ -67,8 +68,10 @@ namespace osu.Game.Localisation
                     @"cannot_delete_current_trusted_device" => CannotDeleteCurrentTrustedDevice,
                     @"cannot_leave_as_team_leader" => CannotLeaveAsTeamLeader,
                     @"channel_not_found" => ChannelNotFound,
+                    @"email_send_failed" => EmailSendFailed,
                     @"error_processing_image" => ErrorProcessingImage(argument ?? string.Empty),
                     @"failed_connect_osu_servers" => FailedConnectOsuServers,
+                    @"fields_invalid" => FieldsInvalid(argument ?? string.Empty),
                     @"fields_missing" => FieldsMissing(argument ?? string.Empty),
                     @"file_empty" => FileEmpty,
                     @"file_size_exceeds_limit" => FileSizeExceedsLimit,
@@ -115,17 +118,21 @@ namespace osu.Game.Localisation
                     @"oauth_app_not_found" => OauthAppNotFound,
                     @"password_incorrect" => PasswordIncorrect,
                     @"password_required" => PasswordRequired,
+                    @"password_reset_code_invalid" => PasswordResetCodeInvalid,
+                    @"password_too_short" => PasswordTooShort,
                     @"playlist_empty_on_creation" => PlaylistEmptyOnCreation,
                     @"playlist_item_already_played" => PlaylistItemAlreadyPlayed,
                     @"playlist_item_expired" => PlaylistItemExpired,
                     @"playlist_item_not_found" => PlaylistItemNotFound,
                     @"playlist_not_found" => PlaylistNotFound,
                     @"playlist_win_condition_invalid" => PlaylistWinConditionInvalid,
+                    @"rate_limited" => RateLimited,
                     @"redirect_uri_not_allowed" => RedirectUriNotAllowed,
                     @"refresh_token_required" => RefreshTokenRequired,
                     @"relationship_not_found" => RelationshipNotFound,
                     @"relationship_type_mismatch" => RelationshipTypeMismatch,
                     @"replay_file_not_found" => ReplayFileNotFound,
+                    @"required_mods_missing" => RequiredModsMissing,
                     @"room_ended_cannot_accept_new" => RoomEndedCannotAcceptNew,
                     @"room_has_ended" => RoomHasEnded,
                     @"room_invalid_password" => RoomInvalidPassword,
@@ -140,6 +147,7 @@ namespace osu.Game.Localisation
                     @"score_token_room_mismatch" => ScoreTokenRoomMismatch,
                     @"score_token_user_mismatch" => ScoreTokenUserMismatch,
                     @"screenshot_not_found" => ScreenshotNotFound,
+                    @"service_unavailable" => ServiceUnavailable,
                     @"session_fallback_unneeded" => SessionFallbackUnneeded,
                     @"session_not_found" => SessionNotFound,
                     @"short_name_already_exists" => ShortNameAlreadyExists,
@@ -151,12 +159,17 @@ namespace osu.Game.Localisation
                     @"totp_already_enabled" => TotpAlreadyEnabled,
                     @"totp_code_required" => TotpCodeRequired,
                     @"totp_not_enabled" => TotpNotEnabled,
+                    @"totp_unavailable_switched_to_mail" => TotpUnavailableSwitchedToMail,
                     @"trusted_device_not_found" => TrustedDeviceNotFound,
                     @"unknown" => Unknown,
+                    @"unsupported_beatmapset_search_filter" => UnsupportedBeatmapsetSearchFilter(argument ?? string.Empty),
                     @"user_already_team_member" => UserAlreadyTeamMember,
                     @"user_not_found" => UserNotFound,
                     @"user_not_team_member" => UserNotTeamMember,
+                    @"user_not_verified" => UserNotVerified,
                     @"username_exists" => UsernameExists,
+                    @"verification_failed" => VerificationFailed,
+                    @"verification_reissue_unavailable" => VerificationReissueUnavailable,
                     @"you_are_not_in_channel" => YouAreNotInChannel,
                     @"you_cannot_end_realtime_room_by_api" => YouCannotEndRealtimeRoom,
                     @"you_cannot_end_room" => YouCannotEndRoom,
@@ -238,6 +251,11 @@ namespace osu.Game.Localisation
         public static LocalisableString BeatmapsetIdsTooMany => new TranslatableString(getKey(@"beatmapset_ids_too_many"), @"beatmapset_ids cannot exceed 50 items");
 
         /// <summary>
+        /// "Beatmapset mismatch in playlist item"
+        /// </summary>
+        public static LocalisableString BeatmapsetMismatchPlaylistItem => new TranslatableString(getKey(@"beatmapset_mismatch_playlist_item"), @"Beatmapset mismatch in playlist item");
+
+        /// <summary>
         /// "Beatmapset not found"
         /// </summary>
         public static LocalisableString BeatmapsetNotFound => new TranslatableString(getKey(@"beatmapset_not_found"), @"Beatmapset not found");
@@ -283,6 +301,11 @@ namespace osu.Game.Localisation
         public static LocalisableString ChannelNotFound => new TranslatableString(getKey(@"channel_not_found"), @"Channel not found");
 
         /// <summary>
+        /// "Failed to send the email. Please try again later."
+        /// </summary>
+        public static LocalisableString EmailSendFailed => new TranslatableString(getKey(@"email_send_failed"), @"Failed to send the email. Please try again later.");
+
+        /// <summary>
         /// "Error processing image: {0}"
         /// </summary>
         public static LocalisableString ErrorProcessingImage(string argument) => new TranslatableString(getKey(@"error_processing_image"), @"Error processing image: {0}", argument);
@@ -291,6 +314,11 @@ namespace osu.Game.Localisation
         /// "Failed to connect to osu! servers"
         /// </summary>
         public static LocalisableString FailedConnectOsuServers => new TranslatableString(getKey(@"failed_connect_osu_servers"), @"Failed to connect to osu! servers");
+
+        /// <summary>
+        /// "The following fields are invalid or missing: {0}"
+        /// </summary>
+        public static LocalisableString FieldsInvalid(string argument) => new TranslatableString(getKey(@"fields_invalid"), @"The following fields are invalid or missing: {0}", argument);
 
         /// <summary>
         /// "The following fields are required: {0}"
@@ -303,9 +331,9 @@ namespace osu.Game.Localisation
         public static LocalisableString FileEmpty => new TranslatableString(getKey(@"file_empty"), @"File cannot be empty");
 
         /// <summary>
-        /// "File size exceeds 10MB limit"
+        /// "File size exceeds the limit"
         /// </summary>
-        public static LocalisableString FileSizeExceedsLimit => new TranslatableString(getKey(@"file_size_exceeds_limit"), @"File size exceeds 10MB limit");
+        public static LocalisableString FileSizeExceedsLimit => new TranslatableString(getKey(@"file_size_exceeds_limit"), @"File size exceeds the limit");
 
         /// <summary>
         /// "You are not permitted to perform this action"
@@ -318,9 +346,9 @@ namespace osu.Game.Localisation
         public static LocalisableString ForbiddenNotOwner => new TranslatableString(getKey(@"forbidden_not_owner"), @"Forbidden: Not the owner of this app");
 
         /// <summary>
-        /// "Image size exceeds the limit of {0}"
+        /// "Image dimensions exceed the limit of {0}"
         /// </summary>
-        public static LocalisableString ImageDimensionsExceedLimit(string argument) => new TranslatableString(getKey(@"image_dimensions_exceed_limit"), @"Image size exceeds the limit of {0}", argument);
+        public static LocalisableString ImageDimensionsExceedLimit(string argument) => new TranslatableString(getKey(@"image_dimensions_exceed_limit"), @"Image dimensions exceed the limit of {0}", argument);
 
         /// <summary>
         /// "Incorrect sign-in"
@@ -523,6 +551,16 @@ namespace osu.Game.Localisation
         public static LocalisableString PasswordRequired => new TranslatableString(getKey(@"password_required"), @"Password required");
 
         /// <summary>
+        /// "Verification code invalid or expired"
+        /// </summary>
+        public static LocalisableString PasswordResetCodeInvalid => new TranslatableString(getKey(@"password_reset_code_invalid"), @"Verification code invalid or expired");
+
+        /// <summary>
+        /// "Password must be at least 6 characters"
+        /// </summary>
+        public static LocalisableString PasswordTooShort => new TranslatableString(getKey(@"password_too_short"), @"Password must be at least 6 characters");
+
+        /// <summary>
         /// "At least one playlist item is required to create a room"
         /// </summary>
         public static LocalisableString PlaylistEmptyOnCreation => new TranslatableString(getKey(@"playlist_empty_on_creation"), @"At least one playlist item is required to create a room");
@@ -553,6 +591,11 @@ namespace osu.Game.Localisation
         public static LocalisableString PlaylistWinConditionInvalid => new TranslatableString(getKey(@"playlist_win_condition_invalid"), @"Invalid win condition for playlist item (maybe freestyle is enabled?)");
 
         /// <summary>
+        /// "Too many requests. Please try again later."
+        /// </summary>
+        public static LocalisableString RateLimited => new TranslatableString(getKey(@"rate_limited"), @"Too many requests. Please try again later.");
+
+        /// <summary>
         /// "Redirect URI not allowed for this client"
         /// </summary>
         public static LocalisableString RedirectUriNotAllowed => new TranslatableString(getKey(@"redirect_uri_not_allowed"), @"Redirect URI not allowed for this client");
@@ -576,6 +619,11 @@ namespace osu.Game.Localisation
         /// "Replay file not found"
         /// </summary>
         public static LocalisableString ReplayFileNotFound => new TranslatableString(getKey(@"replay_file_not_found"), @"Replay file not found");
+
+        /// <summary>
+        /// "Required mods are missing for this playlist item"
+        /// </summary>
+        public static LocalisableString RequiredModsMissing => new TranslatableString(getKey(@"required_mods_missing"), @"Required mods are missing for this playlist item");
 
         /// <summary>
         /// "Room has ended and cannot accept new participants"
@@ -648,6 +696,11 @@ namespace osu.Game.Localisation
         public static LocalisableString ScreenshotNotFound => new TranslatableString(getKey(@"screenshot_not_found"), @"Screenshot not found");
 
         /// <summary>
+        /// "Service temporarily unavailable, please try again later."
+        /// </summary>
+        public static LocalisableString ServiceUnavailable => new TranslatableString(getKey(@"service_unavailable"), @"Service temporarily unavailable, please try again later.");
+
+        /// <summary>
         /// "Fallback is unnecessary for the current session"
         /// </summary>
         public static LocalisableString SessionFallbackUnneeded => new TranslatableString(getKey(@"session_fallback_unneeded"), @"Fallback is unnecessary for the current session");
@@ -703,6 +756,11 @@ namespace osu.Game.Localisation
         public static LocalisableString TotpNotEnabled => new TranslatableString(getKey(@"totp_not_enabled"), @"TOTP is not enabled for this user");
 
         /// <summary>
+        /// "User TOTP is unavailable, switched to email verification"
+        /// </summary>
+        public static LocalisableString TotpUnavailableSwitchedToMail => new TranslatableString(getKey(@"totp_unavailable_switched_to_mail"), @"User TOTP is unavailable, switched to email verification");
+
+        /// <summary>
         /// "Trusted device not found"
         /// </summary>
         public static LocalisableString TrustedDeviceNotFound => new TranslatableString(getKey(@"trusted_device_not_found"), @"Trusted device not found");
@@ -711,6 +769,11 @@ namespace osu.Game.Localisation
         /// "Something bad has happened, please try again later."
         /// </summary>
         public static LocalisableString Unknown => new TranslatableString(getKey(@"unknown"), @"Something bad has happened, please try again later.");
+
+        /// <summary>
+        /// "These beatmap search filters are not supported on this server: {0}"
+        /// </summary>
+        public static LocalisableString UnsupportedBeatmapsetSearchFilter(string argument) => new TranslatableString(getKey(@"unsupported_beatmapset_search_filter"), @"These beatmap search filters are not supported on this server: {0}", argument);
 
         /// <summary>
         /// "User is already a member of the team"
@@ -728,9 +791,24 @@ namespace osu.Game.Localisation
         public static LocalisableString UserNotTeamMember => new TranslatableString(getKey(@"user_not_team_member"), @"User is not a member of the team");
 
         /// <summary>
+        /// "User not verified"
+        /// </summary>
+        public static LocalisableString UserNotVerified => new TranslatableString(getKey(@"user_not_verified"), @"User not verified");
+
+        /// <summary>
         /// "Username Exists"
         /// </summary>
         public static LocalisableString UsernameExists => new TranslatableString(getKey(@"username_exists"), @"Username Exists");
+
+        /// <summary>
+        /// "Verification failed"
+        /// </summary>
+        public static LocalisableString VerificationFailed => new TranslatableString(getKey(@"verification_failed"), @"Verification failed");
+
+        /// <summary>
+        /// "Verification code cannot be reissued for the current session"
+        /// </summary>
+        public static LocalisableString VerificationReissueUnavailable => new TranslatableString(getKey(@"verification_reissue_unavailable"), @"Verification code cannot be reissued for the current session");
 
         /// <summary>
         /// "You are not in this channel"
