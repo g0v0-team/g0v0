@@ -83,7 +83,14 @@ namespace osu.Game.Overlays.FirstRunSetup
 
         private void updateSignedInState()
         {
-            signedInFlow.FadeTo(apiState.Value == APIState.Online ? 1 : 0, 200, Easing.OutQuint);
+            // API state changes can arrive from the API thread, so defer the transform to the update thread.
+            Schedule(() =>
+            {
+                if (IsDisposed)
+                    return;
+
+                signedInFlow.FadeTo(apiState.Value == APIState.Online ? 1 : 0, 200, Easing.OutQuint);
+            });
         }
     }
 }
