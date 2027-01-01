@@ -233,7 +233,6 @@ namespace osu.Game.Configuration
             SetDefault(OsuSetting.Version, string.Empty);
 
             SetDefault(OsuSetting.ShowFirstRunSetup, true);
-            SetDefault(OsuSetting.ShowMobileDisclaimer, RuntimeInfo.IsMobile);
 
             SetDefault(OsuSetting.ScreenshotFormat, ScreenshotFormat.Jpg);
             SetDefault(OsuSetting.ScreenshotCaptureMenuCursor, false);
@@ -540,7 +539,6 @@ namespace osu.Game.Configuration
         MultiplayerShowInProgressFilter,
         MultiplayerShowFullFilter,
         BeatmapListingFeaturedArtistFilter,
-        ShowMobileDisclaimer,
         EditorShowStoryboard,
         EditorSubmissionNotifyOnDiscussionReplies,
         EditorSubmissionLoadInBrowserAfterSubmission,
@@ -632,6 +630,7 @@ namespace osu.Game.Configuration
         /// JSON map of ruleset short name to default <see cref="osu.Game.Rulesets.Mods.ModPreset"/> GUID.
         /// </summary>
         DefaultModPresets,
+
         /// <summary>
         /// Whether festivities such as christmas are applied to the game.
         /// </summary>

@@ -13,14 +13,12 @@ using osu.Framework.Audio.Sample;
 using osu.Framework.Bindables;
 using osu.Framework.Graphics;
 using osu.Framework.Graphics.Containers;
-using osu.Framework.Graphics.Sprites;
 using osu.Framework.Input.Bindings;
 using osu.Framework.Input.Events;
 using osu.Framework.Localisation;
 using osu.Framework.Logging;
 using osu.Framework.Platform;
 using osu.Framework.Screens;
-using osu.Framework.Threading;
 using osu.Game.Audio;
 using osu.Game.Beatmaps;
 using osu.Game.Configuration;
@@ -28,7 +26,6 @@ using osu.Game.Graphics;
 using osu.Game.Graphics.Containers;
 using osu.Game.Input.Bindings;
 using osu.Game.IO;
-using osu.Game.Localisation;
 using osu.Game.Online.API;
 using osu.Game.Online.Matchmaking;
 using osu.Game.Overlays;
@@ -100,7 +97,6 @@ namespace osu.Game.Screens.Menu
 
         private Bindable<double> holdDelay;
         private Bindable<bool> loginDisplayed;
-        private Bindable<bool> showMobileDisclaimer;
         private Bindable<bool> legacyMenuEnabled;
         private Bindable<bool> festiveTheming;
         private Bindable<MainMenuLightingStyle> mainMenuLightingStyle;
@@ -182,7 +178,6 @@ namespace osu.Game.Screens.Menu
         {
             holdDelay = config.GetBindable<double>(OsuSetting.UIHoldActivationDelay);
             loginDisplayed = statics.GetBindable<bool>(Static.LoginOverlayDisplayed);
-            showMobileDisclaimer = config.GetBindable<bool>(OsuSetting.ShowMobileDisclaimer);
             legacyMenuEnabled = config.GetBindable<bool>(OsuSetting.LegacyMainMenu);
             festiveTheming = config.GetBindable<bool>(OsuSetting.FestiveTheming);
             mainMenuLightingStyle = config.GetBindable<MainMenuLightingStyle>(OsuSetting.MainMenuLightingStyle);
@@ -603,9 +598,6 @@ namespace osu.Game.Screens.Menu
                 dialogOverlay?.Push(new StorageErrorDialog(osuStorage, osuStorage.Error));
         }
 
-        [CanBeNull]
-        private ScheduledDelegate mobileDisclaimerSchedule;
-
         private void attachLogoToButtons(OsuLogo logo)
         {
             Buttons.SetOsuLogo(logo);
@@ -672,20 +664,7 @@ namespace osu.Game.Screens.Menu
 
         private void triggerFirstInteractionOverlays()
         {
-            if (showMobileDisclaimer.Value)
-            {
-                mobileDisclaimerSchedule?.Cancel();
-                mobileDisclaimerSchedule = Scheduler.AddDelayed(() =>
-                {
-                    dialogOverlay?.Push(new MobileDisclaimerDialog(() =>
-                    {
-                        showMobileDisclaimer.Value = false;
-                        displayLoginIfApplicable();
-                    }));
-                }, 500);
-            }
-            else
-                displayLoginIfApplicable();
+            displayLoginIfApplicable();
         }
 
         private void displayLoginIfApplicable()
@@ -908,26 +887,6 @@ namespace osu.Game.Screens.Menu
         private void loadQuickPlay() => this.Push(new ScreenIntro(MatchmakingPoolType.QuickPlay));
 
         private void loadRankedPlay() => this.Push(new ScreenIntro(MatchmakingPoolType.RankedPlay));
-
-        private partial class MobileDisclaimerDialog : PopupDialog
-        {
-            public MobileDisclaimerDialog(Action confirmed)
-            {
-                HeaderText = ButtonSystemStrings.MobileDisclaimerHeader;
-                BodyText = ButtonSystemStrings.MobileDisclaimerBody;
-
-                Icon = FontAwesome.Solid.SmileBeam;
-
-                Buttons = new PopupDialogButton[]
-                {
-                    new PopupDialogOkButton
-                    {
-                        Text = ButtonSystemStrings.MobileDisclaimerOkButton,
-                        Action = confirmed,
-                    },
-                };
-            }
-        }
 
         /// <summary>
         /// Renders <see cref="MenuTipDisplay"/>'s tip texts in the legacy MenuTip layout and timing:
