@@ -54,8 +54,7 @@ namespace osu.Game.Tests.Visual.SongSelect
         [FlakyTest]
         public void TestSetTraversal()
         {
-            AddBeatmaps(3, splitApart: true);
-            AddBeatmaps(3, splitApart: false);
+            addBeatmaps((3, true), (3, false));
             WaitForDrawablePanels();
 
             SelectNextSet();
@@ -80,8 +79,7 @@ namespace osu.Game.Tests.Visual.SongSelect
         [Test]
         public void TestBeatmapTraversal()
         {
-            AddBeatmaps(3, splitApart: true);
-            AddBeatmaps(3, splitApart: false);
+            addBeatmaps((3, true), (3, false));
             WaitForDrawablePanels();
 
             SelectNextSet();
@@ -111,8 +109,7 @@ namespace osu.Game.Tests.Visual.SongSelect
         [Test]
         public void TestRandomStaysInGroup()
         {
-            AddBeatmaps(2, splitApart: false);
-            AddBeatmaps(1, splitApart: true);
+            addBeatmaps((2, false), (1, true));
             WaitForDrawablePanels();
 
             SelectPrevSet();
@@ -126,22 +123,26 @@ namespace osu.Game.Tests.Visual.SongSelect
             WaitForExpandedGroup(2);
         }
 
-        protected void AddBeatmaps(int count, bool splitApart) => AddStep($"add {count} beatmaps ({(splitApart ? "" : "not ")}split apart)", () =>
+        protected void AddBeatmaps(int count, bool splitApart) => addBeatmaps((count, splitApart));
+
+        private void addBeatmaps(params (int Count, bool SplitApart)[] batches) => AddStep($"add {batches.Sum(b => b.Count)} beatmap sets", () =>
         {
             var beatmapSets = new List<BeatmapSetInfo>();
 
-            for (int i = 0; i < count; i++)
+            foreach (var (count, splitApart) in batches)
             {
-                var beatmapSet = CreateTestBeatmapSetInfo(6, false);
-
-                for (int j = 0; j < beatmapSet.Beatmaps.Count; j++)
+                for (int i = 0; i < count; i++)
                 {
-                    beatmapSet.Beatmaps[j].Length = splitApart ? 30_000 * (j + 1) : 180_000;
-                }
+                    var beatmapSet = CreateTestBeatmapSetInfo(6, false);
 
-                beatmapSets.Add(beatmapSet);
+                    for (int j = 0; j < beatmapSet.Beatmaps.Count; j++)
+                        beatmapSet.Beatmaps[j].Length = splitApart ? 30_000 * (j + 1) : 180_000;
+
+                    beatmapSets.Add(beatmapSet);
+                }
             }
 
+            // Populate the complete fixture in one notification so a second filter cannot replace the carousel during traversal.
             BeatmapSets.AddRange(beatmapSets);
         });
     }
