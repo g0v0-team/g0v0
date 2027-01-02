@@ -115,58 +115,7 @@ bash InspectCode.sh               # ReSharper 静态检查；Windows: ./InspectC
 
 ### 用户可见字符串（本地化）
 
-**改到用户看得见的文案（标签、提示、tooltip、报错信息……）时，一次改动要同时落到两个仓库**：本仓库里的
-`*Strings.cs` 类，和资源仓库 `g0v0-resources` 里的 `.resx`。只改前者，用户要么继续看到旧译文、要么看到
-英文 fallback；只改后者，那个 key 立刻变成孤儿。
-
-资源仓库是**独立 clone**，不在本仓库里（`osu.Game.Resources.Custom/` 只是遗留的构建产物目录，不是它）。
-动手前先定位：
-
-```bash
-ls -d ../g0v0-resources ../../g0v0-resources ../osu-resources ./osu.Game.Resources 2>/dev/null
-```
-
-**找不到就问用户**——不要在本仓库里自己 clone 一份，也不要凭印象编 resx 路径。请用户执行：
-
-```bash
-git clone https://github.com/GooGuTeam/g0v0-resources.git ../g0v0-resources
-```
-
-找到之后的顺序：
-
-1. **改类**。所有 `*Strings.cs` 都在 `osu.Game/Localisation/` 下（规则集的在
-   `Catch` / `HUD` / `Mania` / `Osu` / `SkinComponents` / `Taiko` 子目录），按现有模式加
-   `getKey(@"snake_case_key")` + 英文原文。类里的 `private const string prefix` 是**唯一权威**的
-   命名空间来源，它最后一段就是目标 resx 的文件名：
-   `osu.Game.Resources.Localisation.Catch.Action` → `Localisation/Catch/Action.resx`。
-2. **补英文条目**。base resx（**文件名里只有一个点**的那个：`Common.resx` 是，`Common.zh.resx` 不是）
-   由 `ppy.localisationanalyser.tools` 生成，不要手抄一遍：
-   ```bash
-   dotnet tool restore
-   DOTNET_ROLL_FORWARD=LatestMajor dotnet localisation to-resx osu.Game/osu.Game.csproj --output /tmp/resx
-   ```
-   `DOTNET_ROLL_FORWARD` 是因为这个工具标的是 net8、开发机上只有 net10 运行时。
-   先输出到临时目录再比着改，别直接 `--output` 到资源仓库：那会重写资源仓库里全部 base resx，而且这个工具在
-   `2026.611.0` 上**跑不完**——读到 `ChatStrings.cs`（里面有 C# 原始字符串字面量 `"""`）会
-   `NullReferenceException` 崩掉，之前已经写出的十几个文件留在原地。碰到 `ChatStrings.cs` /
-   `GeneralSettingsStrings.cs` 这两处，那一条 `<data>` 手工照格式补。
-3. **补中文**。在 `<X>.zh.resx` 和 `<X>.zh-Hant.resx` 里加同名 `<data name="...">` 并写译文 ——
-   **双语是硬要求**：新 key 至少同时进 base 与 `zh`（fork 现状 base 与 `zh` 一一齐平、`zh-Hant` 略少，
-   自查用 `find . -name '*.resx' ! -name '*.*.resx' | wc -l` 比 `find . -name '*.zh.resx' | wc -l`；有把握
-   就一并补 `zh-Hant`）。上游那 40 多种语言由 Crowdin 维护（`l10n_master` 分支），**不要手写**；
-   `zh` / `zh-Hant` 是本 fork 自己维护的，就是要手写。
-   - resx 一律 **UTF-8 带 BOM**；保留 `<data>` 上的 `xml:space="preserve"`，条目顺序与 base 对齐。
-   - 行尾不要操心：两个仓库都没有 `.gitattributes`，本机 `core.autocrlf=true` 会在 checkout 时写出
-     CRLF、提交时收回 LF。**不要**在资源仓库里「顺手修正」行尾，也不要为它新增 `.gitattributes`。
-4. **自查**。`.agents/skills/localisation-sync/` 里有 SKILL.md 和只读脚本
-   `scripts/check-strings.sh`：它从 diff 里取出本次新增/改动的 key，逐个核对两个仓库是否都有。
-   交叉校验器也能在本地跑：
-   ```bash
-   dotnet run --project ../g0v0-l10n-checker/src/g0v0.LocalisationChecker -- \
-     --osu . --resources ../g0v0-resources --format human
-   ```
-5. **发版**。资源改动在 `g0v0-resources` 仓库提交、打 `v<version>-g0v0` 标签、发布新的
-   `g0v0.osu.Game.Resources` 包；主仓库再把 `G0V0ResourcesVersion` 更新到该版本（第 7 节）。
+用户可见文案在 `osu.Game/Localisation/` 下的 `*Strings.cs` 中维护。沿用类里的 `prefix`，用 `getKey(@"snake_case_key")` 和英文原文定义新条目。资源仓库通过独立流程同步，无需在客户端改动中手工更新 `.resx`。
 
 ### 测试
 
@@ -259,5 +208,4 @@ NUnit 4 + `osu.Framework` 的 `TestScene`：可视化测试放 `osu.Game.Tests/V
 - 改完先跑 `bash CheckSanity.sh <改动目录>`；涉及公共 API 或分析器规则时改跑 `InspectCode`（它内部会带着 `CheckSanity`，不必跑两遍），然后跑与改动相关的测试项目，不要动辄全量。
 - **改到界面外观时先看图再动手**。`.agents/skills/ui-design/SKILL.md` 带一个离屏 GPU 预览器（`tools/Previewer`，跑在 `OffscreenGameHost` 上，不开可见窗口），能把任意 `TestScene*`、规则集测试场景或编辑器屏幕渲成 PNG —— 用法是「同参数截 before → 改代码 → 同参数截 after → 读图对比」，不要只读布局代码就宣布改好了。缺陷先落成具体条目（对齐、溢出、间距、圆角、对比度、该用 tooltip 的长说明）再改。**两次截图必须用不同 `--out`**（如 `captures/<改动>-before` / `-after`）：同参数同目录时 after 会覆盖 before，唯一能对比的图就没了；after 那次还要显式加 `--build` / `-Build`（脚本默认复用旧可执行文件，改了 UI 却复用就等于拍修改前的界面），before 那次若不确定现有构建是否落后于源码也一样加。截图输出在 `tools/Previewer/captures/`（已 git-ignore），两边都不要提交；如果截到加载 spinner 或占位字形，那是 `--wait` 不够，加大重截再判断。（`tools/Previewer/Previewer.csproj` 自己 pin 了一份 `G0V0FrameworkVersion`，升框架版本时要跟第 2 节那三处一起改。）
 - 判断某处差异是不是「fork 有意为之」时，查 `git log`、同步基线标签、`.agents/skills/trademark-check/references/known-outstanding.md`，别凭感觉改回去。
-- 碰到用户可见文案，先按第 3 节「用户可见字符串」把类、base resx、`zh` 三处一起改；资源仓库没 clone 就直接问用户要路径，别跳过、也别自己往本仓库里 clone。核对时用 `.agents/skills/localisation-sync/`。
 - 上游大版本升级后，优先核对 `global.json`、csproj 的 `TargetFramework` 与 CI 里的 SDK / framework 版本三者一致。

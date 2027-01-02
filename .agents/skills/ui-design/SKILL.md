@@ -43,8 +43,8 @@ Never open a visible game window for inspection, and keep preview runs focused.
    - `powershell -File ./CheckSanity.ps1 <dir>` (or `bash CheckSanity.sh <dir>`).
    - `dotnet build osu.Desktop.slnf -c Debug -warnaserror`.
 
-User-visible text changes must be synchronized via the `localisation-sync` skill (class and `.resx`
-files together). Check `git diff` before restoring UI to ensure it was not removed intentionally.
+Follow the client localisation guidance in `AGENTS.md` for user-visible text.
+Check `git diff` before restoring UI to ensure it was not removed intentionally.
 
 ## The offscreen previewer
 
