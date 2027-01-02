@@ -7,7 +7,7 @@ using osu.Game.Rulesets.Difficulty;
 
 namespace osu.Game.Rulesets.Osu.Difficulty
 {
-    public class OsuPerformanceAttributes : PerformanceAttributes
+    public class OsuPerformanceAttributes : PerformanceAttributes, IHasEffectiveMissCount
     {
         [JsonProperty("aim")]
         public double Aim { get; set; }

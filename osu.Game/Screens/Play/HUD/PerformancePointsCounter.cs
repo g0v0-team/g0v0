@@ -1,16 +1,13 @@
-// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
-// See the LICENCE-OSU file in the repository root for full licence text.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh> & GooGuTeam. Licensed under the MIT Licence.
+// See the LICENCE & LICENCE-OSU file in the repository root for full licence text.
 
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using osu.Framework.Allocation;
-using osu.Framework.Audio.Track;
 using osu.Framework.Extensions;
-using osu.Framework.Graphics.Textures;
 using osu.Game.Beatmaps;
 using osu.Game.Graphics.UserInterface;
 using osu.Game.Rulesets;
@@ -20,7 +17,6 @@ using osu.Game.Rulesets.Mods;
 using osu.Game.Rulesets.Objects;
 using osu.Game.Rulesets.Scoring;
 using osu.Game.Scoring;
-using osu.Game.Skinning;
 
 namespace osu.Game.Screens.Play.HUD
 {
@@ -129,13 +125,7 @@ namespace osu.Game.Screens.Play.HUD
             if (timedAttributes == null || timedAttributes.Count == 0)
                 return null;
 
-            int attribIndex = timedAttributes.BinarySearch(new TimedDifficultyAttributes(judgement.HitObject.GetEndTime(), null));
-            if (attribIndex < 0)
-                attribIndex = ~attribIndex - 1;
-            else if (judgement.HitObject.Parent != null)
-                attribIndex--;
-
-            return timedAttributes[Math.Clamp(attribIndex, 0, timedAttributes.Count - 1)].Attributes;
+            return TimedDifficultyAttributes.ForHitObject(timedAttributes, judgement.HitObject);
         }
 
         protected override void Dispose(bool isDisposing)
@@ -149,33 +139,6 @@ namespace osu.Game.Screens.Play.HUD
             }
 
             loadCancellationSource.Cancel();
-        }
-
-        // TODO: This class shouldn't exist, but requires breaking changes to allow DifficultyCalculator to receive an IBeatmap.
-        private class GameplayWorkingBeatmap : WorkingBeatmap, IAlreadyPlayableWorkingBeatmap
-        {
-            private readonly IBeatmap gameplayBeatmap;
-
-            public bool ModsAlreadyApplied => true;
-
-            public GameplayWorkingBeatmap(IBeatmap gameplayBeatmap)
-                : base(gameplayBeatmap.BeatmapInfo, null)
-            {
-                this.gameplayBeatmap = gameplayBeatmap;
-            }
-
-            public override IBeatmap GetPlayableBeatmap(IRulesetInfo ruleset, IReadOnlyList<Mod> mods, CancellationToken cancellationToken)
-                => gameplayBeatmap;
-
-            protected override IBeatmap GetBeatmap() => gameplayBeatmap;
-
-            public override Texture GetBackground() => throw new NotImplementedException();
-
-            protected override Track GetBeatmapTrack() => throw new NotImplementedException();
-
-            protected internal override ISkin GetSkin() => throw new NotImplementedException();
-
-            public override Stream GetStream(string storagePath) => throw new NotImplementedException();
         }
     }
 }

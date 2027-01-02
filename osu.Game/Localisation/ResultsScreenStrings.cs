@@ -206,6 +206,11 @@ Unstable Rate: {2:0.00}", earlyAverage, lateAverage, unstableRate);
         public static LocalisableString PerformanceBreakdownPanelHeader => new TranslatableString(getKey(@"performance_breakdown_panel_header"), @"Performance Breakdown");
 
         /// <summary>
+        /// "Click to switch performance breakdown style."
+        /// </summary>
+        public static LocalisableString ToggleBreakdownStyle => new TranslatableString(getKey(@"toggle_breakdown_style"), @"Click to switch performance breakdown style.");
+
+        /// <summary>
         /// "Achieved PP"
         /// </summary>
         public static LocalisableString PerformanceBreakdownAchievedPP => new TranslatableString(getKey(@"performance_breakdown_achieved_pp"), @"Achieved PP");

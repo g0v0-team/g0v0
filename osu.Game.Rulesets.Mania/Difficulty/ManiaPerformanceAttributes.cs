@@ -27,9 +27,9 @@ namespace osu.Game.Rulesets.Mania.Difficulty
                 yield return attribute;
 
             yield return new PerformanceDisplayAttribute(nameof(Difficulty), "Difficulty", Difficulty);
-            yield return new PerformanceDisplayAttribute(nameof(VarietyMultiplier), "Variety Multiplier", VarietyMultiplier);
-            yield return new PerformanceDisplayAttribute(nameof(AccMultiplier), "Accuracy Multiplier", AccMultiplier);
-            yield return new PerformanceDisplayAttribute(nameof(LengthMultiplier), "Length Multiplier", LengthMultiplier);
+            yield return new PerformanceDisplayAttribute(nameof(VarietyMultiplier), "Variety Multiplier", VarietyMultiplier) { IsMultiplier = true, IsBeatmapConstant = true };
+            yield return new PerformanceDisplayAttribute(nameof(AccMultiplier), "Accuracy Multiplier", AccMultiplier) { IsMultiplier = true };
+            yield return new PerformanceDisplayAttribute(nameof(LengthMultiplier), "Length Multiplier", LengthMultiplier) { IsMultiplier = true, IsBeatmapConstant = true };
         }
     }
 }

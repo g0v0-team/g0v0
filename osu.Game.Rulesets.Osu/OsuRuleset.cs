@@ -359,13 +359,14 @@ namespace osu.Game.Rulesets.Osu
         {
             var timedHitEvents = score.HitEvents.Where(e => e.HitObject is HitCircle && !(e.HitObject is SliderTailCircle)).ToList();
 
-            return new[]
+            bool showTimeline = playableBeatmap.HitObjects.Count > 0 && PerformanceTimeline.HasTimeSpan(score.HitEvents);
+            var items = new List<StatisticItem>
             {
                 new StatisticItem("Performance Breakdown", () => new PerformanceBreakdownChart(score)
                 {
                     RelativeSizeAxes = Axes.X,
                     AutoSizeAxes = Axes.Y
-                }),
+                }, fullWidth: !showTimeline),
                 new StatisticItem("Timing Distribution", () => new FillFlowContainer
                 {
                     RelativeSizeAxes = Axes.X,
@@ -385,12 +386,45 @@ namespace osu.Game.Rulesets.Osu
                         })
                     }
                 }, requiresHitEvents: true, fullWidth: false),
-                new StatisticItem("Accuracy Heatmap", () => new AccuracyHeatmap(score, playableBeatmap)
+                new StatisticItem("Accuracy Heatmap", createHeatmap, requiresHitEvents: true, fullWidth: false),
+            };
+
+            if (showTimeline)
+                items.Insert(0, new StatisticItem("Performance Timeline", () => new PerformanceTimelineChart(score, playableBeatmap), requiresHitEvents: true, fullWidth: false));
+
+            return items.ToArray();
+
+            Drawable createHeatmap()
+            {
+                var heatmap = new AccuracyHeatmap(score, playableBeatmap)
                 {
                     RelativeSizeAxes = Axes.X,
                     Height = 150 + 15 + StatisticItem.FONT_SIZE * 2,
-                }, requiresHitEvents: true, fullWidth: false),
-            };
+                };
+
+                if (AimStatistics.Calculate(timedHitEvents) is not { } aim)
+                    return heatmap;
+
+                heatmap.Height = 150;
+                return new FillFlowContainer
+                {
+                    RelativeSizeAxes = Axes.X,
+                    AutoSizeAxes = Axes.Y,
+                    Direction = FillDirection.Vertical,
+                    Spacing = new Vector2(0, 15),
+                    Children =
+                    [
+                        heatmap,
+                        new SimpleStatisticTable(1,
+                        [
+                            new AimStatisticItem(OsuResultsScreenStrings.AimBias, aim.Bias,
+                                LocalisableString.Interpolate($"X  {aim.BiasX:+0.00;-0.00;0.00}    Y  {aim.BiasY:+0.00;-0.00;0.00}")),
+                            new AimStatisticItem(OsuResultsScreenStrings.AimUnstableRate, aim.DistanceUnstableRate,
+                                LocalisableString.Interpolate($"X  {aim.UnstableRateX:N2}    Y  {aim.UnstableRateY:N2}")),
+                        ])
+                    ]
+                };
+            }
         }
 
         public override ExtendedRankingRulesetContent CreateStatisticsForResults(IScoreInfo score, IBeatmap playableBeatmap)

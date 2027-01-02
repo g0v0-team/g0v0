@@ -1,5 +1,5 @@
-// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
-// See the LICENCE file in the repository root for full licence text.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh> & GooGuTeam. Licensed under the MIT Licence.
+// See the LICENCE & LICENCE-OSU file in the repository root for full licence text.
 
 using osu.Framework.Localisation;
 
@@ -23,6 +23,16 @@ namespace osu.Game.Localisation.Osu
         /// "Overshoot"
         /// </summary>
         public static LocalisableString AccuracyHeatmapOvershoot => new TranslatableString(getKey(@"accuracy_heatmap_overshoot"), @"Overshoot");
+
+        /// <summary>
+        /// "Aim Bias"
+        /// </summary>
+        public static LocalisableString AimBias => new TranslatableString(getKey(@"aim_bias"), @"Aim Bias");
+
+        /// <summary>
+        /// "Aim UR"
+        /// </summary>
+        public static LocalisableString AimUnstableRate => new TranslatableString(getKey(@"aim_unstable_rate"), @"Aim UR");
 
         private static string getKey(string key) => $@"{prefix}:{key}";
     }

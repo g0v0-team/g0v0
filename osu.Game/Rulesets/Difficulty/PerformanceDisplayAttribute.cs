@@ -23,6 +23,16 @@ namespace osu.Game.Rulesets.Difficulty
         /// </summary>
         public double Value { get; }
 
+        /// <summary>
+        /// Whether this value represents a multiplier.
+        /// </summary>
+        public bool IsMultiplier { get; init; }
+
+        /// <summary>
+        /// Whether this value is fixed for a given beatmap and mod combination.
+        /// </summary>
+        public bool IsBeatmapConstant { get; init; }
+
         public PerformanceDisplayAttribute(string propertyName, string displayName, double value)
         {
             PropertyName = propertyName;

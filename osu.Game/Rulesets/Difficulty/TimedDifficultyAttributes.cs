@@ -1,9 +1,11 @@
-// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
-// See the LICENCE-OSU file in the repository root for full licence text.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh> & GooGuTeam. Licensed under the MIT Licence.
+// See the LICENCE & LICENCE-OSU file in the repository root for full licence text.
 
 #nullable disable
 
 using System;
+using System.Collections.Generic;
+using osu.Game.Rulesets.Objects;
 
 namespace osu.Game.Rulesets.Difficulty
 {
@@ -32,6 +34,21 @@ namespace osu.Game.Rulesets.Difficulty
         {
             Time = time;
             Attributes = attributes;
+        }
+
+        /// <summary>
+        /// Looks up the difficulty in effect at a judgement. Nested objects at the parent's end time
+        /// are judged before the parent, so they still use the preceding difficulty snapshot.
+        /// </summary>
+        public static DifficultyAttributes ForHitObject(List<TimedDifficultyAttributes> attributes, HitObject hitObject)
+        {
+            int index = attributes.BinarySearch(new TimedDifficultyAttributes(hitObject.GetEndTime(), null));
+            if (index < 0)
+                index = ~index - 1;
+            else if (hitObject.Parent != null)
+                index--;
+
+            return attributes[Math.Clamp(index, 0, attributes.Count - 1)].Attributes;
         }
 
         public int CompareTo(TimedDifficultyAttributes other) => Time.CompareTo(other.Time);

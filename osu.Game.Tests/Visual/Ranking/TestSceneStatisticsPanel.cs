@@ -17,10 +17,12 @@ using osu.Framework.Graphics;
 using osu.Framework.Graphics.Containers;
 using osu.Framework.Graphics.Cursor;
 using osu.Framework.Graphics.Shapes;
+using osu.Framework.Graphics.Sprites;
 using osu.Framework.Platform;
 using osu.Framework.Testing;
 using osu.Game.Beatmaps;
 using osu.Game.Graphics;
+using osu.Game.Graphics.Cursor;
 using osu.Game.Graphics.Sprites;
 using osu.Game.Graphics.UserInterface;
 using osu.Game.Online;
@@ -33,7 +35,9 @@ using osu.Game.Rulesets.Difficulty;
 using osu.Game.Rulesets.Mania;
 using osu.Game.Rulesets.Mods;
 using osu.Game.Rulesets.Objects;
+using osu.Game.Rulesets.Objects.Types;
 using osu.Game.Rulesets.Osu;
+using osu.Game.Rulesets.Osu.Statistics;
 using osu.Game.Scoring;
 using osu.Game.Screens.Ranking.Statistics;
 using osu.Game.Rulesets.Osu.Objects;
@@ -46,7 +50,7 @@ using osuTK;
 
 namespace osu.Game.Tests.Visual.Ranking
 {
-    public partial class TestSceneStatisticsPanel : OsuTestScene
+    public partial class TestSceneStatisticsPanel : OsuManualInputManagerTestScene
     {
         private DummyAPIAccess dummyAPI => (DummyAPIAccess)API;
 
@@ -77,6 +81,91 @@ namespace osu.Game.Tests.Visual.Ranking
             score.HitEvents = CreatePositionDistributedHitEvents();
 
             loadPanel(score);
+            AddUntilStep("aim statistics below heatmap", () =>
+            {
+                var heatmap = this.ChildrenOfType<AccuracyHeatmap>().SingleOrDefault();
+                return heatmap != null && aimRows().Length == 2 && aimRows()[0].ScreenSpaceDrawQuad.AABBFloat.Top >= heatmap.ScreenSpaceDrawQuad.AABBFloat.Bottom;
+            });
+            AddAssert("bias above distance UR", () => aimRows().Select(row => row.Name), () => Is.EqualTo(new[] { "Aim Bias", "Aim UR" }));
+            AddStep("hover bias", () => InputManager.MoveMouseTo(aimRows()[0]));
+            AddUntilStep("signed bias tooltip", () => tooltipMatches(aimRows()[0]));
+            AddStep("hover distance UR", () => InputManager.MoveMouseTo(aimRows()[1]));
+            AddUntilStep("axis UR tooltip", () => tooltipMatches(aimRows()[1]));
+            AddStep("leave aim statistics", () => InputManager.MoveMouseTo(Vector2.Zero));
+
+            SimpleStatisticItem[] aimRows() => this.ChildrenOfType<AccuracyHeatmap>().Single().Parent.ChildrenOfType<SimpleStatisticItem>().OrderBy(row => row.ScreenSpaceDrawQuad.AABBFloat.Top).ToArray();
+
+            bool tooltipMatches(SimpleStatisticItem row)
+            {
+                string expected = ((IHasTooltip)row).TooltipText.ToString().Replace(" ", "");
+                return this.ChildrenOfType<OsuTooltipContainer.OsuTooltip>().Any(t => t.State.Value == Visibility.Visible &&
+                    string.Concat(t.ChildrenOfType<SpriteText>().Select(text => text.Text.ToString().Trim())) == expected);
+            }
+        }
+
+        [Test]
+        public void TestPerformanceTimeline()
+        {
+            Drawable chart = null;
+            AddStep("load timeline", () =>
+            {
+                var ruleset = new OsuRuleset();
+                var score = TestResources.CreateTestScoreInfo();
+                score.Mods = Array.Empty<Mod>();
+                var map = new Beatmap();
+
+                for (int i = 0; i < 60; i++)
+                    map.HitObjects.Add(new HitCircle { StartTime = i * 180, Position = new Vector2(100 + i % 3 * 120, 192) });
+
+                map.HitObjects.Add(new Slider
+                {
+                    StartTime = 10800,
+                    Position = new Vector2(100, 192),
+                    Path = new SliderPath(PathType.LINEAR, new[] { Vector2.Zero, new Vector2(180, 0) })
+                });
+
+                var playable = CreateWorkingBeatmap(map).GetPlayableBeatmap(ruleset.RulesetInfo);
+                foreach (var parent in playable.HitObjects)
+                {
+                    foreach (var obj in parent.NestedHitObjects.Append(parent))
+                    {
+                        var result = obj switch
+                        {
+                            HitCircle { StartTime: 3600 } => HitResult.Miss,
+                            SliderTick => HitResult.LargeTickMiss,
+                            _ => obj.Judgement.MaxResult
+                        };
+                        score.HitEvents.Add(new HitEvent(0, 1, result, obj, null, null));
+                    }
+                }
+
+                var item = ruleset.CreateStatisticsForScore(score, playable)[0];
+                chart = item.CreateContent();
+                Child = new Container
+                {
+                    Anchor = Anchor.Centre,
+                    Origin = Anchor.Centre,
+                    Width = 560,
+                    AutoSizeAxes = Axes.Y,
+                    Child = new StatisticItemContainer(new StatisticItem(item.Name, () => chart))
+                };
+            });
+
+            AddUntilStep("two crosses", () => markers().Length == 2);
+            AddAssert("only vertical scale labels", () =>
+            {
+                var ticks = chart.ChildrenOfType<SpriteText>().OrderBy(t => t.Y).ToArray();
+                return ticks.Length == 3 && ticks[0].Text.ToString().EndsWith(" PP", StringComparison.Ordinal)
+                                         && ticks[2].Text.ToString() == "0" && ticks.All(t => t.X == ticks[0].X);
+            });
+            AddStep("hover miss", () => InputManager.MoveMouseTo(markers()[0]));
+            AddUntilStep("miss at 3.6 seconds", () => tooltip().Contains("0:03.600") && tooltip().Contains("Miss") && tooltip().Contains("0×"));
+            AddStep("hover slider break", () => InputManager.MoveMouseTo(markers()[1]));
+            AddUntilStep("break with current PP", () => tooltip().Contains("Slider Break") && tooltip().Contains("PP") && !tooltip().Contains("SS"));
+            AddStep("leave timeline", () => InputManager.MoveMouseTo(Vector2.Zero));
+
+            SpriteIcon[] markers() => chart.ChildrenOfType<SpriteIcon>().Where(icon => icon.Icon.Equals(FontAwesome.Solid.Times)).OrderBy(icon => icon.X).ToArray();
+            string tooltip() => chart.ChildrenOfType<Drawable>().OfType<IHasTooltip>().Single().TooltipText.ToString();
         }
 
         [Test]
@@ -86,6 +175,8 @@ namespace osu.Game.Tests.Visual.Ranking
             score.HitEvents = TestSceneHitEventTimingDistributionGraph.CreateDistributedHitEvents();
 
             loadPanel(score);
+            AddUntilStep("heatmap loaded", () => this.ChildrenOfType<AccuracyHeatmap>().Any());
+            AddAssert("no aim statistics without positions", () => !this.ChildrenOfType<AccuracyHeatmap>().Single().Parent.ChildrenOfType<SimpleStatisticItem>().Any());
         }
 
         [Test]
