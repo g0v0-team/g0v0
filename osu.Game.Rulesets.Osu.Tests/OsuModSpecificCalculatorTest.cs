@@ -576,6 +576,37 @@ namespace osu.Game.Rulesets.Osu.Tests
             Assert.That(difficulty(1), Is.LessThan(difficulty(0) * 1.02));
         }
 
+        [Test]
+        public void TestFlashlightSizeScalesOnlyMemoryBonus([Values] bool relax, [Values] bool comboBased)
+        {
+            var beatmap = createUnevenJumps(0);
+
+            OsuPerformanceAttributes evaluate(float size)
+            {
+                var flashlight = new OsuModFlashlight { SizeMultiplier = { Value = size }, ComboBasedSize = { Value = comboBased } };
+                Mod[] mods = relax ? [new OsuModRelax(), flashlight] : [flashlight];
+                var attributes = (OsuDifficultyAttributes)CreateDifficultyCalculator(beatmap).Calculate(mods);
+                return perfectScore(beatmap, attributes, mods);
+            }
+
+            var baseline = evaluate(1);
+            Assert.That(baseline.Flashlight, Is.Positive);
+            Assert.That(evaluate(0.5f).Total, Is.EqualTo(baseline.Total));
+
+            double previous = baseline.Total;
+            for (int step = 1; step <= 10; step++)
+            {
+                var result = evaluate(1 + step / 10f);
+                Assert.That(result.Flashlight / baseline.Flashlight, Is.EqualTo(Math.Pow(0.1, step / 10.0)).Within(1e-6));
+                Assert.That(result.Total, Is.LessThan(previous));
+                Assert.That(result.Aim, Is.EqualTo(baseline.Aim));
+                Assert.That(result.Speed, Is.EqualTo(baseline.Speed));
+                Assert.That(result.Accuracy, Is.EqualTo(baseline.Accuracy));
+                Assert.That(result.Reading, Is.EqualTo(baseline.Reading));
+                previous = result.Total;
+            }
+        }
+
         [TestCase(false, 37)]
         [TestCase(false, 123.456)]
         [TestCase(true, 250)]

@@ -443,10 +443,18 @@ namespace osu.Game.Rulesets.Osu.Difficulty
 
         private double computeFlashlightValue()
         {
-            if (!mods.Any(h => h is OsuModFlashlight or OsuModBlinds) || attributes.FlashlightDifficulty == null)
+            if (attributes.FlashlightDifficulty is not double difficulty)
                 return 0.0;
 
-            double flashlightValue = Flashlight.DifficultyToPerformance(attributes.FlashlightDifficulty.Value);
+            var flashlight = mods.OfType<OsuModFlashlight>().FirstOrDefault();
+            if (flashlight == null && !mods.Any(m => m is OsuModBlinds))
+                return 0.0;
+
+            double flashlightValue = Flashlight.DifficultyToPerformance(difficulty);
+
+            // Keep the default reward for smaller apertures and taper to 10% at double size.
+            if (flashlight != null)
+                flashlightValue *= Math.Pow(10, 1 - Math.Clamp(flashlight.SizeMultiplier.Value, 1.0, 2.0));
 
             // Penalize misses by assessing # of misses relative to the total # of objects. Default a 3% reduction for any # of misses.
             if (effectiveMissCount > 0)
