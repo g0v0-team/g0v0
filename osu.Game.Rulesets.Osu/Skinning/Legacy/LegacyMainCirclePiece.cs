@@ -11,7 +11,6 @@ using osu.Framework.Graphics.Sprites;
 using osu.Game.Graphics;
 using osu.Game.Graphics.Sprites;
 using osu.Game.Rulesets.Objects.Drawables;
-using osu.Game.Rulesets.Osu.Configuration;
 using osu.Game.Rulesets.Osu.Objects;
 using osu.Game.Rulesets.Osu.Objects.Drawables;
 using osu.Game.Rulesets.Osu.UI;
@@ -53,9 +52,6 @@ namespace osu.Game.Rulesets.Osu.Skinning.Legacy
 
         [Resolved]
         private ISkinSource skin { get; set; } = null!;
-
-        [Resolved]
-        private OsuRulesetConfigManager? osuConfig { get; set; }
 
         public LegacyMainCirclePiece(string? priorityLookupPrefix = null, bool hasNumber = true)
         {
@@ -186,18 +182,18 @@ namespace osu.Game.Rulesets.Osu.Skinning.Legacy
 
         private void updateStateTransforms(DrawableHitObject drawableHitObject, ArmedState state)
         {
-            const double legacy_fade_duration = 240;
-
             using (BeginAbsoluteSequence(drawableObject.AsNonNull().HitStateUpdateTime))
             {
                 switch (state)
                 {
                     case ArmedState.Hit:
-                        CircleSprite.FadeOut(legacy_fade_duration);
-                        CircleSprite.ScaleTo(1.4f, legacy_fade_duration, Easing.Out);
+                        var circle = (DrawableOsuHitObject)drawableHitObject;
+                        double fadeDuration = 240 / circle.HitAnimationSpeed;
+                        CircleSprite.FadeOut(fadeDuration);
+                        CircleSprite.ScaleTo(1.4f, fadeDuration, Easing.Out);
 
-                        OverlaySprite.FadeOut(legacy_fade_duration);
-                        OverlaySprite.ScaleTo(1.4f, legacy_fade_duration, Easing.Out);
+                        OverlaySprite.FadeOut(fadeDuration);
+                        OverlaySprite.ScaleTo(1.4f, fadeDuration, Easing.Out);
 
                         if (hasNumber)
                         {
@@ -210,14 +206,14 @@ namespace osu.Game.Rulesets.Osu.Skinning.Legacy
                                 // if the new hit animation setting is disabled, the fade is bypassed here to avoid users abusing this to achieve "even better" results.
                                 // note that this means the number fades slightly slower than other components when hit animations are off.
                                 // in practice, the fade is so short this is not perceivable.
-                                if (osuConfig?.Get<bool>(OsuRulesetSetting.HitAnimations) != false)
-                                    hitCircleText.FadeOut(legacy_fade_duration / 4);
+                                if (circle.HitAnimationsEnabled)
+                                    hitCircleText.FadeOut(fadeDuration / 4);
                             }
                             else
                             {
                                 // old skins scale and fade it normally along other pieces.
-                                hitCircleText.FadeOut(legacy_fade_duration);
-                                hitCircleText.ScaleTo(1.4f, legacy_fade_duration, Easing.Out);
+                                hitCircleText.FadeOut(fadeDuration);
+                                hitCircleText.ScaleTo(1.4f, fadeDuration, Easing.Out);
                             }
                         }
 

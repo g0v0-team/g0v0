@@ -1,5 +1,5 @@
-// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
-// See the LICENCE-OSU file in the repository root for full licence text.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh> & GooGuTeam. Licensed under the MIT Licence.
+// See the LICENCE & LICENCE-OSU file in the repository root for full licence text.
 
 using osu.Framework.Allocation;
 using osu.Framework.Bindables;
@@ -162,25 +162,25 @@ namespace osu.Game.Rulesets.Osu.Skinning.Argon
                 switch (state)
                 {
                     case ArmedState.Hit:
-                        // Fade out time is at a maximum of 800. Must match `DrawableHitCircle`'s arbitrary lifetime spec.
-                        const double fade_out_time = 800;
-                        const double flash_in_duration = 150;
-                        const double resize_duration = 400;
+                        double speed = ((DrawableOsuHitObject)drawableHitObject).HitAnimationSpeed;
+                        double fadeOutTime = 800 / speed;
+                        double flashInDuration = 150 / speed;
+                        double resizeDuration = 400 / speed;
 
                         const float shrink_size = 0.8f;
 
                         // Animating with the number present is distracting.
                         // The number disappearing is hidden by the bright flash.
-                        number.FadeOut(flash_in_duration / 2);
+                        number.FadeOut(flashInDuration / 2);
 
                         // The fill layers add too much noise during the explosion animation.
                         // They will be hidden by the additive effects anyway.
-                        outerFill.FadeOut(flash_in_duration, Easing.OutQuint);
-                        innerFill.FadeOut(flash_in_duration, Easing.OutQuint);
+                        outerFill.FadeOut(flashInDuration, Easing.OutQuint);
+                        innerFill.FadeOut(flashInDuration, Easing.OutQuint);
 
                         // The inner-most gradient should actually be resizing, but is only visible for
                         // a few milliseconds before it's hidden by the flash, so it's pointless overhead to bother with it.
-                        innerGradient.FadeOut(flash_in_duration, Easing.OutQuint);
+                        innerGradient.FadeOut(flashInDuration, Easing.OutQuint);
 
                         // The border is always white, but after hit it gets coloured by the skin/beatmap's colouring.
                         // A gradient is applied to make the border less prominent over the course of the animation.
@@ -188,44 +188,44 @@ namespace osu.Game.Rulesets.Osu.Skinning.Argon
                         border.TransformTo(nameof
                             (BorderColour), ColourInfo.GradientVertical(
                             accentColour.Value.Opacity(0.5f),
-                            accentColour.Value.Opacity(0)), fade_out_time);
+                            accentColour.Value.Opacity(0)), fadeOutTime);
 
                         // The outer ring shrinks immediately, but accounts for its thickness so it doesn't overlap the inner
                         // gradient layers.
-                        border.ResizeTo(Size * shrink_size + new Vector2(border.BorderThickness), resize_duration, Easing.OutElasticHalf);
+                        border.ResizeTo(Size * shrink_size + new Vector2(border.BorderThickness), resizeDuration, Easing.OutElasticHalf);
 
                         // Kiai flash should track the overall size but also be cleaned up quite fast, so we don't get additional
                         // flashes after the hit animation is already in a mostly-completed state.
-                        kiaiContainer.ResizeTo(Size * shrink_size, resize_duration, Easing.OutElasticHalf);
-                        kiaiContainer.FadeOut(flash_in_duration, Easing.OutQuint);
+                        kiaiContainer.ResizeTo(Size * shrink_size, resizeDuration, Easing.OutElasticHalf);
+                        kiaiContainer.FadeOut(flashInDuration, Easing.OutQuint);
 
                         // The outer gradient is resize with a slight delay from the border.
                         // This is to give it a bomb-like effect, with the border "triggering" its animation when getting close.
-                        using (BeginDelayedSequence(flash_in_duration / 12))
+                        using (BeginDelayedSequence(flashInDuration / 12))
                         {
-                            outerGradient.ResizeTo(OUTER_GRADIENT_SIZE * shrink_size, resize_duration, Easing.OutElasticHalf);
+                            outerGradient.ResizeTo(OUTER_GRADIENT_SIZE * shrink_size, resizeDuration, Easing.OutElasticHalf);
 
                             outerGradient
-                                .FadeColour(Color4.White, 80)
+                                .FadeColour(Color4.White, 80 / speed)
                                 .Then()
-                                .FadeOut(flash_in_duration);
+                                .FadeOut(flashInDuration);
                         }
 
                         if (configHitLighting.Value)
                         {
                             flash.HitLighting = true;
-                            flash.FadeTo(1, flash_in_duration, Easing.OutQuint);
+                            flash.FadeTo(1, flashInDuration, Easing.OutQuint);
 
-                            this.FadeOut(fade_out_time, Easing.OutQuad);
+                            this.FadeOut(fadeOutTime, Easing.OutQuad);
                         }
                         else
                         {
                             flash.HitLighting = false;
-                            flash.FadeTo(1, flash_in_duration, Easing.OutQuint)
+                            flash.FadeTo(1, flashInDuration, Easing.OutQuint)
                                  .Then()
-                                 .FadeOut(flash_in_duration, Easing.OutQuint);
+                                 .FadeOut(flashInDuration, Easing.OutQuint);
 
-                            this.FadeOut(fade_out_time * 0.8f, Easing.OutQuad);
+                            this.FadeOut(fadeOutTime * 0.8f, Easing.OutQuad);
                         }
 
                         break;

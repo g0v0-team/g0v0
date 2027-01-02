@@ -8,6 +8,7 @@ using osu.Framework.Graphics.Containers;
 using osu.Game.Rulesets.Objects.Drawables;
 using osu.Game.Rulesets.Objects.Types;
 using osu.Game.Rulesets.Osu.Skinning.Default;
+using osu.Game.Rulesets.Osu.Skinning.Legacy;
 using osu.Game.Skinning;
 using osuTK;
 
@@ -27,6 +28,8 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
 
         private DrawableSlider drawableSlider;
         private Drawable ball;
+        private SkinnableDrawable followCircle;
+        internal bool HasLegacyFollowCircle => followCircle?.Drawable is LegacyFollowCircle;
 
         public override void ClearTransformsAfter(double time, bool propagateChildren = false, string targetMember = null)
         {
@@ -90,7 +93,7 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
 
             Children = new[]
             {
-                new SkinnableDrawable(new OsuSkinComponentLookup(OsuSkinComponents.SliderFollowCircle), _ => new DefaultFollowCircle())
+                followCircle = new SkinnableDrawable(new OsuSkinComponentLookup(OsuSkinComponents.SliderFollowCircle), _ => new DefaultFollowCircle())
                 {
                     Origin = Anchor.Centre,
                     Anchor = Anchor.Centre,

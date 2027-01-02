@@ -12,11 +12,15 @@ using osu.Framework.Testing;
 using osu.Game.Configuration;
 using osu.Game.Graphics.UserInterface;
 using osu.Game.Graphics.UserInterfaceV2;
+using osu.Game.Localisation;
 using osu.Game.Overlays;
 using osu.Game.Overlays.Settings;
 using osu.Game.Overlays.Settings.Sections;
 using osu.Game.Overlays.Settings.Sections.Input;
 using osu.Game.Overlays.Settings.Sections.UserInterface;
+using osu.Game.Rulesets.Osu;
+using osu.Game.Rulesets.Osu.Configuration;
+using osu.Game.Rulesets.Osu.UI;
 using osuTK.Input;
 
 namespace osu.Game.Tests.Visual.Settings
@@ -49,6 +53,68 @@ namespace osu.Game.Tests.Visual.Settings
         {
             AddStep("do nothing", () => { });
             AddToggleStep("toggle visibility", visible => settings.State.Value = visible ? Visibility.Visible : Visibility.Hidden);
+        }
+
+        [Test]
+        public void TestStableStyleAnimations()
+        {
+            OsuSettingsSubsection section = null;
+            FormCheckBox toggle = null;
+            SettingsItemV2 snakingOut = null;
+            SettingsItemV2[] independent = null;
+            AddUntilStep("wait for osu settings", () => (section = settings.SectionsContainer.ChildrenOfType<OsuSettingsSubsection>().SingleOrDefault())?.IsLoaded == true);
+            AddStep("show animation settings", () =>
+            {
+                settings.SectionsContainer.ScrollTo(section);
+                toggle = section.ChildrenOfType<FormCheckBox>().Single(c => c.Caption.Equals(RulesetSettingsStrings.StableStyleAnimations));
+                snakingOut = section.ChildrenOfType<SettingsItemV2>().Single(i => i.ChildrenOfType<FormCheckBox>().Any(c => c.Caption.Equals(RulesetSettingsStrings.SnakingOutSliders)));
+                var captions = new[]
+                {
+                    RulesetSettingsStrings.KeepOverlapCirclesVisible,
+                    RulesetSettingsStrings.NegativeSpinnersInterruptSnaking,
+                    RulesetSettingsStrings.ShowHiddenSliders,
+                };
+                independent = section.ChildrenOfType<SettingsItemV2>().Where(i => i.ChildrenOfType<FormCheckBox>().Any(c => captions.Contains(c.Caption))).ToArray();
+            });
+            AddAssert("legacy options merged", () =>
+            {
+                var merged = new[]
+                {
+                    RulesetSettingsStrings.LegacyHiddenSliderEndCircles,
+                    RulesetSettingsStrings.LegacySliderTickFading,
+                    RulesetSettingsStrings.LegacySliderTickVisibility,
+                };
+                return !section.ChildrenOfType<FormCheckBox>().Any(c => merged.Contains(c.Caption));
+            });
+            AddAssert("individual options available", () => snakingOut.CanBeShown.Value);
+            AddStep("enable stable animations", () => toggle.Current.Value = true);
+            AddAssert("snaking out hidden", () => !snakingOut.CanBeShown.Value);
+            AddAssert("special map options remain available", () => independent.Length == 3 && independent.All(i => i.CanBeShown.Value));
+            AddStep("restore individual settings", () => toggle.Current.Value = false);
+            AddAssert("settings visible again", () => snakingOut.CanBeShown.Value);
+        }
+
+        [Test]
+        public void TestHitAnimationSpeed()
+        {
+            OsuSettingsSubsection section = null;
+            AddUntilStep("wait for osu settings", () => (section = settings.SectionsContainer.ChildrenOfType<OsuSettingsSubsection>().SingleOrDefault())?.IsLoaded == true);
+            AddStep("show osu settings", () => settings.SectionsContainer.ScrollTo(section));
+            OsuRulesetConfigManager osuConfig = null;
+            SettingsItemV2 item = null;
+            AddStep("find speed slider", () =>
+            {
+                osuConfig = (OsuRulesetConfigManager)RulesetConfigs.GetConfigFor(new OsuRuleset());
+                item = section.ChildrenOfType<SettingsItemV2>().Single(i => i.ChildrenOfType<FormSliderBar<double>>().Any());
+            });
+            AddStep("adjust speed", () => item.ChildrenOfType<FormSliderBar<double>>().Single().Current.Value = 1.25);
+            AddAssert("speed saved", () => osuConfig.Get<double>(OsuRulesetSetting.HitAnimationSpeed), () => Is.EqualTo(1.25));
+            AddStep("turn off animations", () => osuConfig.SetValue(OsuRulesetSetting.HitAnimations, false));
+            AddAssert("slider hidden", () => !item.CanBeShown.Value);
+            AddStep("turn on animations", () => osuConfig.SetValue(OsuRulesetSetting.HitAnimations, true));
+            AddAssert("slider shown", () => item.CanBeShown.Value);
+            AddAssert("speed retained", () => item.ChildrenOfType<FormSliderBar<double>>().Single().Current.Value, () => Is.EqualTo(1.25));
+            AddStep("restore speed", () => osuConfig.SetValue(OsuRulesetSetting.HitAnimationSpeed, 1.0));
         }
 
         [Test]

@@ -102,15 +102,18 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
             base.UpdateInitialTransforms();
 
             ApplyRepeatFadeIn(CirclePiece, HitObject.TimeFadeIn);
-            ApplyRepeatFadeIn(Arrow, 150);
+            ApplyRepeatFadeIn(Arrow, 150, isArrow: true);
         }
+
+        internal double AnimationDuration => DrawableSlider?.StableStyleAnimations == true
+            ? 240
+            : double.IsNaN(HitObject.SpanDuration) ? 0 : Math.Clamp(HitObject.SpanDuration, 0, 300);
 
         protected override void UpdateHitStateTransforms(ArmedState state)
         {
             base.UpdateHitStateTransforms(state);
 
-            double rawAnimDuration = Math.Min(300, HitObject.SpanDuration);
-            double animDuration = double.IsNaN(rawAnimDuration) ? 0 : Math.Max(0, rawAnimDuration);
+            bool stable = DrawableSlider?.StableStyleAnimations == true;
 
             switch (state)
             {
@@ -119,11 +122,11 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
                     break;
 
                 case ArmedState.Miss:
-                    this.FadeOut(animDuration);
+                    this.FadeOut(stable ? 0 : AnimationDuration);
                     break;
 
                 case ArmedState.Hit:
-                    this.FadeOut(animDuration, Easing.Out);
+                    this.FadeOut(AnimationDuration, stable ? Easing.None : Easing.Out);
                     break;
             }
         }

@@ -91,6 +91,10 @@ namespace osu.Game.Rulesets.Osu.Mods
 
             switch (drawableObject)
             {
+                case DrawableSliderTail tail when tail.VisualParentHitObject is DrawableSlider { LegacyHiddenSliderEndCircles: true } slider && tail.CirclePiece != null:
+                    applyLegacyEndCircle(slider, tail.HitObject, tail.CirclePiece);
+                    break;
+
                 case DrawableSliderTail:
                     using (drawableObject.BeginAbsoluteSequence(fadeStartTime))
                         drawableObject.FadeOut(fadeDuration);
@@ -98,9 +102,14 @@ namespace osu.Game.Rulesets.Osu.Mods
                     break;
 
                 case DrawableSliderRepeat sliderRepeat:
-                    using (drawableObject.BeginAbsoluteSequence(fadeStartTime))
-                        // only apply to circle piece – reverse arrow is not affected by hidden.
-                        sliderRepeat.CirclePiece.FadeOut(fadeDuration);
+                    // The reverse arrow is independent of the end circle.
+                    if (sliderRepeat.DrawableSlider?.LegacyHiddenSliderEndCircles == true)
+                        applyLegacyEndCircle(sliderRepeat.DrawableSlider, sliderRepeat.HitObject, sliderRepeat.CirclePiece);
+                    else
+                    {
+                        using (drawableObject.BeginAbsoluteSequence(fadeStartTime))
+                            sliderRepeat.CirclePiece.FadeOut(fadeDuration);
+                    }
 
                     using (drawableObject.BeginAbsoluteSequence(drawableObject.HitStateUpdateTime))
                         sliderRepeat.FadeOut();
@@ -119,7 +128,6 @@ namespace osu.Game.Rulesets.Osu.Mods
                     using (drawableObject.BeginAbsoluteSequence(fadeStartTime))
                         fadeTarget.FadeOut(fadeDuration);
 
-                    circle.ApplyHiddenHitFeedback();
                     break;
 
                 case DrawableSlider slider:
@@ -134,10 +142,8 @@ namespace osu.Game.Rulesets.Osu.Mods
 
                     break;
 
-                case DrawableSpinner spinner:
-                    // hide elements we don't care about.
-                    // todo: hide background
-
+                case DrawableSpinner spinner when !spinner.StableStyleAnimations:
+                    // Stable keeps the ordinary 240 ms spinner fade-out.
                     using (spinner.BeginAbsoluteSequence(fadeStartTime))
                         spinner.FadeOut(fadeDuration);
 
@@ -145,12 +151,33 @@ namespace osu.Game.Rulesets.Osu.Mods
             }
         }
 
+        private static void applyLegacyEndCircle(DrawableSlider slider, SliderEndCircle end, Drawable piece)
+        {
+            // Replace only the normal ApplyRepeatFadeIn() on the skin wrapper. Changing the
+            // nested object's lifetime would also affect judgement and the reverse arrow.
+            piece.ClearTransforms(targetMember: nameof(Drawable.Alpha));
+            using (piece.BeginAbsoluteSequence(end.StartTime - end.TimePreempt))
+                piece.FadeOut();
+
+            if (end.RepeatIndex != 0)
+                return;
+
+            double preempt = slider.HitObject.TimePreempt;
+            double head = Math.Truncate(slider.HitObject.StartTime);
+            double appear = slider.GetLegacyEndAppearTime(end);
+            double peak = head - Math.Truncate(preempt * 0.6);
+            double gone = head - Math.Truncate(preempt * 0.3);
+
+            using (piece.BeginAbsoluteSequence(appear))
+                piece.FadeInFromZero(Math.Max(0, peak - appear)).Then().FadeOut(Math.Max(0, gone - peak));
+        }
+
         private (double fadeStartTime, double fadeDuration) getFadeOutParameters(DrawableOsuHitObject drawableObject)
         {
             switch (drawableObject)
             {
                 case DrawableSliderTick tick:
-                    return GetTickFadeOutParameters((SliderTick)tick.HitObject, tick.FadeInDuration);
+                    return GetTickFadeOutParameters((SliderTick)tick.HitObject, tick.FadeInDuration, tick.FadeStartTime);
 
                 case DrawableSliderTail tail:
                     // Use the same fade sequence as the slider head.
@@ -190,10 +217,11 @@ namespace osu.Game.Rulesets.Osu.Mods
             }
         }
 
-        internal static (double StartTime, double Duration) GetTickFadeOutParameters(SliderTick tick, double fadeInDuration)
+        internal static (double StartTime, double Duration) GetTickFadeOutParameters(SliderTick tick, double fadeInDuration, double? fadeStartTime = null)
         {
             // Match the end of the span-specific fade-in, capped to the final second before the tick.
-            double rawDuration = tick.TimePreempt - fadeInDuration;
+            double preempt = fadeStartTime.HasValue ? tick.StartTime - fadeStartTime.Value : tick.TimePreempt;
+            double rawDuration = preempt - fadeInDuration;
             double duration = double.IsNaN(rawDuration) ? 0 : Math.Clamp(rawDuration, 0, 1000);
             return (tick.StartTime - duration, duration);
         }

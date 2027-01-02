@@ -1,5 +1,5 @@
-// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
-// See the LICENCE-OSU file in the repository root for full licence text.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh> & GooGuTeam. Licensed under the MIT Licence.
+// See the LICENCE & LICENCE-OSU file in the repository root for full licence text.
 
 using System;
 using osu.Framework.Graphics;
@@ -15,6 +15,11 @@ namespace osu.Game.Skinning
 {
     public partial class LegacyJudgementPieceNew : CompositeDrawable, IAnimatableJudgement
     {
+        /// <summary>
+        /// Use the shorter fade-in of successful osu! judgements with a particle texture.
+        /// </summary>
+        public bool UseStableParticleFade { get; set; }
+
         private readonly HitResult result;
 
         private readonly LegacyJudgementPieceOld? temporaryOldStyle;
@@ -75,11 +80,11 @@ namespace osu.Game.Skinning
                     particles.Restart();
             }
 
-            const double fade_in_length = 120;
+            double fadeInLength = UseStableParticleFade && particles != null && result.IsHit() ? 80 : 120;
             const double fade_out_delay = 500;
             const double fade_out_length = 600;
 
-            this.FadeInFromZero(fade_in_length);
+            this.FadeInFromZero(fadeInLength);
             this.Delay(fade_out_delay).FadeOut(fade_out_length);
 
             // new style non-miss judgements show the original style temporarily, with additive colour.

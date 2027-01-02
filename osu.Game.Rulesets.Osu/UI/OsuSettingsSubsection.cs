@@ -26,6 +26,27 @@ namespace osu.Game.Rulesets.Osu.UI
         {
             var config = (OsuRulesetConfigManager)Config;
 
+            var stableAnimations = config.GetBindable<bool>(OsuRulesetSetting.StableStyleAnimations);
+            var snakingOut = new SettingsItemV2(new FormCheckBox
+            {
+                Caption = RulesetSettingsStrings.SnakingOutSliders,
+                Current = config.GetBindable<bool>(OsuRulesetSetting.SnakingOutSliders),
+            })
+            {
+                ApplyClassicDefault = c => ((IHasCurrentValue<bool>)c).Current.Value = false,
+            };
+            stableAnimations.BindValueChanged(v => snakingOut.CanBeShown.Value = !v.NewValue, true);
+
+            var hitAnimations = config.GetBindable<bool>(OsuRulesetSetting.HitAnimations);
+            var hitAnimationSpeed = new SettingsItemV2(new FormSliderBar<double>
+            {
+                Caption = RulesetSettingsStrings.HitAnimationSpeed,
+                Current = config.GetBindable<double>(OsuRulesetSetting.HitAnimationSpeed),
+                KeyboardStep = 0.05f,
+                LabelFormat = value => LocalisableString.Interpolate($"{value:0.00}×"),
+            });
+            hitAnimations.BindValueChanged(v => hitAnimationSpeed.CanBeShown.Value = v.NewValue, true);
+
             var viewportMode = config.GetBindable<SliderViewportMode>(OsuRulesetSetting.SliderViewportMode);
             var customSize = config.GetBindable<string>(OsuRulesetSetting.SliderViewportCustomSize);
             var customTextBox = new FormTextBox
@@ -51,17 +72,16 @@ namespace osu.Game.Rulesets.Osu.UI
             {
                 new SettingsItemV2(new FormCheckBox
                 {
-                    Caption = RulesetSettingsStrings.SnakingInSliders,
-                    Current = config.GetBindable<bool>(OsuRulesetSetting.SnakingInSliders)
+                    Caption = RulesetSettingsStrings.StableStyleAnimations,
+                    HintText = RulesetSettingsStrings.StableStyleAnimationsDescription,
+                    Current = stableAnimations,
                 }),
                 new SettingsItemV2(new FormCheckBox
                 {
-                    Caption = RulesetSettingsStrings.SnakingOutSliders,
-                    Current = config.GetBindable<bool>(OsuRulesetSetting.SnakingOutSliders),
-                })
-                {
-                    ApplyClassicDefault = c => ((IHasCurrentValue<bool>)c).Current.Value = false,
-                },
+                    Caption = RulesetSettingsStrings.SnakingInSliders,
+                    Current = config.GetBindable<bool>(OsuRulesetSetting.SnakingInSliders)
+                }),
+                snakingOut,
                 new SettingsItemV2(new FormCheckBox
                 {
                     Caption = RulesetSettingsStrings.NegativeSpinnersInterruptSnaking,
@@ -81,8 +101,9 @@ namespace osu.Game.Rulesets.Osu.UI
                 {
                     Caption = RulesetSettingsStrings.HitAnimations,
                     HintText = RulesetSettingsStrings.HitAnimationsOsuTooltip,
-                    Current = config.GetBindable<bool>(OsuRulesetSetting.HitAnimations)
+                    Current = hitAnimations
                 }),
+                hitAnimationSpeed,
                 new SettingsItemV2(new FormCheckBox
                 {
                     Caption = RulesetSettingsStrings.CursorTrail,
@@ -109,24 +130,6 @@ namespace osu.Game.Rulesets.Osu.UI
                     Caption = RulesetSettingsStrings.ShowHiddenSliders,
                     HintText = RulesetSettingsStrings.ShowHiddenSlidersDescription,
                     Current = config.GetBindable<bool>(OsuRulesetSetting.ShowHiddenSliders),
-                }),
-                new SettingsItemV2(new FormCheckBox
-                {
-                    Caption = RulesetSettingsStrings.LegacySliderTickFading,
-                    HintText = RulesetSettingsStrings.LegacySliderTickFadingDescription,
-                    Current = config.GetBindable<bool>(OsuRulesetSetting.LegacySliderTickFading),
-                }),
-                new SettingsItemV2(new FormCheckBox
-                {
-                    Caption = RulesetSettingsStrings.LegacySliderTickVisibility,
-                    HintText = RulesetSettingsStrings.LegacySliderTickVisibilityDescription,
-                    Current = config.GetBindable<bool>(OsuRulesetSetting.LegacySliderTickVisibility),
-                }),
-                new SettingsItemV2(new FormCheckBox
-                {
-                    Caption = RulesetSettingsStrings.HiddenHitFeedback,
-                    HintText = RulesetSettingsStrings.HiddenHitFeedbackDescription,
-                    Current = config.GetBindable<bool>(OsuRulesetSetting.HiddenHitFeedback),
                 }),
                 new SettingsItemV2(new SliderViewportDropdown
                 {

@@ -1,11 +1,12 @@
-// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
-// See the LICENCE-OSU file in the repository root for full licence text.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh> & GooGuTeam. Licensed under the MIT Licence.
+// See the LICENCE & LICENCE-OSU file in the repository root for full licence text.
 
 using osu.Framework.Allocation;
 using osu.Framework.Bindables;
 using osu.Framework.Graphics;
 using osu.Framework.Graphics.Containers;
 using osu.Framework.Graphics.Pooling;
+using osu.Framework.Graphics.Sprites;
 using osu.Framework.Input.Bindings;
 using osu.Framework.Input.Events;
 using osu.Game.Rulesets.Osu.Configuration;
@@ -19,6 +20,7 @@ namespace osu.Game.Rulesets.Osu.UI.Cursor
 {
     public partial class CursorRippleVisualiser : CompositeDrawable, IKeyBindingHandler<OsuAction>
     {
+        private readonly Bindable<bool> stableAnimations = new BindableBool();
         private readonly Bindable<bool> showRipples = new Bindable<bool>(true);
 
         private readonly DrawablePool<CursorRipple> ripplePool = new DrawablePool<CursorRipple>(20);
@@ -34,6 +36,7 @@ namespace osu.Game.Rulesets.Osu.UI.Cursor
         private void load(OsuRulesetConfigManager? rulesetConfig)
         {
             rulesetConfig?.BindWith(OsuRulesetSetting.ShowCursorRipples, showRipples);
+            rulesetConfig?.BindWith(OsuRulesetSetting.StableStyleAnimations, stableAnimations);
 
             AddInternal(ripplePool);
         }
@@ -49,6 +52,7 @@ namespace osu.Game.Rulesets.Osu.UI.Cursor
                 {
                     r.Position = e.MousePosition;
                     r.Scale = CursorScale;
+                    r.StableAnimations = stableAnimations.Value;
                 }));
             }
 
@@ -61,7 +65,9 @@ namespace osu.Game.Rulesets.Osu.UI.Cursor
 
         private partial class CursorRipple : PoolableDrawable
         {
-            private Drawable ripple = null!;
+            public bool StableAnimations { get; set; }
+
+            private SkinnableDrawable ripple = null!;
 
             [BackgroundDependencyLoader]
             private void load()
@@ -80,6 +86,15 @@ namespace osu.Game.Rulesets.Osu.UI.Cursor
                 base.PrepareForUse();
 
                 ClearTransforms(true);
+
+                // Only a skin-provided cursor-ripple sprite uses the native-size stable animation.
+                if (StableAnimations && ripple.Drawable is Sprite)
+                {
+                    Scale = Vector2.One;
+                    ripple.ScaleTo(0.05f).ScaleTo(0.5f, 700, Easing.Out);
+                    this.FadeTo(0.2f).FadeOut(700).Expire(true);
+                    return;
+                }
 
                 ripple.ScaleTo(0.1f)
                       .ScaleTo(1, 700, Easing.Out);

@@ -17,6 +17,7 @@ using osu.Game.Audio;
 using osu.Game.Rulesets.Judgements;
 using osu.Game.Rulesets.Objects;
 using osu.Game.Rulesets.Objects.Drawables;
+using osu.Game.Rulesets.Osu.Configuration;
 using osu.Game.Rulesets.Osu.Judgements;
 using osu.Game.Rulesets.Osu.Scoring;
 using osu.Game.Rulesets.Osu.Skinning;
@@ -100,9 +101,19 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
         {
         }
 
-        [BackgroundDependencyLoader]
-        private void load()
+        private readonly Bindable<bool> stableStyleAnimations = new Bindable<bool>();
+        internal bool StableStyleAnimations => stableStyleAnimations.Value;
+
+        [BackgroundDependencyLoader(true)]
+        private void load(OsuRulesetConfigManager config)
         {
+            config?.BindWith(OsuRulesetSetting.StableStyleAnimations, stableStyleAnimations);
+            stableStyleAnimations.BindValueChanged(_ =>
+            {
+                if (Entry != null)
+                    RefreshStateTransforms();
+            });
+
             Origin = Anchor.Centre;
             RelativeSizeAxes = Axes.Both;
 

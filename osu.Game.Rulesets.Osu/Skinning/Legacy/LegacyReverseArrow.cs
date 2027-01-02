@@ -100,16 +100,26 @@ namespace osu.Game.Rulesets.Osu.Skinning.Legacy
 
             if (Time.Current >= drawableRepeat.HitStateUpdateTime && drawableRepeat.State.Value == ArmedState.Hit)
             {
-                double animDuration = Math.Max(0, Math.Min(300, drawableRepeat.HitObject.SpanDuration));
+                double animDuration = drawableRepeat.AnimationDuration;
                 float progress = animDuration <= 0 ? 1f : Math.Clamp((float)((Time.Current - drawableRepeat.HitStateUpdateTime) / animDuration), 0f, 1f);
                 arrow.Scale = new Vector2(Interpolation.ValueAt(progress, 1f, 1.4f, 0f, 1f, Easing.Out));
             }
             else
             {
-                const double duration = 300;
+                double duration = 300;
                 const float rotation = 5.625f;
 
                 double loopCurrentTime = (Time.Current - drawableRepeat.AnimationStartTime.Value) % duration;
+                if (drawableRepeat.DrawableSlider is { StableStyleAnimations: true } slider)
+                {
+                    double loopStart = slider.GetLegacyEndAppearTime(drawableRepeat.HitObject);
+                    loopCurrentTime = (Time.Current - loopStart) % duration;
+
+                    // stable shortens the last pulse to end exactly at the repeat.
+                    double remaining = drawableRepeat.HitObject.StartTime - (Time.Current - loopCurrentTime);
+                    duration = Math.Clamp(remaining, 1, duration);
+                    loopCurrentTime = Math.Clamp(loopCurrentTime, 0, duration);
+                }
 
                 // Reference: https://github.com/peppy/osu-stable-reference/blob/2280c4c436f80d04f9c79d3c905db00ac2902273/osu!/GameplayElements/HitObjects/Osu/HitCircleSliderEnd.cs#L79-L96
                 if (shouldRotate)

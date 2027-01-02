@@ -17,6 +17,7 @@ using osu.Game.Graphics.Containers;
 using osu.Game.Rulesets.Judgements;
 using osu.Game.Rulesets.Objects;
 using osu.Game.Rulesets.Objects.Drawables;
+using osu.Game.Rulesets.Osu.Configuration;
 using osu.Game.Rulesets.Osu.Judgements;
 using osu.Game.Rulesets.Osu.Skinning.Default;
 using osu.Game.Rulesets.Osu.UI;
@@ -97,9 +98,41 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
             AddLayout(relativeAnchorPositionLayout = new LayoutValue(Invalidation.DrawSize | Invalidation.MiscGeometry));
         }
 
-        [BackgroundDependencyLoader]
-        private void load()
+        private readonly Bindable<bool> stableStyleAnimations = new Bindable<bool>();
+        private readonly Bindable<bool> legacyHiddenSliderEndCircles = new Bindable<bool>();
+        private readonly Bindable<bool> snakingIn = new Bindable<bool>();
+
+        internal bool StableStyleAnimations => stableStyleAnimations.Value;
+        internal bool LegacyHiddenSliderEndCircles => StableStyleAnimations || legacyHiddenSliderEndCircles.Value;
+
+        // stable adds the end sprites directly to the slider. The first pair follows
+        // snake-in, and subsequent pairs start one span before their span begins.
+        internal double GetLegacyEndAppearTime(SliderEndCircle end)
         {
+            if (end.RepeatIndex == 0)
+            {
+                double preempt = HitObject.TimePreempt;
+                return Math.Truncate(HitObject.StartTime) - (snakingIn.Value ? Math.Truncate(preempt * 2 / 3) : preempt);
+            }
+
+            double spanStart = Math.Truncate(end.StartTime - end.SpanDuration);
+            return spanStart - Math.Truncate(end.StartTime - spanStart);
+        }
+
+        [BackgroundDependencyLoader(true)]
+        private void load(OsuRulesetConfigManager config)
+        {
+            config?.BindWith(OsuRulesetSetting.StableStyleAnimations, stableStyleAnimations);
+            stableStyleAnimations.BindValueChanged(_ => Scheduler.AddOnce(refreshSliderAnimations));
+            config?.BindWith(OsuRulesetSetting.LegacyHiddenSliderEndCircles, legacyHiddenSliderEndCircles);
+            config?.BindWith(OsuRulesetSetting.SnakingInSliders, snakingIn);
+            legacyHiddenSliderEndCircles.BindValueChanged(_ => Scheduler.AddOnce(refreshSliderAnimations));
+            snakingIn.BindValueChanged(_ =>
+            {
+                if (LegacyHiddenSliderEndCircles)
+                    Scheduler.AddOnce(refreshSliderAnimations);
+            });
+
             tailContainer = new Container<DrawableSliderTail> { RelativeSizeAxes = Axes.Both };
 
             AddRangeInternal(new Drawable[]
@@ -144,6 +177,18 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
             }, true);
         }
 
+        private void refreshSliderAnimations()
+        {
+            if (Entry == null)
+                return;
+
+            foreach (var nested in NestedHitObjects)
+            {
+                if (nested is DrawableSliderTail or DrawableSliderRepeat or DrawableSliderTick)
+                    nested.RefreshStateTransforms();
+            }
+        }
+
         protected override JudgementResult CreateResult(Judgement judgement) => new OsuSliderJudgementResult(HitObject, judgement);
 
         protected override void LoadComplete()
@@ -168,7 +213,11 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
             PathVersion.BindTo(HitObject.Path.Version);
         }
 
-        public override void Shake() => shakeContainer.Shake();
+        public override void Shake()
+        {
+            if (!StableStyleAnimations)
+                shakeContainer.Shake();
+        }
 
         protected override void OnFree()
         {
@@ -400,13 +449,21 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
             switch (state)
             {
                 case ArmedState.Hit:
-                    if (HeadCircle.IsHit && SliderBody?.SnakingOut.Value == true && !HitObject.ClassicSliderBehaviour)
+                    if (HeadCircle.IsHit && !StableStyleAnimations && SliderBody?.SnakingOut.Value == true && !HitObject.ClassicSliderBehaviour)
                         Body.FadeOut(40); // short fade to allow for any body colour to smoothly disappear.
                     break;
             }
 
             float fadeOutDuration = (HitObject.ClassicSliderBehaviour && HitObject.SnapDisappearance) ? 0 : fade_out_time;
-            this.FadeOut(fadeOutDuration).Expire();
+            if (StableStyleAnimations && Ball.HasLegacyFollowCircle && fadeOutDuration > 0)
+            {
+                // The follow circle already has its own 200 ms fade. Fading the parent would multiply it a second time.
+                shakeContainer.FadeOut(fadeOutDuration);
+                headContainer.FadeOut(fadeOutDuration);
+                this.Delay(fadeOutDuration).FadeOut().Expire();
+            }
+            else
+                this.FadeOut(fadeOutDuration).Expire();
         }
 
         public override bool ReceivePositionalInputAt(Vector2 screenSpacePos) => SliderBody?.ReceivePositionalInputAt(screenSpacePos) ?? base.ReceivePositionalInputAt(screenSpacePos);

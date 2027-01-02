@@ -155,7 +155,7 @@ namespace osu.Game.Rulesets.Osu.Skinning
                     : Math.Clamp((Time.Current - (slider.StartTime - slider.TimePreempt)) / (slider.TimePreempt / 3), 0, 1)
                 : 1;
 
-            if (span >= slider.SpanCount() - 1 && !slider.ClassicSliderBehaviour && GetLegacyBodyDrawState(slider) == null)
+            if (span >= slider.SpanCount() - 1 && !drawableSlider.StableStyleAnimations && !slider.ClassicSliderBehaviour && GetLegacyBodyDrawState(slider) == null)
             {
                 if (Math.Min(span, slider.SpanCount() - 1) % 2 == 1)
                 {

@@ -1,5 +1,5 @@
-// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
-// See the LICENCE-OSU file in the repository root for full licence text.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh> & GooGuTeam. Licensed under the MIT Licence.
+// See the LICENCE & LICENCE-OSU file in the repository root for full licence text.
 
 using System;
 using System.Diagnostics;
@@ -36,6 +36,20 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables.Connections
 
                 refreshLifetimes();
             }
+        }
+
+        internal bool StableTiming { get; private set; }
+        internal bool Stationary { get; private set; }
+
+        internal void SetAnimationStyle(bool stableTiming, bool stationary)
+        {
+            if (StableTiming == stableTiming && Stationary == stationary)
+                return;
+
+            StableTiming = stableTiming;
+            Stationary = stationary;
+            if (End != null)
+                refreshLifetimes();
         }
 
         private bool wasBound;
@@ -90,8 +104,12 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables.Connections
             Vector2 distanceVector = endPosition - startPosition;
 
             // The lifetime start will match the fade-in time of the first follow point.
-            float fraction = (int)(FollowPointConnection.SPACING * 1.5) / distanceVector.Length;
-            FollowPointConnection.GetFadeTimes(Start, End, fraction, out double fadeInTime, out _);
+            float distance = distanceVector.Length;
+            if (StableTiming)
+                distance = Math.Max(1, MathF.Truncate(distance));
+
+            float fraction = (int)(FollowPointConnection.SPACING * 1.5) / distance;
+            FollowPointConnection.GetFadeTimes(Start, End, fraction, out double fadeInTime, out _, StableTiming);
 
             LifetimeStart = fadeInTime;
             LifetimeEnd = double.MaxValue; // This will be set by the connection.

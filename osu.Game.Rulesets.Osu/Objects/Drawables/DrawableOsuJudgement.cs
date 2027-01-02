@@ -1,12 +1,14 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
-// See the LICENCE-OSU file in the repository root for full licence text.
+﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh> & GooGuTeam. Licensed under the MIT Licence.
+// See the LICENCE & LICENCE-OSU file in the repository root for full licence text.
 
 using osu.Framework.Allocation;
 using osu.Framework.Graphics;
 using osu.Game.Configuration;
 using osu.Game.Rulesets.Judgements;
 using osu.Game.Rulesets.Objects.Drawables;
+using osu.Game.Rulesets.Osu.Configuration;
 using osu.Game.Rulesets.Scoring;
+using osu.Game.Skinning;
 using osuTK;
 using osuTK.Graphics;
 
@@ -20,6 +22,14 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
 
         [Resolved]
         private OsuConfigManager config { get; set; } = null!;
+
+        [Resolved(CanBeNull = true)]
+        private OsuRulesetConfigManager? osuConfig { get; set; }
+
+        [Resolved]
+        private ISkinSource skin { get; set; } = null!;
+
+        private bool stableAnimations => osuConfig?.Get<bool>(OsuRulesetSetting.StableStyleAnimations) == true;
 
         private Vector2? screenSpacePosition;
 
@@ -70,17 +80,36 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
                 Position = Parent!.ToLocalSpace(screenSpacePosition.Value);
         }
 
+        protected override void ApplyMissAnimations()
+        {
+            if (JudgementBody?.Drawable is LegacyJudgementPieceOld piece)
+                piece.UseStableMissScale = stableAnimations;
+
+            base.ApplyMissAnimations();
+        }
+
         protected override void ApplyHitAnimations()
         {
+            bool stable = stableAnimations;
+            if (JudgementBody?.Drawable is LegacyJudgementPieceNew piece)
+                piece.UseStableParticleFade = stable;
+
             bool hitLightingEnabled = config.Get<bool>(OsuSetting.HitLighting);
 
             Lighting.Alpha = 0;
 
             if (hitLightingEnabled)
             {
-                // todo: this animation changes slightly based on new/old legacy skin versions.
-                Lighting.ScaleTo(0.8f).ScaleTo(1.2f, 600, Easing.Out);
-                Lighting.FadeIn(200).Then().Delay(200).FadeOut(1000);
+                if (stable && skin.GetConfig<SkinConfiguration.LegacySetting, decimal>(SkinConfiguration.LegacySetting.Version)?.Value <= 1m)
+                {
+                    Lighting.ScaleTo(0.8f).ScaleTo(1.85f, 600, Easing.Out).Then().ScaleTo(2.2f, 800);
+                    Lighting.FadeOutFromOne(1400);
+                }
+                else
+                {
+                    Lighting.ScaleTo(0.8f).ScaleTo(1.2f, 600, Easing.Out);
+                    Lighting.FadeIn(200).Then().Delay(200).FadeOut(1000);
+                }
 
                 // extend the lifetime to cover lighting fade
                 LifetimeEnd = Lighting.LatestTransformEndTime;

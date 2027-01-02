@@ -205,8 +205,7 @@ namespace osu.Game.Rulesets.Osu.UI
 
             if (owner is DrawableSliderRepeat repeat && repeat.AllJudged)
             {
-                double animDuration = Math.Max(0, Math.Min(300, repeat.HitObject.SpanDuration));
-                repeatFinished = Time.Current >= repeat.HitStateUpdateTime + animDuration;
+                repeatFinished = Time.Current >= repeat.HitStateUpdateTime + repeat.AnimationDuration;
             }
 
             bool approachFinished = entry.Kind == OsuVisualKind.Approach && (owner.Judged || (model != null && Time.Current > model.StartTime + 50));

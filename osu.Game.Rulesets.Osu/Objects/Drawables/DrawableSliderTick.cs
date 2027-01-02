@@ -3,6 +3,7 @@
 
 #nullable disable
 
+using System;
 using osu.Framework.Allocation;
 using osu.Framework.Bindables;
 using osu.Framework.Graphics;
@@ -33,7 +34,24 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
         [Resolved(CanBeNull = true)]
         private GameplayState gameplayState { get; set; }
 
-        internal double FadeInDuration => GetFadeInDuration((SliderTick)HitObject, legacyTickFading.Value);
+        private bool stableAnimations => DrawableSlider?.StableStyleAnimations == true;
+        internal double FadeInDuration => GetFadeInDuration((SliderTick)HitObject, stableAnimations || legacyTickFading.Value);
+
+        // stable uses integer times and 2/3 of preempt for the first span. Do not alter the
+        // tick's gameplay time or lifetime to account for the small timing difference.
+        internal double FadeStartTime
+        {
+            get
+            {
+                if (!stableAnimations)
+                    return HitObject.StartTime - HitObject.TimePreempt;
+
+                var tick = (SliderTick)HitObject;
+                double spanStart = Math.Truncate(tick.SpanStartTime);
+                double offset = tick.SpanIndex == 0 ? Math.Truncate(DrawableSlider.HitObject.TimePreempt * 2 / 3) : 200;
+                return spanStart + Math.Truncate((Math.Truncate(tick.StartTime) - spanStart) / 2) - offset;
+            }
+        }
 
         private SkinnableDrawable scaleContainer;
         private readonly Container visualProxies = new Container { RelativeSizeAxes = Axes.Both };
@@ -122,15 +140,29 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
             bool insideEndpoint = Vector2.DistanceSquared(HitObject.Position, slider.Position) < radiusSquared
                                   || Vector2.DistanceSquared(HitObject.Position, slider.Position + slider.Path.PositionAt(1)) < radiusSquared;
 
-            scaleContainer.Alpha = gameplayState != null && legacyTickVisibility.Value && insideEndpoint ? 0 : 1;
+            scaleContainer.Alpha = gameplayState != null && (stableAnimations || legacyTickVisibility.Value) && insideEndpoint ? 0 : 1;
 
-            this.FadeOut().FadeIn(FadeInDuration);
-            this.ScaleTo(0.5f).ScaleTo(1f, ANIM_DURATION * 4, Easing.OutElasticHalf);
+            using (BeginAbsoluteSequence(FadeStartTime))
+            {
+                this.FadeOut().FadeIn(FadeInDuration);
+                if (stableAnimations)
+                    this.ScaleTo(0.5f).ScaleTo(1.2f, 150).Then().ScaleTo(1f, FadeInDuration, Easing.Out);
+                else
+                    this.ScaleTo(0.5f).ScaleTo(1f, ANIM_DURATION * 4, Easing.OutElasticHalf);
+            }
         }
 
         protected override void UpdateHitStateTransforms(ArmedState state)
         {
             base.UpdateHitStateTransforms(state);
+
+            if (stableAnimations && state != ArmedState.Idle)
+            {
+                // Collected ticks disappear immediately. Missed ticks stay until the next span.
+                double spanEnd = ((SliderTick)HitObject).SpanStartTime + DrawableSlider.HitObject.SpanDuration;
+                this.Delay(state == ArmedState.Miss ? Math.Max(0, spanEnd - HitStateUpdateTime) : 0).FadeOut();
+                return;
+            }
 
             switch (state)
             {

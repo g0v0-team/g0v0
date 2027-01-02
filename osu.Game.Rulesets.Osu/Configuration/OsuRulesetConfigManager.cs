@@ -22,6 +22,22 @@ namespace osu.Game.Rulesets.Osu.Configuration
             // so detached copies (such as replay export snapshots) never change the conversion of the running game.
             if (settings != null)
             {
+                // Keep the old keys readable for detached replay snapshots. Migrate live settings once
+                // so disabling the unified toggle also disables every former override.
+                foreach (var setting in new[]
+                         {
+                             OsuRulesetSetting.LegacyHiddenSliderEndCircles,
+                             OsuRulesetSetting.LegacySliderTickFading,
+                             OsuRulesetSetting.LegacySliderTickVisibility,
+                         })
+                {
+                    if (!Get<bool>(setting))
+                        continue;
+
+                    SetValue(OsuRulesetSetting.StableStyleAnimations, true);
+                    SetValue(setting, false);
+                }
+
                 legacyHoldsAsSpinners = GetBindable<bool>(OsuRulesetSetting.LegacyHoldsAsSpinners);
                 legacyHoldsAsSpinners.BindValueChanged(v => OsuBeatmapConverter.LegacyHoldsAsSpinners = v.NewValue, true);
             }
@@ -30,18 +46,20 @@ namespace osu.Game.Rulesets.Osu.Configuration
         protected override void InitialiseDefaults()
         {
             base.InitialiseDefaults();
+            SetDefault(OsuRulesetSetting.StableStyleAnimations, false);
             SetDefault(OsuRulesetSetting.SnakingInSliders, true);
             SetDefault(OsuRulesetSetting.SnakingOutSliders, true);
             SetDefault(OsuRulesetSetting.HitAnimations, true);
+            SetDefault(OsuRulesetSetting.HitAnimationSpeed, 1.0, 0.5, 2.0, 0.05);
             SetDefault(OsuRulesetSetting.ShowCursorTrail, true);
             SetDefault(OsuRulesetSetting.ShowCursorRipples, false);
             SetDefault(OsuRulesetSetting.PlayfieldBorderStyle, PlayfieldBorderStyle.None);
             SetDefault(OsuRulesetSetting.ShowSliderHeadJudgements, false);
             SetDefault(OsuRulesetSetting.KeepOverlapCirclesVisible, false);
             SetDefault(OsuRulesetSetting.ShowHiddenSliders, true);
+            SetDefault(OsuRulesetSetting.LegacyHiddenSliderEndCircles, false);
             SetDefault(OsuRulesetSetting.LegacySliderTickFading, false);
             SetDefault(OsuRulesetSetting.LegacySliderTickVisibility, false);
-            SetDefault(OsuRulesetSetting.HiddenHitFeedback, false);
             SetDefault(OsuRulesetSetting.SliderViewportSize, 0, 0, 65536);
             SetDefault(OsuRulesetSetting.SliderViewportMode, SliderViewportMode.Default);
             SetDefault(OsuRulesetSetting.SliderViewportCustomSize, "1920x1080");
@@ -77,10 +95,14 @@ namespace osu.Game.Rulesets.Osu.Configuration
         SliderViewportSize,
         LegacySliderTickFading,
         LegacySliderTickVisibility,
-        HiddenHitFeedback,
-        SliderViewportMode,
+
+        // Keep existing values stable after removing setting 17.
+        SliderViewportMode = 18,
         SliderViewportCustomSize,
         LegacyHoldsAsSpinners,
         NegativeSpinnersInterruptSnaking,
+        HitAnimationSpeed,
+        LegacyHiddenSliderEndCircles,
+        StableStyleAnimations,
     }
 }

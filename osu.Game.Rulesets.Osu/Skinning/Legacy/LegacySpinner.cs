@@ -1,5 +1,5 @@
-// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
-// See the LICENCE-OSU file in the repository root for full licence text.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh> & GooGuTeam. Licensed under the MIT Licence.
+// See the LICENCE & LICENCE-OSU file in the repository root for full licence text.
 
 using System;
 using System.Globalization;
@@ -33,10 +33,14 @@ namespace osu.Game.Rulesets.Osu.Skinning.Legacy
 
         protected DrawableSpinner DrawableSpinner { get; private set; } = null!;
 
+        // stable uses HitObjectManager.FadeIn even when Hidden adjusts the circles.
+        protected double FadeInDuration => DrawableSpinner.StableStyleAnimations ? 400 : DrawableSpinner.HitObject.TimeFadeIn;
+
         public Drawable? ApproachCircle { get; protected set; }
 
         private Sprite spin = null!;
         private Sprite clear = null!;
+        private bool spinDismissed;
 
         private LegacySpriteText bonusCounter = null!;
 
@@ -148,35 +152,66 @@ namespace osu.Game.Rulesets.Osu.Skinning.Legacy
             UpdateStateTransforms(DrawableSpinner, DrawableSpinner.State.Value);
         }
 
+        internal static (double Start, double Fade, double Shrink) GetClearTiming(double completedAt, double end, bool stable)
+        {
+            if (!stable)
+                return (Math.Min(completedAt, end - 400), 400, 240);
+
+            // stable clips the animation to the remaining time instead of backdating a late clear.
+            double remaining = Math.Max(0, end - completedAt);
+            return (completedAt, Math.Min(400, remaining), Math.Min(240, remaining));
+        }
+
         private void onCompletedChanged(ValueChangedEvent<bool> completed)
         {
-            if (completed.NewValue)
-            {
-                double startTime = Math.Min(Time.Current, DrawableSpinner.HitStateUpdateTime - 400);
-
-                using (BeginAbsoluteSequence(startTime))
-                {
-                    clear.FadeInFromZero(400, Easing.Out);
-
-                    clear.ScaleTo(SPRITE_SCALE * 2)
-                         .Then().ScaleTo(SPRITE_SCALE * 0.8f, 240, Easing.Out)
-                         .Then().ScaleTo(SPRITE_SCALE, 160);
-                }
-
-                const double fade_out_duration = 50;
-                using (BeginAbsoluteSequence(DrawableSpinner.HitStateUpdateTime - fade_out_duration))
-                    clear.FadeOut(fade_out_duration);
-            }
-            else
+            if (!completed.NewValue)
             {
                 clear.ClearTransforms();
                 clear.Alpha = 0;
+                return;
             }
+
+            bool stable = DrawableSpinner.StableStyleAnimations;
+            double end = DrawableSpinner.HitStateUpdateTime;
+            var timing = GetClearTiming(Time.Current, end, stable);
+
+            using (BeginAbsoluteSequence(timing.Start))
+            {
+                if (stable)
+                    spin.FadeOut(100);
+
+                clear.FadeInFromZero(timing.Fade, Easing.Out);
+                clear.ScaleTo(SPRITE_SCALE * 2)
+                     .Then().ScaleTo(SPRITE_SCALE * 0.8f, timing.Shrink, Easing.Out)
+                     .Then().ScaleTo(SPRITE_SCALE, timing.Fade - timing.Shrink);
+            }
+
+            const double fade_out_duration = 50;
+            using (BeginAbsoluteSequence(end - fade_out_duration))
+                clear.FadeOut(fade_out_duration);
         }
 
         protected override void Update()
         {
             base.Update();
+
+            if (DrawableSpinner.StableStyleAnimations)
+            {
+                // stable waits for one scored half-turn and at least 500 ms before dismissing SPIN.
+                double earliest = DrawableSpinner.HitObject.StartTime + 500;
+                if (Time.Current < earliest || DrawableSpinner.Result.TotalRotation < 180)
+                    spinDismissed = false;
+                else if (!spinDismissed && Time.Current < DrawableSpinner.HitObject.EndTime)
+                {
+                    spinDismissed = true;
+                    spin.FadeOut(300);
+                    return;
+                }
+
+                completed.Value = spinDismissed && Time.Current >= DrawableSpinner.Result.TimeCompleted;
+                return;
+            }
+
             completed.Value = Time.Current >= DrawableSpinner.Result.TimeCompleted;
         }
 
@@ -185,14 +220,20 @@ namespace osu.Game.Rulesets.Osu.Skinning.Legacy
             switch (drawableHitObject)
             {
                 case DrawableSpinner d:
-                    using (BeginAbsoluteSequence(d.HitObject.StartTime - d.HitObject.TimeFadeIn))
+                    if (state == ArmedState.Idle && (d.StableStyleAnimations || spinDismissed))
                     {
-                        spmBackground.MoveToOffset(new Vector2(0, -spm_hide_offset), d.HitObject.TimeFadeIn, Easing.Out);
-                        spmCounter.MoveToOffset(new Vector2(0, -spm_hide_offset), d.HitObject.TimeFadeIn, Easing.Out);
+                        spinDismissed = false;
+                        completed.Value = false;
                     }
 
-                    using (BeginAbsoluteSequence(d.HitObject.StartTime - d.HitObject.TimeFadeIn / 2))
-                        spin.FadeInFromZero(d.HitObject.TimeFadeIn / 2);
+                    using (BeginAbsoluteSequence(d.HitObject.StartTime - FadeInDuration))
+                    {
+                        spmBackground.MoveToOffset(new Vector2(0, -spm_hide_offset), FadeInDuration, Easing.Out);
+                        spmCounter.MoveToOffset(new Vector2(0, -spm_hide_offset), FadeInDuration, Easing.Out);
+                    }
+
+                    using (BeginAbsoluteSequence(d.HitObject.StartTime - FadeInDuration / 2))
+                        spin.FadeInFromZero(FadeInDuration / 2);
 
                     using (BeginAbsoluteSequence(d.HitObject.StartTime))
                         ApproachCircle?.ScaleTo(SPRITE_SCALE * 0.1f, d.HitObject.Duration);
@@ -203,7 +244,7 @@ namespace osu.Game.Rulesets.Osu.Skinning.Legacy
                         spin.FadeOutFromOne(spinFadeOutLength);
                     break;
 
-                case DrawableSpinnerTick d:
+                case DrawableSpinnerTick d when !DrawableSpinner.StableStyleAnimations:
                     if (state == ArmedState.Hit)
                     {
                         using (BeginAbsoluteSequence(d.HitStateUpdateTime))

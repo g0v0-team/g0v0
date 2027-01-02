@@ -3,7 +3,6 @@
 
 using System.Diagnostics;
 using osu.Framework.Allocation;
-using osu.Framework.Bindables;
 using osu.Framework.Graphics;
 using osu.Framework.Graphics.Containers;
 using osu.Framework.Utils;
@@ -55,12 +54,10 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
         {
         }
 
-        private readonly Bindable<bool> hitAnimations = new Bindable<bool>(true);
-
         [BackgroundDependencyLoader]
         private void load(OsuRulesetConfigManager? osuConfig)
         {
-            osuConfig?.BindWith(OsuRulesetSetting.HitAnimations, hitAnimations);
+            BindHitAnimationSettings(osuConfig);
 
             Origin = Anchor.Centre;
             Size = OsuHitObject.OBJECT_DIMENSIONS;
@@ -119,12 +116,12 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
                     break;
 
                 case ArmedState.Hit:
-                    if (!hitAnimations.Value)
+                    if (!HitAnimationsEnabled)
                         this.FadeOut(60, Easing.Out);
                     else
                     {
                         // todo: temporary / arbitrary
-                        this.Delay(800).FadeOut();
+                        this.Delay(800 / HitAnimationSpeed).FadeOut();
                     }
 
                     break;

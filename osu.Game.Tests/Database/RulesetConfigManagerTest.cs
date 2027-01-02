@@ -6,6 +6,8 @@ using NUnit.Framework;
 using osu.Game.Configuration;
 using osu.Game.Rulesets;
 using osu.Game.Rulesets.Configuration;
+using osu.Game.Rulesets.Osu;
+using osu.Game.Rulesets.Osu.Configuration;
 
 namespace osu.Game.Tests.Database
 {
@@ -40,6 +42,37 @@ namespace osu.Game.Tests.Database
 
                 using (var reloaded = new TestConfigManager(store, ruleset))
                     Assert.That(reloaded.Get<ViewportMode>(TestSetting.ViewportMode), Is.EqualTo(expected));
+            });
+        }
+
+        [TestCase(OsuRulesetSetting.LegacyHiddenSliderEndCircles, true)]
+        [TestCase(OsuRulesetSetting.LegacySliderTickVisibility, true)]
+        [TestCase(OsuRulesetSetting.LegacySliderTickFading, true)]
+        [TestCase(OsuRulesetSetting.KeepOverlapCirclesVisible, false)]
+        [TestCase(OsuRulesetSetting.NegativeSpinnersInterruptSnaking, false)]
+        public void TestStableAnimationMigration(OsuRulesetSetting setting, bool merged)
+        {
+            RunTestWithRealm((realm, _) =>
+            {
+                var ruleset = new OsuRuleset().RulesetInfo;
+                var store = new SettingsStore(realm);
+                using (var old = new OsuRulesetConfigManager(store, ruleset))
+                {
+                    old.SetValue(setting, true);
+                    old.Save();
+                }
+
+                using (var migrated = new OsuRulesetConfigManager(store, ruleset))
+                {
+                    Assert.That(migrated.Get<bool>(OsuRulesetSetting.StableStyleAnimations), Is.EqualTo(merged));
+                    Assert.That(migrated.Get<bool>(setting), Is.EqualTo(!merged));
+                    migrated.SetValue(OsuRulesetSetting.StableStyleAnimations, false);
+                    migrated.Save();
+                }
+
+                using var reloaded = new OsuRulesetConfigManager(store, ruleset);
+                Assert.That(reloaded.Get<bool>(OsuRulesetSetting.StableStyleAnimations), Is.False);
+                Assert.That(reloaded.Get<bool>(setting), Is.EqualTo(!merged));
             });
         }
 

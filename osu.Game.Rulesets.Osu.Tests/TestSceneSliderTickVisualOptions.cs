@@ -52,6 +52,41 @@ namespace osu.Game.Rulesets.Osu.Tests
         }
 
         [Test]
+        public void TestStableStyleAnimations([Values(false, true)] bool hidden)
+        {
+            createSlider(hidden, false);
+            setOption(OsuRulesetSetting.StableStyleAnimations, true);
+            AddAssert("2B rendering remains disabled", () => !ordering.IsStableRendering);
+            AddStep("peak tick scale", () => clock.CurrentTime = tick(1).HitObject.StartTime - tick(1).HitObject.TimePreempt + 150);
+            assertAlpha("200 ms fade", 1, 0.75f);
+            AddAssert("stable tick scale", () => tick(1).Scale.X, () => Is.EqualTo(1.2f).Within(0.001));
+            AddAssert("tick preferences preserved", () => !config.Get<bool>(OsuRulesetSetting.LegacySliderTickFading)
+                                                         && !config.Get<bool>(OsuRulesetSetting.LegacySliderTickVisibility));
+            assertEndpointVisibility(true);
+            setOption(OsuRulesetSetting.StableStyleAnimations, false);
+            assertEndpointVisibility(false);
+        }
+
+        [Test]
+        public void TestStableTickFeedback([Values(false, true)] bool hit)
+        {
+            createSlider(false, false);
+            setOption(OsuRulesetSetting.StableStyleAnimations, true);
+            AddStep("before tick", () => clock.CurrentTime = tick(0).HitObject.StartTime - 1);
+            if (hit)
+                AddStep("collect tick", () => tick(0).HitForcefully());
+            AddStep("pass tick", () => clock.CurrentTime = tick(0).HitObject.StartTime + 50);
+            AddAssert("tick judged", () => tick(0).Judged && tick(0).IsHit == hit);
+            if (hit)
+                AddAssert("collected tick gone", () => !tick(0).IsAlive || tick(0).Alpha == 0);
+            else
+                AddAssert("missed tick remains visible", () => tick(0).IsAlive && tick(0).Alpha == 1);
+            AddStep("pass repeat", () => clock.CurrentTime = 4001);
+            AddAssert("tick gone at span end", () => !tick(0).IsAlive || tick(0).Alpha == 0);
+            setOption(OsuRulesetSetting.StableStyleAnimations, false);
+        }
+
+        [Test]
         public void TestLiveFading([Values(false, true)] bool hidden, [Values(0, 1)] int span)
         {
             createSlider(hidden, false);

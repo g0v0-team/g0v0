@@ -11,6 +11,8 @@ using osu.Framework.Graphics;
 using osu.Framework.Graphics.Pooling;
 using osu.Game.Rulesets.Objects;
 using osu.Game.Rulesets.Objects.Pooling;
+using osu.Game.Rulesets.Osu.Configuration;
+using osu.Game.Skinning;
 
 namespace osu.Game.Rulesets.Osu.Objects.Drawables.Connections
 {
@@ -27,14 +29,43 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables.Connections
         private readonly List<FollowPointLifetimeEntry> lifetimeEntries = new List<FollowPointLifetimeEntry>();
         private readonly Dictionary<HitObject, IBindable> startTimeMap = new Dictionary<HitObject, IBindable>();
 
-        [BackgroundDependencyLoader]
-        private void load()
+        private readonly Bindable<bool> stableAnimations = new Bindable<bool>();
+        private ISkinSource skin;
+        private bool stationary;
+
+        [BackgroundDependencyLoader(true)]
+        private void load(OsuRulesetConfigManager config, ISkinSource skinSource)
         {
+            skin = skinSource;
+            config?.BindWith(OsuRulesetSetting.StableStyleAnimations, stableAnimations);
+            if (skin != null)
+                skin.SourceChanged += onSkinChanged;
+            stableAnimations.BindValueChanged(_ => refreshAnimations(), true);
+
             InternalChildren = new Drawable[]
             {
                 connectionPool = new DrawablePool<FollowPointConnection>(10, 200),
                 pointPool = new DrawablePool<FollowPoint>(50, 1000)
             };
+        }
+
+        private void onSkinChanged() => Scheduler.AddOnce(refreshAnimations);
+
+        private void refreshAnimations()
+        {
+            // Only the built-in stable skin animates the position and size of follow points.
+            stationary = false;
+            if (stableAnimations.Value)
+            {
+                var provider = skin?.FindProvider(s => s.GetTexture("followpoint") != null || s.GetTexture("followpoint-0") != null || s.GetTexture("hitcircle") != null);
+                while (provider is ISkinTransformer transformer)
+                    provider = transformer.Skin;
+
+                stationary = provider is not DefaultLegacySkin;
+            }
+
+            foreach (var entry in lifetimeEntries)
+                entry.SetAnimationStyle(stableAnimations.Value, stationary);
         }
 
         public void AddFollowPoints(OsuHitObject hitObject)
@@ -57,6 +88,7 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables.Connections
         private void addEntry(OsuHitObject hitObject)
         {
             var newEntry = new FollowPointLifetimeEntry(hitObject);
+            newEntry.SetAnimationStyle(stableAnimations.Value, stationary);
 
             int index = lifetimeEntries.AddInPlace(newEntry, Comparer<FollowPointLifetimeEntry>.Create((e1, e2) =>
             {
@@ -138,6 +170,9 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables.Connections
 
         protected override void Dispose(bool isDisposing)
         {
+            if (skin != null)
+                skin.SourceChanged -= onSkinChanged;
+
             base.Dispose(isDisposing);
 
             foreach (var entry in lifetimeEntries)

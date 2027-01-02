@@ -1,5 +1,5 @@
-// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
-// See the LICENCE-OSU file in the repository root for full licence text.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh> & GooGuTeam. Licensed under the MIT Licence.
+// See the LICENCE & LICENCE-OSU file in the repository root for full licence text.
 
 using System;
 using osu.Framework.Allocation;
@@ -92,8 +92,8 @@ namespace osu.Game.Rulesets.Osu.Skinning.Legacy
             using (BeginAbsoluteSequence(spinner.StartTime - spinner.TimePreempt))
                 this.FadeOut();
 
-            using (BeginAbsoluteSequence(spinner.StartTime - spinner.TimeFadeIn))
-                this.FadeInFromZero(spinner.TimeFadeIn);
+            using (BeginAbsoluteSequence(spinner.StartTime - FadeInDuration))
+                this.FadeInFromZero(FadeInDuration);
         }
 
         protected override void Update()
@@ -103,7 +103,8 @@ namespace osu.Game.Rulesets.Osu.Skinning.Legacy
 
             // careful: need to call this exactly once for all calculations in a frame
             // as the function has a random factor in it
-            float metreHeight = getMetreHeight(DrawableSpinner.Progress);
+            int bars = GetBarCount(DrawableSpinner.Progress, spinnerBlink, DrawableSpinner.StableStyleAnimations);
+            float metreHeight = (float)bars / total_bars * final_metre_height;
 
             // hack to make the metre blink up from below than down from above.
             // move down the container to be able to apply masking for the metre,
@@ -114,20 +115,21 @@ namespace osu.Game.Rulesets.Osu.Skinning.Legacy
 
         private const int total_bars = 10;
 
-        private float getMetreHeight(float progress)
+        internal static int GetBarCount(float progress, bool blink, bool stable)
         {
             progress *= 100;
 
-            // the spinner should still blink at 100% progress.
-            if (spinnerBlink)
+            // With SpinnerNoBlink stable always lights the next bar, even at 0%.
+            // Clamp at 99% so a completed spinner never lights an eleventh bar.
+            if (blink || stable)
                 progress = Math.Min(99, progress);
 
             int barCount = (int)progress / 10;
 
-            if (spinnerBlink && RNG.NextBool(((int)progress % 10) / 10f))
+            if (blink ? RNG.NextBool(((int)progress % 10) / 10f) : stable)
                 barCount++;
 
-            return (float)barCount / total_bars * final_metre_height;
+            return barCount;
         }
     }
 }

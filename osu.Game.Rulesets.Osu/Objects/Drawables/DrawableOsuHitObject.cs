@@ -13,6 +13,7 @@ using osu.Framework.Graphics;
 using osu.Framework.Graphics.Primitives;
 using osu.Game.Rulesets.Judgements;
 using osu.Game.Rulesets.Objects.Drawables;
+using osu.Game.Rulesets.Osu.Configuration;
 using osu.Game.Rulesets.Osu.Judgements;
 using osu.Game.Rulesets.Osu.Scoring;
 using osu.Game.Rulesets.Osu.UI;
@@ -28,6 +29,31 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
         public readonly IBindable<int> StackHeightBindable = new Bindable<int>();
         public readonly IBindable<float> ScaleBindable = new BindableFloat();
         public readonly IBindable<int> IndexInCurrentComboBindable = new Bindable<int>();
+
+        private IBindable<bool> hitAnimations;
+        private IBindable<double> hitAnimationSpeed;
+
+        internal bool HitAnimationsEnabled => hitAnimations?.Value ?? true;
+        internal double HitAnimationSpeed => HitAnimationsEnabled ? hitAnimationSpeed?.Value ?? 1 : 1;
+
+        // Only circles and slider endpoints need these bindings. Rebuild from the original hit
+        // timestamp when the setting changes, without playing samples or judging a second time.
+        protected void BindHitAnimationSettings(OsuRulesetConfigManager config)
+        {
+            if (config == null)
+                return;
+
+            hitAnimations = config.GetBindable<bool>(OsuRulesetSetting.HitAnimations);
+            hitAnimationSpeed = config.GetBindable<double>(OsuRulesetSetting.HitAnimationSpeed);
+            hitAnimations.BindValueChanged(_ => refreshAnimation());
+            hitAnimationSpeed.BindValueChanged(_ => refreshAnimation());
+
+            void refreshAnimation()
+            {
+                if (Entry != null && State.Value == ArmedState.Hit)
+                    RefreshStateTransforms();
+            }
+        }
 
         internal DrawableOsuHitObject VisualParentHitObject => ParentHitObject as DrawableOsuHitObject;
         internal bool IsVisualSourceDisposed => IsDisposed;
@@ -157,12 +183,23 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
 
         protected override JudgementResult CreateResult(Judgement judgement) => new OsuJudgementResult(HitObject, judgement);
 
-        protected void ApplyRepeatFadeIn(Drawable target, double fadeTime)
+        protected void ApplyRepeatFadeIn(Drawable target, double fadeTime, bool isArrow = false)
         {
             DrawableSlider slider = (DrawableSlider)ParentHitObject;
             int repeatIndex = ((SliderEndCircle)HitObject).RepeatIndex;
 
             Debug.Assert(slider != null);
+
+            if (slider.StableStyleAnimations)
+            {
+                double appear = slider.GetLegacyEndAppearTime((SliderEndCircle)HitObject);
+                double duration = isArrow ? 150 : Math.Clamp(Math.Truncate(HitObject.StartTime) - appear, 0, 400);
+
+                using (target.BeginAbsoluteSequence(appear))
+                    target.FadeInFromZero(duration);
+
+                return;
+            }
 
             // When snaking in is enabled, the first end circle needs to be delayed until the snaking completes.
             bool delayFadeIn = slider.SliderBody?.SnakingIn.Value == true && repeatIndex == 0;

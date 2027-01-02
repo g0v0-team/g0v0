@@ -39,6 +39,7 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
 
         Drawable IHasApproachCircle.ApproachCircle => ApproachCircle;
 
+        private readonly Bindable<bool> stableAnimations = new Bindable<bool>();
         private Container scaleContainer = null!;
         private ShakeContainer shakeContainer = null!;
 
@@ -52,10 +53,6 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
         {
         }
 
-        private readonly Bindable<bool> hiddenHitFeedback = new Bindable<bool>();
-
-        private readonly Bindable<bool> hitAnimations = new Bindable<bool>(true);
-
         [Resolved(CanBeNull = true)]
         private OsuVisualOrdering? visualOrdering { get; set; }
 
@@ -63,17 +60,19 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
         {
             base.LoadComplete();
 
-            hiddenHitFeedback.BindValueChanged(_ => refreshHitFeedback());
-            hitAnimations.BindValueChanged(_ => refreshHitFeedback());
-
             visualOrdering?.Register(CirclePiece, this, OsuVisualKind.CircleGroup, () => shakeContainer, localDepth: 1);
         }
 
         [BackgroundDependencyLoader]
         private void load(OsuRulesetConfigManager? osuConfig)
         {
-            osuConfig?.BindWith(OsuRulesetSetting.HitAnimations, hitAnimations);
-            osuConfig?.BindWith(OsuRulesetSetting.HiddenHitFeedback, hiddenHitFeedback);
+            BindHitAnimationSettings(osuConfig);
+            osuConfig?.BindWith(OsuRulesetSetting.StableStyleAnimations, stableAnimations);
+            stableAnimations.BindValueChanged(_ =>
+            {
+                if (Entry != null && State.Value == ArmedState.Idle)
+                    RefreshStateTransforms();
+            });
 
             Origin = Anchor.Centre;
 
@@ -148,7 +147,22 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
             Position = HitObject.StackedPosition;
         }
 
-        public override void Shake() => shakeContainer.Shake();
+        public override void Shake()
+        {
+            if (!stableAnimations.Value)
+            {
+                shakeContainer.Shake();
+                return;
+            }
+
+            // Stable restarts the last two movements at +8 rather than interpolating from -8.
+            shakeContainer.MoveToX(0).MoveToX(8, 20)
+                          .Then().MoveToX(-8, 20)
+                          .Then().MoveToX(8, 20)
+                          .Then().MoveToX(-8, 20)
+                          .Then().MoveToX(8).MoveToX(-8, 20)
+                          .Then().MoveToX(8).MoveToX(0, 20);
+        }
 
         /// <summary>
         /// Whether the current result came from a legacy hold's end time rather than from input or expiry.
@@ -277,7 +291,7 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
             scaleContainer.FadeIn();
             CirclePiece.FadeInFromZero(HitObject.TimeFadeIn);
 
-            ApproachCircle.FadeTo(0.9f, Math.Min(HitObject.TimeFadeIn * 2, HitObject.TimePreempt));
+            ApproachCircle.FadeTo(0.9f, Math.Min(stableAnimations.Value ? 800 : HitObject.TimeFadeIn * 2, HitObject.TimePreempt));
             ApproachCircle.ScaleTo(1f, HitObject.TimePreempt);
             ApproachCircle.Expire(true);
         }
@@ -294,7 +308,7 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
         {
             Debug.Assert(HitObject.HitWindows != null);
 
-            double lifetimeDelay = 800;
+            double lifetimeDelay = state == ArmedState.Hit ? 800 / HitAnimationSpeed : 800;
 
             if (HitObject is HitCircle { LegacyHoldEndTime: double holdEndTime } && double.IsFinite(holdEndTime))
             {
@@ -323,7 +337,7 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
                 default:
                     ApproachCircle.FadeOut();
 
-                    if (!hitAnimations.Value)
+                    if (!HitAnimationsEnabled)
                         this.FadeOut(60, Easing.Out);
                     break;
 
@@ -338,27 +352,6 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
             }
 
             Expire();
-        }
-
-        private void refreshHitFeedback()
-        {
-            // Rebuild immediately on the settings update thread, including the Hidden override and skin transforms.
-            if (Entry != null)
-                RefreshStateTransforms();
-        }
-
-        internal void ApplyHiddenHitFeedback()
-        {
-            if (!hiddenHitFeedback.Value || !hitAnimations.Value || State.Value != ArmedState.Hit)
-                return;
-
-            // Hidden can fade either this ancestor or CirclePiece (first-object visibility).
-            // Restore both at the actual hit time, leaving the skin's own hit animation and approach circle untouched.
-            using (BeginAbsoluteSequence(HitStateUpdateTime))
-            {
-                this.FadeIn();
-                CirclePiece.FadeIn();
-            }
         }
 
         public Drawable ProxiedLayer => ApproachCircle;

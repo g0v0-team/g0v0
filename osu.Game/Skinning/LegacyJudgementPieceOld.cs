@@ -1,5 +1,5 @@
-// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
-// See the LICENCE-OSU file in the repository root for full licence text.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh> & GooGuTeam. Licensed under the MIT Licence.
+// See the LICENCE & LICENCE-OSU file in the repository root for full licence text.
 
 using System;
 using osu.Framework.Allocation;
@@ -15,6 +15,11 @@ namespace osu.Game.Skinning
 {
     public partial class LegacyJudgementPieceOld : CompositeDrawable, IAnimatableJudgement
     {
+        /// <summary>
+        /// Use the original osu! miss zoom for single-frame hit0 textures.
+        /// </summary>
+        public bool UseStableMissScale { get; set; }
+
         private readonly HitResult result;
 
         private readonly float finalScale;
@@ -66,8 +71,10 @@ namespace osu.Game.Skinning
                 }
                 else
                 {
-                    this.ScaleTo(1.6f);
-                    this.ScaleTo(1, 100, Easing.In);
+                    if (UseStableMissScale)
+                        this.ScaleTo(2f).ScaleTo(1, fade_in_length);
+                    else
+                        this.ScaleTo(1.6f).ScaleTo(1, 100, Easing.In);
 
                     if (legacyVersion > 1.0m)
                     {

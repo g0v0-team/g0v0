@@ -82,17 +82,17 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables.Connections
                 Vector2 pointStartPosition = startPosition + (fraction - 0.1f) * distanceVector;
                 Vector2 pointEndPosition = startPosition + fraction * distanceVector;
 
-                GetFadeTimes(start, end, (float)d / distance, out double fadeInTime, out double fadeOutTime);
+                GetFadeTimes(start, end, fraction, out double fadeInTime, out double fadeOutTime, entry.StableTiming);
 
                 FollowPoint fp;
 
                 AddInternal(fp = Pool.Get());
 
                 fp.ClearTransforms();
-                fp.Position = pointStartPosition;
+                fp.Position = entry.Stationary ? pointEndPosition : pointStartPosition;
                 fp.Rotation = rotation;
                 fp.Alpha = 0;
-                fp.Scale = new Vector2(1.5f * end.Scale);
+                fp.Scale = new Vector2(entry.Stationary ? end.Scale : 1.5f * end.Scale);
 
                 fp.AnimationStartTime.Value = fadeInTime;
 
@@ -105,8 +105,12 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables.Connections
                     const float duration = 400;
 
                     fp.FadeIn(duration);
-                    fp.ScaleTo(end.Scale, duration, Easing.Out);
-                    fp.MoveTo(pointEndPosition, duration, Easing.Out);
+                    if (!entry.Stationary)
+                    {
+                        fp.ScaleTo(end.Scale, duration, Easing.Out);
+                        fp.MoveTo(pointEndPosition, duration, Easing.Out);
+                    }
+
                     fp.Delay(fadeOutTime - fadeInTime).FadeOut(duration).Expire();
 
                     finalTransformEndTime = fp.LifetimeEnd;
@@ -122,11 +126,20 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables.Connections
         /// <param name="start">The first <see cref="OsuHitObject"/>, where follow points should originate from.</param>
         /// <param name="end">The second <see cref="OsuHitObject"/>, which follow points should target.</param>
         /// <param name="fraction">The fractional distance along <paramref name="start"/> and <paramref name="end"/> at which the follow point is to be located.</param>
-        /// <param name="fadeInTime">The fade-in time of the follow point/</param>
+        /// <param name="fadeInTime">The fade-in time of the follow point.</param>
         /// <param name="fadeOutTime">The fade-out time of the follow point.</param>
-        public static void GetFadeTimes(OsuHitObject start, OsuHitObject end, float fraction, out double fadeInTime, out double fadeOutTime)
+        /// <param name="stableTiming">Use stable's integer clock and fixed 800 ms lead time.</param>
+        public static void GetFadeTimes(OsuHitObject start, OsuHitObject end, float fraction, out double fadeInTime, out double fadeOutTime, bool stableTiming = false)
         {
             double startTime = start.GetEndTime();
+            if (stableTiming)
+            {
+                double from = Math.Truncate(startTime);
+                fadeOutTime = Math.Truncate(from + fraction * (Math.Truncate(end.StartTime) - from));
+                fadeInTime = fadeOutTime - PREEMPT;
+                return;
+            }
+
             double duration = end.StartTime - startTime;
 
             // Preempt time can go below 800ms. Normally, this is achieved via the DT mod which uniformly speeds up all animations game wide regardless of AR.

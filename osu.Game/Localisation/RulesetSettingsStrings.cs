@@ -10,14 +10,24 @@ namespace osu.Game.Localisation
         private const string prefix = @"osu.Game.Resources.Localisation.RulesetSettings";
 
         /// <summary>
-        /// "Show successful-hit feedback with Hidden"
+        /// "Stable-style animations"
         /// </summary>
-        public static LocalisableString HiddenHitFeedback => new TranslatableString(getKey(@"hidden_hit_feedback"), @"Show successful-hit feedback with Hidden");
+        public static LocalisableString StableStyleAnimations => new TranslatableString(getKey(@"stable_style_animations"), @"Stable-style animations");
 
         /// <summary>
-        /// "Show the skin's hit animations after successful circle and slider-head hits with Hidden. Requires hit animations. Disabled preserves lazer's Hidden fading."
+        /// "Use stable animations for approach circles, sliders, follow points, spinners and hit feedback. Sliders keep their full path and hide ticks inside endpoints."
         /// </summary>
-        public static LocalisableString HiddenHitFeedbackDescription => new TranslatableString(getKey(@"hidden_hit_feedback_description"), @"Show the skin's hit animations after successful circle and slider-head hits with Hidden. Requires hit animations. Disabled preserves lazer's Hidden fading.");
+        public static LocalisableString StableStyleAnimationsDescription => new TranslatableString(getKey(@"stable_style_animations_description"), @"Use stable animations for approach circles, sliders, follow points, spinners and hit feedback. Sliders keep their full path and hide ticks inside endpoints.");
+
+        /// <summary>
+        /// "Use legacy slider end circles with Hidden"
+        /// </summary>
+        public static LocalisableString LegacyHiddenSliderEndCircles => new TranslatableString(getKey(@"legacy_hidden_slider_end_circles"), @"Use legacy slider end circles with Hidden");
+
+        /// <summary>
+        /// "Match stable's fade timing for the first slider end circle. Later spans show no end circles. Reverse arrows are unaffected."
+        /// </summary>
+        public static LocalisableString LegacyHiddenSliderEndCirclesDescription => new TranslatableString(getKey(@"legacy_hidden_slider_end_circles_description"), @"Match stable's fade timing for the first slider end circle. Later spans show no end circles. Reverse arrows are unaffected.");
 
         /// <summary>
         /// "Use legacy slider tick visibility"
@@ -123,6 +133,11 @@ namespace osu.Game.Localisation
         /// "Hit animations"
         /// </summary>
         public static LocalisableString HitAnimations => new TranslatableString(getKey(@"hit_animations"), @"Hit animations");
+
+        /// <summary>
+        /// "Hit animation speed"
+        /// </summary>
+        public static LocalisableString HitAnimationSpeed => new TranslatableString(getKey(@"hit_animation_speed"), @"Hit animation speed");
 
         /// <summary>
         /// "When enabled, hits will fly off the screen. When disabled, hits will disappear immediately."

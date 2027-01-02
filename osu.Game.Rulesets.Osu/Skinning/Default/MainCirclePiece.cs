@@ -1,5 +1,5 @@
-// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
-// See the LICENCE-OSU file in the repository root for full licence text.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh> & GooGuTeam. Licensed under the MIT Licence.
+// See the LICENCE & LICENCE-OSU file in the repository root for full licence text.
 
 using osu.Framework.Allocation;
 using osu.Framework.Bindables;
@@ -82,24 +82,25 @@ namespace osu.Game.Rulesets.Osu.Skinning.Default
                 switch (state)
                 {
                     case ArmedState.Hit:
-                        const double flash_in = 40;
-                        const double flash_out = 100;
+                        double speed = ((DrawableOsuHitObject)drawableHitObject).HitAnimationSpeed;
+                        double flashIn = 40 / speed;
+                        double flashOut = 100 / speed;
 
-                        flash.FadeTo(0.8f, flash_in)
+                        flash.FadeTo(0.8f, flashIn)
                              .Then()
-                             .FadeOut(flash_out);
+                             .FadeOut(flashOut);
 
-                        explode.FadeIn(flash_in);
-                        this.ScaleTo(1.5f, 400, Easing.OutQuad);
+                        explode.FadeIn(flashIn);
+                        this.ScaleTo(1.5f, 400 / speed, Easing.OutQuad);
 
-                        using (BeginDelayedSequence(flash_in))
+                        using (BeginDelayedSequence(flashIn))
                         {
                             // after the flash, we can hide some elements that were behind it
                             ring.FadeOut();
                             circle.FadeOut();
                             number.FadeOut();
 
-                            this.FadeOut(800);
+                            this.FadeOut(800 / speed);
                         }
 
                         break;
