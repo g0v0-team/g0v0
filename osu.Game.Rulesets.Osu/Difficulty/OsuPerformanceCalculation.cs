@@ -454,7 +454,13 @@ namespace osu.Game.Rulesets.Osu.Difficulty
 
             // Keep the default reward for smaller apertures and taper to 10% at double size.
             if (flashlight != null)
+            {
                 flashlightValue *= Math.Pow(10, 1 - Math.Clamp(flashlight.SizeMultiplier.Value, 1.0, 2.0));
+
+                // Match the V2 score bonus for a fixed aperture that never shrinks with combo.
+                if (!flashlight.ComboBasedSize.Value)
+                    flashlightValue *= 0.2;
+            }
 
             // Penalize misses by assessing # of misses relative to the total # of objects. Default a 3% reduction for any # of misses.
             if (effectiveMissCount > 0)

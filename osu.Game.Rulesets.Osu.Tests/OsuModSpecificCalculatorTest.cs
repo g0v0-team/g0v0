@@ -581,23 +581,29 @@ namespace osu.Game.Rulesets.Osu.Tests
         {
             var beatmap = createUnevenJumps(0);
 
-            OsuPerformanceAttributes evaluate(float size)
+            OsuPerformanceAttributes evaluate(float size, bool shrink)
             {
-                var flashlight = new OsuModFlashlight { SizeMultiplier = { Value = size }, ComboBasedSize = { Value = comboBased } };
+                var flashlight = new OsuModFlashlight { SizeMultiplier = { Value = size }, ComboBasedSize = { Value = shrink } };
                 Mod[] mods = relax ? [new OsuModRelax(), flashlight] : [flashlight];
                 var attributes = (OsuDifficultyAttributes)CreateDifficultyCalculator(beatmap).Calculate(mods);
                 return perfectScore(beatmap, attributes, mods);
             }
 
-            var baseline = evaluate(1);
+            var baseline = evaluate(1, true);
             Assert.That(baseline.Flashlight, Is.Positive);
-            Assert.That(evaluate(0.5f).Total, Is.EqualTo(baseline.Total));
 
-            double previous = baseline.Total;
+            var standardSize = evaluate(1, comboBased);
+            double comboFactor = comboBased ? 1 : 0.2;
+            Assert.That(standardSize.Flashlight, Is.EqualTo(baseline.Flashlight * comboFactor).Within(1e-9));
+            Assert.That(evaluate(0.5f, comboBased).Total, Is.EqualTo(standardSize.Total));
+            if (!comboBased)
+                Assert.That(standardSize.Total, Is.LessThan(baseline.Total));
+
+            double previous = standardSize.Total;
             for (int step = 1; step <= 10; step++)
             {
-                var result = evaluate(1 + step / 10f);
-                Assert.That(result.Flashlight / baseline.Flashlight, Is.EqualTo(Math.Pow(0.1, step / 10.0)).Within(1e-6));
+                var result = evaluate(1 + step / 10f, comboBased);
+                Assert.That(result.Flashlight / baseline.Flashlight, Is.EqualTo(comboFactor * Math.Pow(0.1, step / 10.0)).Within(1e-6));
                 Assert.That(result.Total, Is.LessThan(previous));
                 Assert.That(result.Aim, Is.EqualTo(baseline.Aim));
                 Assert.That(result.Speed, Is.EqualTo(baseline.Speed));
